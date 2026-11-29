@@ -108,7 +108,7 @@ checksum is stable.
 {{- end -}}
 
 {{- define "holmes.apiAuthEnabled" -}}
-{{- if and .Values.apiAuth.enabled (not (regexMatch "name: HOLMES_API_KEY(\\s|$)" (toYaml .Values.additionalEnvVars))) }}true{{- end }}
+{{- if and .Values.apiAuth.enabled (not (regexMatch "(?m)^- name: HOLMES_API_KEY$" (toYaml .Values.additionalEnvVars))) }}true{{- end }}
 {{- end }}
 
 {{- define "holmes.apiAuthEnv" -}}
