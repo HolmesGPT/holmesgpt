@@ -5,36 +5,34 @@ The HolmesGPT API provides endpoints for conversational troubleshooting. This do
 
 ## Authentication
 
-When `HOLMES_API_KEY` or `HOLMES_API_PASSWORD` is set, all endpoints (except `/healthz` and `/readyz`) require authentication. If `HOLMES_API_KEY` is set, only the key is accepted and the username and password are rejected.
+When the `HOLMES_API_KEY` environment variable is set, all endpoints (except `/healthz` and `/readyz`) require authentication.
 
-The Helm chart turns on basic auth by default, the same way the Grafana and Bitnami PostgreSQL and RabbitMQ charts create their admin password. On first install it creates the Secret `<release>-holmes-api-auth` with the username `holmes_admin` and a random password, and on upgrades it reads that Secret back with Helm `lookup` and keeps the password.
+The Helm chart sets it by default, the same way the Grafana and Bitnami PostgreSQL and RabbitMQ charts create their admin password. On first install it creates the Secret `<release>-holmes-api-auth` with a random key, and on upgrades it reads that Secret back with Helm `lookup` and keeps the key.
 
 ```yaml
 apiAuth:
   enabled: true            # false turns authentication off
-  username: holmes_admin
-  password: ""             # generated when empty
-  existingSecret: ""       # your own Secret with the keys "username" and "password"
+  apiKey: ""               # generated when empty
+  existingSecret: ""       # your own Secret with the key "apiKey"
 ```
 
-**ArgoCD and other GitOps tools:** these render the chart with `helm template`, which cannot read the cluster, so `lookup` finds nothing and every sync would generate a new password. As with Grafana, PostgreSQL and RabbitMQ, set `apiAuth.password` or `apiAuth.existingSecret`.
+If `additionalEnvVars` already sets `HOLMES_API_KEY`, the chart keeps your key and generates nothing. Set the same variable in `operator.additionalEnvVars` when the operator is enabled.
 
-**Changing the password:** change `apiAuth.password` and upgrade; Holmes and the operator restart with the new value. If you edit the Secret directly, or rotate your own `existingSecret`, restart both yourself:
+**ArgoCD and other GitOps tools:** these render the chart with `helm template`, which cannot read the cluster, so `lookup` finds nothing and every sync would generate a new key. As with Grafana, PostgreSQL and RabbitMQ, set `apiAuth.apiKey` or `apiAuth.existingSecret`.
+
+**Changing the key:** change `apiAuth.apiKey` and upgrade; Holmes and the operator restart with the new value. If you edit the Secret directly, or rotate your own `existingSecret`, restart both yourself:
 
 ```bash
 kubectl rollout restart deployment/<release>-holmes deployment/<release>-operator -n <namespace>
 ```
 
-**Using basic auth:**
+**Reading the generated key:**
 
 ```bash
-PASSWORD=$(kubectl get secret <release>-holmes-api-auth -n <namespace> -o jsonpath="{.data.password}" | base64 -d)
-curl -u "holmes_admin:$PASSWORD" -X POST http://<HOLMES-URL>/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"ask": "What is the status of my cluster?"}'
+kubectl get secret <release>-holmes-api-auth -n <namespace> -o jsonpath="{.data.apiKey}" | base64 -d
 ```
 
-**Using an API key instead, generate one:**
+**Outside Helm, generate a key:**
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 # or

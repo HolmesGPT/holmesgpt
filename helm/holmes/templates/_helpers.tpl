@@ -107,15 +107,17 @@ checksum is stable.
 {{- toJson $parts | sha256sum -}}
 {{- end -}}
 
+{{- define "holmes.apiAuthEnabled" -}}
+{{- if and .Values.apiAuth.enabled (not (regexMatch "name: HOLMES_API_KEY(\\s|$)" (toYaml .Values.additionalEnvVars))) }}true{{- end }}
+{{- end }}
+
 {{- define "holmes.apiAuthEnv" -}}
-{{- if .Values.apiAuth.enabled }}
-{{- range list "username" "password" }}
-- name: HOLMES_API_{{ upper . }}
+{{- if include "holmes.apiAuthEnabled" . }}
+- name: HOLMES_API_KEY
   valueFrom:
     secretKeyRef:
-      name: {{ $.Values.apiAuth.existingSecret | default (printf "%s-holmes-api-auth" $.Release.Name) }}
-      key: {{ . }}
-{{- end }}
+      name: {{ .Values.apiAuth.existingSecret | default (printf "%s-holmes-api-auth" .Release.Name) }}
+      key: apiKey
 - name: HOLMES_API_AUTH_CHECKSUM  # rolls the pods when apiAuth changes
   value: {{ toYaml .Values.apiAuth | sha256sum }}
 {{- end }}

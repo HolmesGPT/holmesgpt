@@ -1,4 +1,4 @@
-"""Default basic auth for the Holmes API: generated Secret and its wiring."""
+"""Default API key for the Holmes API: generated Secret and its wiring."""
 
 import subprocess
 from pathlib import Path
@@ -9,7 +9,7 @@ import yaml
 HELM_DIR = Path(__file__).resolve().parents[1] / "helm" / "holmes"
 RELEASE = "rel"
 SECRET_NAME = f"{RELEASE}-holmes-api-auth"
-AUTH_ENV_NAMES = ("HOLMES_API_USERNAME", "HOLMES_API_PASSWORD")
+USER_KEY_ENV = ["additionalEnvVars[0].name=HOLMES_API_KEY", "additionalEnvVars[0].value=mine"]
 
 
 def render(*sets: str) -> List[dict]:
@@ -23,41 +23,48 @@ def find(docs: List[dict], kind: str, name: str) -> Optional[dict]:
     return next((d for d in docs if d["kind"] == kind and d["metadata"]["name"] == name), None)
 
 
-def env_secret_refs(deployment: dict) -> dict:
+def api_key_env(deployment: dict) -> List[dict]:
     env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
-    return {e["name"]: e["valueFrom"]["secretKeyRef"] for e in env if e["name"] in AUTH_ENV_NAMES}
+    return [e for e in env if e["name"] == "HOLMES_API_KEY"]
 
 
 def test_secret_is_generated_by_default():
     secret = find(render(), "Secret", SECRET_NAME)
-    assert secret["data"]["username"] == "aG9sbWVzX2FkbWlu"  # holmes_admin
-    assert len(secret["data"]["password"]) > 0
+    assert len(secret["data"]["apiKey"]) > 0
 
 
 def test_holmes_and_operator_read_the_secret():
     docs = render()
-    expected = {
-        "HOLMES_API_USERNAME": {"name": SECRET_NAME, "key": "username"},
-        "HOLMES_API_PASSWORD": {"name": SECRET_NAME, "key": "password"},
-    }
-    assert env_secret_refs(find(docs, "Deployment", f"{RELEASE}-holmes")) == expected
-    assert env_secret_refs(find(docs, "Deployment", f"{RELEASE}-operator")) == expected
+    expected = [{"name": "HOLMES_API_KEY", "valueFrom": {"secretKeyRef": {"name": SECRET_NAME, "key": "apiKey"}}}]
+    assert api_key_env(find(docs, "Deployment", f"{RELEASE}-holmes")) == expected
+    assert api_key_env(find(docs, "Deployment", f"{RELEASE}-operator")) == expected
 
 
-def test_password_value_is_used():
-    secret = find(render("apiAuth.password=s3cret"), "Secret", SECRET_NAME)
-    assert secret["data"]["password"] == "czNjcmV0"
+def test_api_key_value_is_used():
+    secret = find(render("apiAuth.apiKey=s3cret"), "Secret", SECRET_NAME)
+    assert secret["data"]["apiKey"] == "czNjcmV0"
 
 
 def test_existing_secret_is_used_and_nothing_is_generated():
     docs = render("apiAuth.existingSecret=my-auth")
     assert find(docs, "Secret", SECRET_NAME) is None
-    refs = env_secret_refs(find(docs, "Deployment", f"{RELEASE}-holmes"))
-    assert {ref["name"] for ref in refs.values()} == {"my-auth"}
+    env = api_key_env(find(docs, "Deployment", f"{RELEASE}-holmes"))
+    assert env[0]["valueFrom"]["secretKeyRef"]["name"] == "my-auth"
 
 
 def test_disabled_renders_no_secret_or_env():
     docs = render("apiAuth.enabled=false")
     assert find(docs, "Secret", SECRET_NAME) is None
-    assert env_secret_refs(find(docs, "Deployment", f"{RELEASE}-holmes")) == {}
-    assert env_secret_refs(find(docs, "Deployment", f"{RELEASE}-operator")) == {}
+    assert api_key_env(find(docs, "Deployment", f"{RELEASE}-holmes")) == []
+    assert api_key_env(find(docs, "Deployment", f"{RELEASE}-operator")) == []
+
+
+def test_key_already_set_in_env_vars_is_kept_and_nothing_is_generated():
+    docs = render(*USER_KEY_ENV)
+    assert find(docs, "Secret", SECRET_NAME) is None
+    assert api_key_env(find(docs, "Deployment", f"{RELEASE}-holmes")) == [{"name": "HOLMES_API_KEY", "value": "mine"}]
+
+
+def test_similarly_named_env_var_does_not_turn_generation_off():
+    docs = render("additionalEnvVars[0].name=HOLMES_API_KEY_HINT", "additionalEnvVars[0].value=x")
+    assert find(docs, "Secret", SECRET_NAME) is not None
