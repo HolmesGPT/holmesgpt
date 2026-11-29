@@ -19,6 +19,12 @@ apiAuth:
 
 **ArgoCD and other GitOps tools:** these render the chart with `helm template`, which cannot read the cluster, so `lookup` finds nothing and every sync would generate a new password. As with Grafana, PostgreSQL and RabbitMQ, set `apiAuth.password` or `apiAuth.existingSecret`.
 
+**Changing the password:** change `apiAuth.password` and upgrade; Holmes and the operator restart with the new value. If you edit the Secret directly, or rotate your own `existingSecret`, restart both yourself:
+
+```bash
+kubectl rollout restart deployment/<release>-holmes deployment/<release>-operator -n <namespace>
+```
+
 **Using basic auth:**
 
 ```bash

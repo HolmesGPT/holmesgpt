@@ -476,6 +476,7 @@ if HOLMES_API_KEY or HOLMES_API_PASSWORD:
             return JSONResponse(
                 status_code=401,
                 content={"detail": "Invalid or missing API key"},
+                headers={"WWW-Authenticate": "Bearer" if HOLMES_API_KEY else "Basic"},
             )
         return await call_next(request)
 
