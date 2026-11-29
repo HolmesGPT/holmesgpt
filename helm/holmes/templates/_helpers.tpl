@@ -116,5 +116,7 @@ checksum is stable.
       name: {{ $.Values.apiAuth.existingSecret | default (printf "%s-holmes-api-auth" $.Release.Name) }}
       key: {{ . }}
 {{- end }}
+- name: HOLMES_API_AUTH_CHECKSUM  # rolls the pods when apiAuth changes
+  value: {{ toYaml .Values.apiAuth | sha256sum }}
 {{- end }}
 {{- end }}
