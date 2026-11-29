@@ -180,6 +180,11 @@ docker run -d \
   ...
 ```
 
+### HOLMES_API_USERNAME / HOLMES_API_PASSWORD
+**Default:** not set (basic auth disabled). The Helm chart sets both from the `<release>-holmes-api-auth` Secret.
+
+When `HOLMES_API_PASSWORD` is set, all API requests except `/healthz` and `/readyz` must send these credentials with HTTP basic auth (`curl -u "<username>:<password>"`). When `HOLMES_API_KEY` is also set, only the key is accepted and these credentials are rejected. The Holmes operator reads the same variables to call the Holmes API.
+
 ### HOLMES_APPROVAL_SIGNING_KEY
 **Default:** not set (an ephemeral key is generated per process at startup)
 

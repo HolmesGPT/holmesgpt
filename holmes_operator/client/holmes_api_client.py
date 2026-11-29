@@ -6,6 +6,7 @@ from typing import Optional
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from holmes_operator.config import HOLMES_API_AUTH
 from holmes_operator.models import CheckResponse
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class HolmesAPIClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.client = httpx.AsyncClient(
+            auth=HOLMES_API_AUTH if HOLMES_API_AUTH[1] else None,
             timeout=httpx.Timeout(timeout=timeout, connect=10.0),
             limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
         )

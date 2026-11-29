@@ -9,6 +9,7 @@ if add_custom_certificate(ADDITIONAL_CERTIFICATE):
 
 # DO NOT ADD ANY IMPORTS OR CODE ABOVE THIS LINE
 # IMPORTING ABOVE MIGHT INITIALIZE AN HTTPS CLIENT THAT DOESN'T TRUST THE CUSTOM CERTIFICATE
+import base64
 import json
 import logging
 import ssl
@@ -451,9 +452,12 @@ app = FastAPI(lifespan=lifespan)
 _SERVER_START_TIME = time.time()
 
 HOLMES_API_KEY = os.environ.get("HOLMES_API_KEY", "").strip()
+HOLMES_API_PASSWORD = os.environ.get("HOLMES_API_PASSWORD", "")
+HOLMES_API_USERNAME = os.environ.get("HOLMES_API_USERNAME", "")
+HOLMES_BASIC_AUTH = "Basic " + base64.b64encode(f"{HOLMES_API_USERNAME}:{HOLMES_API_PASSWORD}".encode()).decode()
 
-if HOLMES_API_KEY:
-    logging.info("API key authentication enabled (HOLMES_API_KEY is set)")
+if HOLMES_API_KEY or HOLMES_API_PASSWORD:
+    logging.info("API authentication enabled (HOLMES_API_KEY or HOLMES_API_PASSWORD is set)")
 
     @app.middleware("http")
     async def api_key_auth(request: Request, call_next):
@@ -465,9 +469,9 @@ if HOLMES_API_KEY:
         if request.scope.get("path", "") in AUTH_EXEMPT_PATHS:
             return await call_next(request)
 
-        key = extract_api_key(request)
-
-        if key != HOLMES_API_KEY:
+        key_valid = extract_api_key(request) == HOLMES_API_KEY
+        basic_valid = request.headers.get("Authorization", "") == HOLMES_BASIC_AUTH
+        if not (key_valid if HOLMES_API_KEY else basic_valid):
             logging.warning("Unauthorized request: %s %s", request.method, request.url.path)
             return JSONResponse(
                 status_code=401,
@@ -912,7 +916,7 @@ def get_info(detail: Optional[str] = None) -> InfoResponse:
     resp = InfoResponse(
         version=get_version(),
         uptime_seconds=round(time.time() - _SERVER_START_TIME, 1),
-        auth_enabled=bool(os.environ.get("HOLMES_API_KEY", "")),
+        auth_enabled=bool(os.environ.get("HOLMES_API_KEY") or os.environ.get("HOLMES_API_PASSWORD")),
         models=config.get_models_list(),
         toolsets_summary=ToolsetsSummary(
             total=total,

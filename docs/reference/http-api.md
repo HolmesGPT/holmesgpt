@@ -5,9 +5,30 @@ The HolmesGPT API provides endpoints for conversational troubleshooting. This do
 
 ## Authentication
 
-API authentication is optional. When the `HOLMES_API_KEY` environment variable is set, all endpoints (except `/healthz` and `/readyz`) require authentication.
+When `HOLMES_API_KEY` or `HOLMES_API_PASSWORD` is set, all endpoints (except `/healthz` and `/readyz`) require authentication. If `HOLMES_API_KEY` is set, only the key is accepted and the username and password are rejected.
 
-**Generating a key:**
+The Helm chart turns on basic auth by default, the same way the Grafana and Bitnami PostgreSQL and RabbitMQ charts create their admin password. On first install it creates the Secret `<release>-holmes-api-auth` with the username `holmes_admin` and a random password, and on upgrades it reads that Secret back with Helm `lookup` and keeps the password.
+
+```yaml
+apiAuth:
+  enabled: true            # false turns authentication off
+  username: holmes_admin
+  password: ""             # generated when empty
+  existingSecret: ""       # your own Secret with the keys "username" and "password"
+```
+
+**ArgoCD and other GitOps tools:** these render the chart with `helm template`, which cannot read the cluster, so `lookup` finds nothing and every sync would generate a new password. As with Grafana, PostgreSQL and RabbitMQ, set `apiAuth.password` or `apiAuth.existingSecret`.
+
+**Using basic auth:**
+
+```bash
+PASSWORD=$(kubectl get secret <release>-holmes-api-auth -n <namespace> -o jsonpath="{.data.password}" | base64 -d)
+curl -u "holmes_admin:$PASSWORD" -X POST http://<HOLMES-URL>/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"ask": "What is the status of my cluster?"}'
+```
+
+**Using an API key instead, generate one:**
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 # or
@@ -33,7 +54,7 @@ curl -H "Authorization: Bearer your-key" -X POST http://<HOLMES-URL>/api/chat \
   -d '{"ask": "What is the status of my cluster?"}'
 ```
 
-If authentication is enabled and the key is missing or incorrect, the API returns:
+If authentication is enabled and the credentials are missing or incorrect, the API returns:
 ```json
 {"detail": "Invalid or missing API key"}
 ```

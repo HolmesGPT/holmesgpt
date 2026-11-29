@@ -106,3 +106,15 @@ checksum is stable.
        adjacent secrets whose contents merely shifted a boundary identically. */ -}}
 {{- toJson $parts | sha256sum -}}
 {{- end -}}
+
+{{- define "holmes.apiAuthEnv" -}}
+{{- if .Values.apiAuth.enabled }}
+{{- range list "username" "password" }}
+- name: HOLMES_API_{{ upper . }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $.Values.apiAuth.existingSecret | default (printf "%s-holmes-api-auth" $.Release.Name) }}
+      key: {{ . }}
+{{- end }}
+{{- end }}
+{{- end }}

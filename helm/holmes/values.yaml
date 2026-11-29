@@ -25,6 +25,13 @@ tls:
   # enabled and the server requires & verifies client certificates.
   caCertsSecretKey: ""
 
+# Basic auth on all endpoints but /healthz and /readyz; the password is generated once into <release>-holmes-api-auth.
+apiAuth:
+  enabled: true
+  username: holmes_admin
+  password: ""  # generated when empty
+  existingSecret: ""  # your own Secret with the keys "username" and "password"
+
 additionalEnvVars: []
 additional_env_vars: []
 # Mirrors runner.additional_env_froms: a list of envFrom entries (secretRef /
