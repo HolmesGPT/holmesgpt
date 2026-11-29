@@ -65,6 +65,11 @@ def test_key_already_set_in_env_vars_is_kept_and_nothing_is_generated():
     assert api_key_env(find(docs, "Deployment", f"{RELEASE}-holmes")) == [{"name": "HOLMES_API_KEY", "value": "mine"}]
 
 
+def test_key_set_in_the_legacy_env_vars_list_also_turns_generation_off():
+    docs = render("additional_env_vars[0].name=HOLMES_API_KEY", "additional_env_vars[0].value=mine")
+    assert find(docs, "Secret", SECRET_NAME) is None
+
+
 def test_similarly_named_env_var_does_not_turn_generation_off():
     docs = render("additionalEnvVars[0].name=HOLMES_API_KEY_HINT", "additionalEnvVars[0].value=x")
     assert find(docs, "Secret", SECRET_NAME) is not None
