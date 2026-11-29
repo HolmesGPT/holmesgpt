@@ -7581,7 +7581,7 @@
 </span></code></pre></div></p>
 <h2 id="server-security">Server Security<a class="headerlink" href="#server-security" title="Permanent link">&para;</a></h2>
 <h3 id="holmes_api_key">HOLMES_API_KEY<a class="headerlink" href="#holmes_api_key" title="Permanent link">&para;</a></h3>
-<p><strong>Default:</strong> not set (authentication disabled)</p>
+<p><strong>Default:</strong> not set (authentication disabled). The Helm chart sets it from the <code>&lt;release&gt;-holmes-api-auth</code> Secret, see <a href="../http-api/#authentication">Authentication</a>.</p>
 <p>When set, all API requests must include this key via either:</p>
 <ul>
 <li><code>X-API-Key: &lt;key&gt;</code> header, or</li>
