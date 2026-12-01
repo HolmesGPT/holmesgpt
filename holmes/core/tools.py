@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from datetime import datetime
 from enum import Enum
 from typing import (
@@ -17,6 +18,7 @@ from typing import (
     Callable,
     ClassVar,
     Dict,
+    Iterator,
     List,
     Optional,
     OrderedDict,
@@ -26,9 +28,10 @@ from typing import (
 )
 
 from jinja2 import Template
+from jinja2.exceptions import SecurityError
+from jinja2.sandbox import SandboxedEnvironment
 
 from holmes.core.json_schema_coerce import coerce_params
-from requests.structures import CaseInsensitiveDict
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -190,6 +193,36 @@ def reject_shell_metacharacters(value: str, source: str) -> str:
     return value
 
 
+class _ShellSafeOnReadDict(Mapping[str, Any]):
+    """Checks values only when read, so unused headers (`Accept: */*`) pass."""
+
+    def __init__(self, data: Mapping[str, Any], label: str):
+        self._data = {k.lower(): (k, v) for k, v in data.items()}
+        self._label = label
+
+    def __getitem__(self, key: str) -> Any:
+        value = self._data[key.lower()][1]
+        if isinstance(value, str):
+            reject_shell_metacharacters(value, f"{self._label} {key!r}")
+        return value
+
+    def __contains__(self, key: object) -> bool:
+        return isinstance(key, str) and key.lower() in self._data
+
+    def __iter__(self) -> Iterator[str]:
+        return (k for k, _ in self._data.values())
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __repr__(self) -> str:
+        return repr(dict(self.items()))
+
+
+# Blocks `_`-prefixed attributes, so a template can't read `_data` unchecked.
+_TEMPLATE_SANDBOX = SandboxedEnvironment()
+
+
 class PrerequisiteCacheMode(str, Enum):
     """Controls how prerequisite check results are cached.
 
@@ -321,6 +354,9 @@ class ToolInvokeContext(BaseModel):
 
 
 class Tool(ABC, BaseModel):
+    # False keeps a tool out of cross-cluster publication and remote execution.
+    remotely_callable: ClassVar[bool] = True
+
     name: str
     description: str
     parameters: Dict[str, ToolParameter] = {}
@@ -611,30 +647,21 @@ class YAMLTool(Tool, BaseModel):
         params = sanitize_params(params)
         context: Dict[str, Any] = {**params}
         context["env"] = os.environ
-        if request_context:
-            # request_context (propagated HTTP headers, user_id, ...) is attacker
-            # controlled and reaches the same /bin/bash sink as tool params, but
-            # unlike params it is never something the tool author designed for.
-            # Reject shell metacharacters outright; permitted values are passed
-            # through unchanged so legitimate tokens render exactly as before
-            # this fix, in whatever quoting the template uses (ROB-1104).
-            def _clean(value: Any, source: str) -> Any:
-                if not isinstance(value, str):
-                    return value
-                return reject_shell_metacharacters(value, source)
-
-            ctx_copy = {
-                k: _clean(v, f"request_context.{k}") for k, v in request_context.items()
-            }
-            ctx_copy["headers"] = CaseInsensitiveDict(
-                {
-                    k: _clean(v, f"request header {k!r}")
-                    for k, v in (request_context.get("headers") or {}).items()
-                }
-            )
-            context["request_context"] = ctx_copy
-        else:
-            context["request_context"] = {"headers": CaseInsensitiveDict()}
+        # request_context (propagated HTTP headers, user_id, ...) is attacker
+        # controlled and reaches the same /bin/bash sink as tool params, but
+        # unlike params it is never something the tool author designed for.
+        # A value with shell metacharacters is rejected when the template reads
+        # it; permitted values are passed through unchanged so legitimate tokens
+        # render exactly as before, in whatever quoting the template uses (ROB-1104).
+        request_context = request_context or {}
+        headers = _ShellSafeOnReadDict(
+            request_context.get("headers") or {}, "request header"
+        )
+        # Lookups are case-insensitive, so a "Headers" key would replace `headers`.
+        rest = {k: v for k, v in request_context.items() if k.lower() != "headers"}
+        context["request_context"] = _ShellSafeOnReadDict(
+            {**rest, "headers": headers}, "request_context"
+        )
         return context
 
     def _get_status(
@@ -660,7 +687,7 @@ class YAMLTool(Tool, BaseModel):
                 raw_output, return_code, invocation = self.__invoke_script(
                     params, context.request_context
                 )
-        except ShellInjectionError as e:
+        except (ShellInjectionError, SecurityError) as e:
             return StructuredToolResult(
                 status=StructuredToolResultStatus.ERROR,
                 error=str(e),
@@ -690,7 +717,7 @@ class YAMLTool(Tool, BaseModel):
     ) -> Tuple[str, int, str]:
         context = self._build_context(params, request_context)
         command = os.path.expandvars(self.command)  # type: ignore
-        template = Template(command)  # type: ignore
+        template = _TEMPLATE_SANDBOX.from_string(command)
         rendered_command = template.render(context)
         output, return_code = self.__execute_subprocess(rendered_command)
         return output, return_code, rendered_command
@@ -702,7 +729,7 @@ class YAMLTool(Tool, BaseModel):
     ) -> Tuple[str, int, str]:
         context = self._build_context(params, request_context)
         script = os.path.expandvars(self.script)  # type: ignore
-        template = Template(script)  # type: ignore
+        template = _TEMPLATE_SANDBOX.from_string(script)
         rendered_script = template.render(context)
 
         with tempfile.NamedTemporaryFile(
@@ -841,12 +868,12 @@ class Toolset(BaseModel):
     ) -> Optional[bool]:
         """Per-instance locality heuristic for remote exposure.
 
-        Returns True/False to force/forbid remote exposure of a given
-        instance regardless of the toolset-level ``expose_remotely``, or
-        None for "no opinion" (fall back to ``expose_remotely``). Default:
-        no opinion. Toolsets that are only useful in-cluster for some
-        configs (e.g. prometheus: in-cluster URL vs external SaaS) override
-        this. See design doc Business Logic B.
+        A fallback: it applies only when neither the instance nor the user's
+        toolset-level config sets ``expose_remotely``. Returns True/False to
+        expose or withhold the instance, or None for "no opinion" (use the
+        toolset's default ``expose_remotely``). Toolsets that are only useful
+        in-cluster for some configs (e.g. prometheus: in-cluster URL vs
+        external SaaS) override this.
         """
         return None
 
@@ -857,6 +884,10 @@ class Toolset(BaseModel):
     # nor unset it (a core toolset must stay core). Subclasses / the
     # multi-instance wrapper set ``self._is_core`` directly.
     _is_core: bool = PrivateAttr(default=False)
+
+    # Set when user config sets expose_remotely, so it wins over the
+    # toolset's locality heuristic for every instance that doesn't set its own.
+    _expose_remotely_explicit: bool = PrivateAttr(default=False)
 
     @property
     def is_core(self) -> bool:
@@ -903,6 +934,8 @@ class Toolset(BaseModel):
             if value in (None, [], {}, ""):
                 continue
             setattr(self, field, value)
+            if field == "expose_remotely":
+                self._expose_remotely_explicit = True
 
     @model_validator(mode="before")
     def warn_on_removed_restricted_tools(cls, values):
