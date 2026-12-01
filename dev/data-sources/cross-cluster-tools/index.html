@@ -3872,6 +3872,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#related" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5786,6 +5797,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#related" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5882,14 +5904,15 @@
 <p><strong>Cross-cluster tools</strong> lift that restriction. A Holmes instance investigating one cluster (the <strong>caller</strong>) can run cluster-local tools that physically execute on the Holmes instance in another cluster (the <strong>executor</strong>), and get the result back in the same investigation. This is what powers <strong>multi-agent investigations</strong> ("compare this deployment with prod-eu", "find the failing pods across the whole fleet").</p>
 <p>The mechanism is opt-in per toolset via the <code>expose_remotely</code> flag, and gated per account by a feature toggle in the Robusta platform. It requires the Robusta platform — each executor cluster runs a Holmes instance connected to Robusta, which routes the remote tool calls.</p>
 <h2 id="two-ways-to-use-it">Two ways to use it<a class="headerlink" href="#two-ways-to-use-it" title="Permanent link">&para;</a></h2>
-<p>Once a toolset is exposed remotely, its tools can be reached in two ways. Each is controlled by its <strong>own, independent</strong> account setting (both off by default):</p>
+<p>Once a toolset is exposed remotely, its tools can be reached in two ways. Each is controlled by its <strong>own, independent</strong> account setting:</p>
 <table>
 <thead>
 <tr>
 <th>Use case</th>
 <th>Who calls the tools</th>
 <th>Account setting</th>
-<th>Enable in the UI</th>
+<th>Default</th>
+<th>Change it in the UI</th>
 </tr>
 </thead>
 <tbody>
@@ -5897,13 +5920,15 @@
 <td><strong>Multi-agent investigations</strong></td>
 <td>Another Holmes agent, during an investigation</td>
 <td><code>multi_agent_investigation_enabled</code></td>
-<td><strong>Settings → Enable Multi Agent Investigations</strong></td>
+<td><strong>On</strong></td>
+<td><strong>Settings → Multi-Agent → Enable Multi Agent Investigations</strong></td>
 </tr>
 <tr>
 <td><strong>External MCP clients</strong></td>
 <td>Any MCP client (Claude Code, Claude Desktop, …) via an API key</td>
 <td><code>expose_remote_tool_calls_externally</code></td>
-<td><strong>Settings → Robusta MCP Server</strong></td>
+<td>Off</td>
+<td><strong>Settings → MCP Server → Robusta MCP Server Enabled</strong></td>
 </tr>
 </tbody>
 </table>
@@ -5958,6 +5983,7 @@
 </table>
 <p>Notable opt-in toolsets — <code>inspektor-gadget</code>, <code>cilium</code>, <code>openshift</code>, <code>kubevela</code> — default to <strong>not exposed</strong>. Enable them explicitly if you want them callable across clusters.</p>
 <p>Location-agnostic toolsets (a Grafana Cloud or Datadog endpoint reachable from anywhere) are <strong>not</strong> exposed by default: the caller can query those directly, so proxying them through another cluster only adds latency. You can still opt one in.</p>
+<p><a href="../remote-mcp-servers/">MCP servers</a> are toolsets too: set <code>expose_remotely: true</code> on an <code>mcp_servers</code> entry to let other clusters call its tools.</p>
 <p>Internal agent-machinery toolsets (<code>robusta_platform_mcp</code>, the <code>TodoWrite</code> / <code>core_investigation</code> toolset, and <code>skills</code>) are <strong>never</strong> exposed, regardless of configuration.</p>
 <h2 id="enabling-or-disabling-a-toolset">Enabling or disabling a toolset<a class="headerlink" href="#enabling-or-disabling-a-toolset" title="Permanent link">&para;</a></h2>
 <p>The <code>expose_remotely</code> flag lives alongside the toolset's other config. Set it to <code>true</code> to publish a toolset that isn't exposed by default, or <code>false</code> to withhold one that is.</p>
@@ -6002,27 +6028,36 @@
 </div>
 </div>
 </div>
-<p>Tool lists are read when Holmes starts, so apply changes with a Holmes restart / Helm upgrade.</p>
+<p>Tool lists are read when Holmes starts, so apply changes with a Holmes restart / Helm upgrade. Other clusters pick up the change within about 6 minutes: each Holmes refreshes its list of remote tools every 5 minutes (<code>TOOLSET_STATUS_REFRESH_INTERVAL_SECONDS</code>), and the Robusta platform caches it for 1 minute.</p>
 <h3 id="prometheus-and-other-multi-instance-toolsets">Prometheus and other multi-instance toolsets<a class="headerlink" href="#prometheus-and-other-multi-instance-toolsets" title="Permanent link">&para;</a></h3>
-<p>Toolsets that support <a href="../multi-instance-toolsets/">multiple instances</a> resolve <code>expose_remotely</code> <strong>per instance</strong>, and each <code>instances:</code> entry may set its own override. For <code>prometheus</code>, the default is derived from the instance URL:</p>
-<ul>
+<p>Toolsets that support <a href="../multi-instance-toolsets/">multiple instances</a> decide <code>expose_remotely</code> <strong>per instance</strong>. For each instance, the first of these that applies wins:</p>
+<ol>
+<li><code>expose_remotely</code> on the instance's <code>instances:</code> entry.</li>
+<li><code>expose_remotely</code> on the toolset, next to <code>enabled</code>.</li>
+<li>For <code>prometheus/metrics</code>, the instance URL:<ul>
 <li><strong>In-cluster URL</strong> (<code>*.svc</code>, <code>*.cluster.local</code>, <code>localhost</code>, a single-label service name, or an RFC1918 IP) — <strong>exposed</strong>.</li>
 <li><strong>Auto-detected URL</strong> (no <code>prometheus_url</code> set) — <strong>exposed</strong> (auto-detection only finds in-cluster servers).</li>
 <li><strong>Public / SaaS URL</strong> (Grafana Cloud, Azure Monitor, any public DNS host) — <strong>not exposed</strong>.</li>
 </ul>
-<p>An explicit <code>expose_remotely:</code> on the instance entry (or on the toolset) always wins over the heuristic:</p>
-<div class="language-text highlight"><pre><span></span><code>toolsets:
-  prometheus:
-    enabled: true
-    config:
-      instances:
-        - name: in-cluster
-          prometheus_url: http://prometheus.monitoring.svc:9090
-          # in-cluster → exposed automatically
-        - name: grafana-cloud
-          prometheus_url: https://prometheus-prod.grafana.net/api/prom
-          expose_remotely: true   # force-expose a SaaS endpoint (not the default)
-</code></pre></div>
+</li>
+<li>The toolset's default from the table above.</li>
+</ol>
+<p>Only healthy instances are exposed. <code>expose_remotely</code> under <code>config:</code> applies to every instance that doesn't set its own.</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">toolsets</span><span class="p">:</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">prometheus/metrics</span><span class="p">:</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="nt">config</span><span class="p">:</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">      </span><span class="nt">instances</span><span class="p">:</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">in-cluster</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">          </span><span class="nt">prometheus_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://prometheus.monitoring.svc:9090</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">          </span><span class="c1"># in-cluster → exposed automatically</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">staging</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">          </span><span class="nt">prometheus_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://prometheus.staging.svc:9090</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="w">          </span><span class="nt">expose_remotely</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w">  </span><span class="c1"># in-cluster, but withheld</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">grafana-cloud</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="w">          </span><span class="nt">prometheus_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://prometheus-prod.grafana.net/api/prom</span>
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="w">          </span><span class="nt">expose_remotely</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">   </span><span class="c1"># SaaS endpoint, exposed on purpose</span>
+</span></code></pre></div>
 <h2 id="connecting-an-external-mcp-client">Connecting an external MCP client<a class="headerlink" href="#connecting-an-external-mcp-client" title="Permanent link">&para;</a></h2>
 <p>With <strong>Robusta MCP Server</strong> enabled (<code>expose_remote_tool_calls_externally</code>), any MCP client can run your fleet's cross-cluster tools. The Robusta UI generates a paste-ready config under <strong>Settings → Robusta MCP Server → How to Connect</strong>; the steps are:</p>
 <p><strong>1. Create a Robusta API key</strong></p>
@@ -6110,9 +6145,19 @@
 <li><strong>Robusta platform required.</strong> Each executor cluster runs a Holmes instance connected to the Robusta platform; the platform routes the calls. This is not available for standalone / CLI-only Holmes.</li>
 <li><strong>Matching Holmes versions.</strong> A tool is callable only between clusters running the <strong>same</strong> Holmes version — identical versions guarantee identical tool schemas. A cluster on a different version simply won't appear as a callable target.</li>
 <li><strong>Permissions.</strong> On accounts with RBAC enabled, a user must hold <strong><code>MA_HOLMES_CHAT</code></strong> on the target cluster; clusters the user can't access never appear as targets.</li>
-<li><strong>Read-only and pre-approved.</strong> Only read-only tools run remotely. There is no remote approval prompt: <code>bash</code> runs <strong>pre-approved</strong> commands only, and any tool that would require approval is denied.</li>
+<li><strong>No approval prompt.</strong> Tools listed in a toolset's <code>approval_required_tools</code> are never offered to other clusters, and <code>bash</code> runs <strong>pre-approved</strong> commands only; any other command is denied. Holmes doesn't otherwise check what a tool does, so only expose toolsets whose tools you're willing to let every cluster in the account run — and, with Robusta MCP Server on, any API key with <code>Robusta AI:Write</code>.</li>
 <li><strong>Result size.</strong> Remote tool results are returned inline and capped at <strong>1&nbsp;MB</strong>. Oversized results fail with a "narrow the query" error — reduce the time range, tighten filters, or lower the limit.</li>
 </ul>
+<h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
+<p>A cluster or tool you expect is missing from the caller's <code>remote_*</code> tools, or from <code>list_available_clusters</code>:</p>
+<ul>
+<li><strong>The toolset isn't healthy on the executor.</strong> Only enabled toolsets whose prerequisites pass are exposed — for example, <code>kubernetes/live-metrics</code> needs metrics-server. Check the executor's toolset status in the Robusta UI or its Holmes logs.</li>
+<li><strong>The executor runs a different Holmes version</strong> from the caller. Upgrade both to the same version.</li>
+<li><strong>The account setting is off</strong> for the way you're calling (see <a href="#two-ways-to-use-it">Two ways to use it</a>), or the user lacks <code>MA_HOLMES_CHAT</code> on the executor cluster.</li>
+<li><strong>The tool is in <code>approval_required_tools</code></strong>, or the instance isn't exposed (see <a href="#prometheus-and-other-multi-instance-toolsets">Prometheus and other multi-instance toolsets</a>).</li>
+<li><strong>The change hasn't propagated yet.</strong> Allow about 6 minutes after the executor restarts.</li>
+</ul>
+<p>A call to an instance that isn't exposed fails with <code>instance '&lt;name&gt;' is not exposed on this cluster</code>, and lists the instances that are.</p>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../multi-instance-toolsets/">Multiple Instances</a> — per-instance configuration for toolsets like Prometheus.</li>

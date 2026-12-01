@@ -6162,6 +6162,8 @@
 <h2 id="oauth-authentication">OAuth Authentication<a class="headerlink" href="#oauth-authentication" title="Permanent link">&para;</a></h2>
 <p>For MCP servers that require OAuth authentication (e.g. Atlassian, Notion), see the dedicated <a href="../oauth-mcp-servers/">OAuth MCP Servers</a> page.</p>
 <h2 id="advanced-configuration">Advanced Configuration<a class="headerlink" href="#advanced-configuration" title="Permanent link">&para;</a></h2>
+<p><strong>Calling an MCP server from other clusters</strong></p>
+<p>Set <code>expose_remotely: true</code> on an <code>mcp_servers</code> entry to let Holmes in other clusters, and external MCP clients, call its tools through the Robusta platform. See <a href="../cross-cluster-tools/">Cross-Cluster Tools</a>.</p>
 <p><strong>Dynamic Headers with Request Context</strong></p>
 <p>MCP servers can forward HTTP headers from the incoming request to the MCP backend. Use <code>extra_headers</code> with Jinja2 templates referencing <code>request_context.headers</code>. Header lookups are case-insensitive. You can also use environment variables (<code>{{ env.MY_VAR }}</code>) or combine them (<code>Bearer {{ request_context.headers['token'] }}</code>).</p>
 <p>This does not apply to the CLI: request context is only available when running Holmes as a server.</p>

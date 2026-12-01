@@ -6262,6 +6262,7 @@
 </span></code></pre></div>
 <p>When more than one instance is configured, HolmesGPT automatically adds an <code>instance</code> parameter to every Prometheus tool (so it can pick which instance to query) and a <code>prometheus_metrics_list_instances</code> tool to list the configured instances. With a single instance — including the flat config without <code>instances:</code> — the tools are unchanged and fully backwards compatible.</p>
 <p>See <a href="../../multi-instance-toolsets/">Multiple Instances</a> for the full behaviour, including global defaults and health reporting.</p>
+<p>With the Robusta platform, Holmes in other clusters can query this cluster's in-cluster Prometheus instances. To choose which instances, see <a href="../../cross-cluster-tools/#prometheus-and-other-multi-instance-toolsets">Cross-Cluster Tools</a>.</p>
 <h2 id="specific-providers">Specific Providers<a class="headerlink" href="#specific-providers" title="Permanent link">&para;</a></h2>
 <h3 id="coralogix-prometheus">Coralogix Prometheus<a class="headerlink" href="#coralogix-prometheus" title="Permanent link">&para;</a></h3>
 <p>To use a Coralogix PromQL endpoint with HolmesGPT:</p>
