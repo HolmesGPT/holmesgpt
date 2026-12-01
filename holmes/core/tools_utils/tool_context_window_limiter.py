@@ -34,6 +34,8 @@ def spill_oversized_tool_result(
     tool_call_result: ToolCallResult,
     llm: LLM,
     tool_results_dir: Optional[Path] = None,
+    *,
+    supports_vision: bool = True,
 ) -> int:
     """
     Handle tool results that exceed the context window limit.
@@ -42,10 +44,10 @@ def spill_oversized_tool_result(
     results to the directory and returns a pointer message to the LLM. Otherwise,
     falls back to dropping the data with an error message.
 
-    Returns the token count of the original message.
+    Returns the token count of the model-facing message before spilling.
     """
     t0 = time.monotonic()
-    message = tool_call_result.to_llm_message()
+    message = tool_call_result.to_llm_message(supports_vision=supports_vision)
     messages_token = llm.count_tokens(messages=[message]).total_tokens
     max_tokens_allowed = llm.get_max_token_count_for_single_tool()
     logging.debug(f"spill_oversized_tool_result: count_tokens took {(time.monotonic() - t0) * 1000:.1f}ms for {tool_call_result.tool_name} ({messages_token} tokens)")

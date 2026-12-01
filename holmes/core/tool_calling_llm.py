@@ -1115,6 +1115,7 @@ class ToolCallingLLM:
                 tool_results_dir=self.tool_results_dir
                 if self.tool_results_dir and self._has_bash_for_file_access()
                 else None,
+                supports_vision=self._supports_vision(),
             )
 
             # Record OTel tool span attributes
@@ -1661,7 +1662,11 @@ class ToolCallingLLM:
                     else:
                         tool_calls.append(tool_result_dict)
                         all_tool_calls.append(tool_result_dict)
-                        messages.append(tool_call_result.to_llm_message())
+                        messages.append(
+                            tool_call_result.to_llm_message(
+                                supports_vision=self._supports_vision()
+                            )
+                        )
 
                         yield StreamMessage(
                             event=StreamEvents.TOOL_RESULT,

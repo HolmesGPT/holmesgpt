@@ -1109,6 +1109,70 @@ class TestMessageStructure:
         roles = [m["role"] for m in msgs]
         assert "tool" in roles
 
+    @pytest.mark.parametrize(
+        ("disable_vision", "image_message_tokens"),
+        [
+            pytest.param(False, 100, id="default-vision"),
+            pytest.param(True, 100, id="disabled-vision"),
+            pytest.param(True, 300, id="disabled-vision-image-over-budget"),
+        ],
+    )
+    def test_tool_images_respect_vision_setting(
+        self,
+        monkeypatch,
+        make_ai,
+        mock_llm,
+        mock_tool_executor,
+        disable_vision,
+        image_message_tokens,
+    ):
+        monkeypatch.delenv("HOLMES_DISABLE_VISION", raising=False)
+        if disable_vision:
+            monkeypatch.setenv("HOLMES_DISABLE_VISION", "true")
+
+        images = [{"mimeType": "image/png", "data": "AA=="}]
+        mock_tool_executor.get_tool_by_name.return_value.invoke.return_value = (
+            StructuredToolResult(
+                status=StructuredToolResultStatus.SUCCESS,
+                data="Chart description",
+                images=images,
+            )
+        )
+        mock_llm.completion.side_effect = [
+            _make_llm_response(content=None, tool_calls=[_make_mock_tool_call()]),
+            _make_llm_response(content="Done"),
+        ]
+        mock_llm.get_max_token_count_for_single_tool.return_value = 200
+
+        def count_tokens(messages, tools=None):
+            if len(messages) == 1 and isinstance(messages[0].get("content"), list):
+                return DEFAULT_TOKEN_COUNT.model_copy(
+                    update={"total_tokens": image_message_tokens}
+                )
+            return DEFAULT_TOKEN_COUNT
+
+        mock_llm.count_tokens.side_effect = count_tokens
+
+        events = list(
+            make_ai().call_stream(msgs=[{"role": "user", "content": "Check"}])
+        )
+
+        (tool_event,) = _events_of_type(events, StreamEvents.TOOL_RESULT)
+        assert tool_event.data["result"]["status"] == StructuredToolResultStatus.SUCCESS
+        assert tool_event.data["result"]["images"] == images
+        assert mock_llm.completion.call_count == 2
+        tool_content = next(
+            message["content"]
+            for message in mock_llm.completion.call_args.kwargs["messages"]
+            if message["role"] == "tool"
+        )
+        if disable_vision:
+            assert isinstance(tool_content, str)
+            assert "Chart description" in tool_content
+        else:
+            assert [block["type"] for block in tool_content] == ["text", "image_url"]
+            assert "Chart description" in tool_content[0]["text"]
+
 
 # ---------------------------------------------------------------------------
 # Test 14: call() with system + user messages
