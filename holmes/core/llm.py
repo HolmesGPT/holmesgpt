@@ -799,26 +799,27 @@ class DefaultLLM(LLM):
         cached_count = 0
         counted_count = 0
         for message in messages:
+            has_anthropic_images = is_anthropic and _has_images(message)
+            image_tokens = 0
+            if has_anthropic_images:
+                # Bulk counting strips images even when the per-message count is cached.
+                image_tokens = _count_anthropic_image_tokens(message)
+                anthropic_image_tokens += image_tokens
+
             # Reuse cached per-message token counts when available.
             # The cache is invalidated (key removed) whenever a message is modified (e.g. truncation).
             cached = message.get("token_count")
             if cached is not None:
                 token_count = cached
                 cached_count += 1
-            elif is_anthropic and _has_images(message):
-                stripped = _strip_images(message)
-                token_count = litellm.token_counter(  # type: ignore
-                    model=self.model, messages=[stripped]
-                )
-                img_tokens = _count_anthropic_image_tokens(message)
-                token_count += img_tokens
-                anthropic_image_tokens += img_tokens
-                message["token_count"] = token_count
-                counted_count += 1
             else:
-                token_count = litellm.token_counter(  # type: ignore
-                    model=self.model, messages=[message]
+                message_for_counting = (
+                    _strip_images(message) if has_anthropic_images else message
                 )
+                token_count = litellm.token_counter(  # type: ignore
+                    model=self.model, messages=[message_for_counting]
+                )
+                token_count += image_tokens
                 message["token_count"] = token_count
                 counted_count += 1
             role = message.get("role")
