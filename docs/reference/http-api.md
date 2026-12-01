@@ -26,9 +26,34 @@ Enabling an endpoint does not authenticate it. Set `HOLMES_API_KEY` as well unle
 
 ## Authentication
 
-API authentication is optional. When the `HOLMES_API_KEY` environment variable is set, all endpoints (except `/healthz` and `/readyz`) require authentication.
+When the `HOLMES_API_KEY` environment variable is set, all endpoints (except `/healthz` and `/readyz`) require authentication.
 
-**Generating a key:**
+The Helm chart sets it by default, the same way the Grafana and Bitnami PostgreSQL and RabbitMQ charts create their admin password. On first install it creates the Secret `<release>-holmes-api-auth` with a random key, and on upgrades it reads that Secret back with Helm `lookup` and keeps the key.
+
+```yaml
+apiAuth:
+  enabled: true            # false turns authentication off
+  apiKey: ""               # generated when empty
+  existingSecret: ""       # your own Secret with the key "apiKey"
+```
+
+If `additionalEnvVars` already sets `HOLMES_API_KEY`, the chart keeps your key and generates nothing. Set the same variable in `operator.additionalEnvVars` when the operator is enabled.
+
+**ArgoCD and other GitOps tools:** these render the chart with `helm template`, which cannot read the cluster, so `lookup` finds nothing and every sync would generate a new key. As with Grafana, PostgreSQL and RabbitMQ, set `apiAuth.apiKey` or `apiAuth.existingSecret`.
+
+**Changing the key:** change `apiAuth.apiKey` and upgrade; Holmes and the operator restart with the new value. If you edit the Secret directly, or rotate your own `existingSecret`, restart both yourself:
+
+```bash
+kubectl rollout restart deployment/<release>-holmes deployment/<release>-operator -n <namespace>
+```
+
+**Reading the generated key:**
+
+```bash
+kubectl get secret <release>-holmes-api-auth -n <namespace> -o jsonpath="{.data.apiKey}" | base64 -d
+```
+
+**Outside Helm, generate a key:**
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 # or
@@ -54,7 +79,7 @@ curl -H "Authorization: Bearer your-key" -X POST http://<HOLMES-URL>/api/chat \
   -d '{"ask": "What is the status of my cluster?"}'
 ```
 
-If authentication is enabled and the key is missing or incorrect, the API returns:
+If authentication is enabled and the credentials are missing or incorrect, the API returns:
 ```json
 {"detail": "Invalid or missing API key"}
 ```

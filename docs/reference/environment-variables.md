@@ -150,7 +150,7 @@ export LLM_RATE_LIMIT_MAX_WAIT_SECONDS=180
 ## Server Security
 
 ### HOLMES_API_KEY
-**Default:** not set (authentication disabled)
+**Default:** not set (authentication disabled). The Helm chart sets it from the `<release>-holmes-api-auth` Secret, see [Authentication](http-api.md#authentication).
 
 When set, all API requests must include this key via either:
 
