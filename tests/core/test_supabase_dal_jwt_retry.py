@@ -47,6 +47,7 @@ class FakeSupabase:
         self.valid_tokens: set = set()
         self.password_grants = 0
         self.issue_valid_tokens = True
+        self.sign_in_fails = False
         self.rest_error = None
         self.rest_calls: list = []
         self.token_owner: dict = {}
@@ -72,8 +73,11 @@ class FakeSupabase:
         with self.lock:
             if path == "/auth/v1/token":
                 self.password_grants += 1
+                if self.sign_in_fails:
+                    return httpx.Response(502, json={"message": "Bad Gateway"})
                 access = _jwt()
-                self.token_owner[access] = json.loads(request.content)["email"]
+                # A refresh grant carries no email.
+                self.token_owner[access] = json.loads(request.content).get("email")
                 if self.issue_valid_tokens:
                     self.valid_tokens.add(access)
                 return httpx.Response(
@@ -92,6 +96,9 @@ class FakeSupabase:
             if path.startswith("/rest/v1/"):
                 token = request.headers.get("authorization", "").removeprefix("Bearer ")
                 self.rest_calls.append((token, request.headers.get("apikey")))
+                if token not in self.token_owner:
+                    # A request without a login gets no rows and no error.
+                    return httpx.Response(200, json=[])
                 if token not in self.valid_tokens:
                     return httpx.Response(
                         401,
@@ -195,6 +202,23 @@ def test_retry_carries_the_api_key_of_the_new_client(dal, fake, relay_key):
 
     (_, first_key), (_, retried_key) = fake.rest_calls
     assert (first_key, retried_key) == (ANON_KEY, RELAY_KEY)
+
+
+def test_failed_sign_in_keeps_the_client_and_the_next_request_recovers(
+    dal, fake, monkeypatch
+):
+    fake.expire_all()
+    # The stored session is past its expiry time too, so a new client drops it.
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 2 * 3600)
+    fake.sign_in_fails = True
+    with pytest.raises(Exception):
+        dal.client.table("Issues").select("*").execute()
+
+    fake.sign_in_fails = False
+    res = dal.client.table("Issues").select("*").execute()
+
+    assert res.data == [{"id": 1}]
 
 
 def test_builder_created_before_a_reconnect_still_succeeds(dal, fake):
