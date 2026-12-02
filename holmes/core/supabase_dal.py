@@ -27,7 +27,7 @@ from postgrest.base_request_builder import QueryArgs
 from postgrest.exceptions import APIError as PGAPIError
 from postgrest.types import ReturnMethod
 from pydantic import BaseModel, ValidationError
-from supabase import create_client
+from supabase import Client, create_client
 from supabase.lib.client_options import SyncClientOptions as ClientOptions
 from tenacity import (
     RetryCallState,
@@ -361,8 +361,12 @@ class SupabaseDal:
         self.__login(self.api_key, options)
 
     def __login(self, api_key: str, options: ClientOptions):
-        self.client = create_client(self.url, api_key, options)  # type: ignore
-        self.user_id = self.sign_in()
+        # Other threads use self.client during a sign-in, and a failed sign-in
+        # must leave it in place, so replace it only when the new one is ready.
+        client = create_client(self.url, api_key, options)  # type: ignore
+        user_id = self.sign_in(client)
+        self.client = client
+        self.user_id = user_id
 
     def patch_postgrest_execute(self):
         logging.info("Patching postgres execute")
@@ -486,20 +490,20 @@ class SupabaseDal:
         # valid only if all store parameters are provided
         return all([self.account_id, self.url, self.api_key, self.email, self.password])
 
-    def sign_in(self) -> str:
+    def sign_in(self, client: Optional[Client] = None) -> str:
+        """Signs in on `client`, or on the client in use when none is given."""
+        client = client or self.client
         logging.info("Supabase dal login")
         try:
-            res = self.client.auth.sign_in_with_password(
+            res = client.auth.sign_in_with_password(
                 {"email": self.email, "password": self.password}
             )
             if not res.session:
                 raise ValueError("Authentication failed: no session returned")
             if not res.user:
                 raise ValueError("Authentication failed: no user returned")
-            self.client.auth.set_session(
-                res.session.access_token, res.session.refresh_token
-            )
-            self.client.postgrest.auth(res.session.access_token)
+            client.auth.set_session(res.session.access_token, res.session.refresh_token)
+            client.postgrest.auth(res.session.access_token)
             return res.user.id
         except Exception as e:
             error_msg = str(e).lower()
