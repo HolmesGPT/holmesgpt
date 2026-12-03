@@ -190,20 +190,23 @@ def build_remote_tools_meta(toolset: Toolset, tool_executor: Any = None) -> Any:
     published with ``requires_approval: true``: the executor still asks for
     approval on every call, and relay runs it only with a human approval it
     verified. Bash carries no flag — its approval decision is per command."""
-    if not toolset.expose_remotely or toolset.is_core:
-        return None
-    if toolset.status != ToolsetStatusEnum.ENABLED:
+    if toolset.is_core or toolset.status != ToolsetStatusEnum.ENABLED:
         return None
 
     exposed_instances = None
     get_instances = getattr(toolset, "remote_exposed_instances", None)
     if callable(get_instances):
         exposed_instances = get_instances()
-        if exposed_instances is not None and not exposed_instances:
-            return None  # multi-instance toolset with zero exposed instances
+    if exposed_instances is None:
+        if not toolset.expose_remotely:
+            return None
+    elif not exposed_instances:
+        return None
 
     tools = []
     for tool in _exposed_tools(toolset, tool_executor):
+        if not tool.remotely_callable:
+            continue
         entry = {
             **tool.get_openai_format(),
             "contract_hash": remote_tool_contract_hash(tool),
