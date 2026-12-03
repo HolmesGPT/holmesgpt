@@ -490,6 +490,7 @@ async def cleanup_completed_checks(k8s_api: client.CustomObjectsApi, ttl_hours: 
     cutoff = datetime.now(timezone.utc) - max(
         timedelta(hours=ttl_hours), CLEANUP_MIN_AGE
     )
+    expired = []
     continue_token = None
 
     while True:
@@ -505,40 +506,55 @@ async def cleanup_completed_checks(k8s_api: client.CustomObjectsApi, ttl_hours: 
             )
         except Exception as e:
             logger.error(f"Failed to list HealthChecks for cleanup: {e}", exc_info=True)
-            return
+            break
 
         for hc in resources.get("items", []):
-            await _delete_if_expired(k8s_api, hc, cutoff)
+            if _completed_before(hc, cutoff):
+                metadata = hc.get("metadata", {})
+                expired.append(
+                    (
+                        metadata.get("namespace"),
+                        metadata.get("name"),
+                        metadata.get("uid"),
+                        metadata.get("resourceVersion"),
+                    )
+                )
 
         continue_token = resources.get("metadata", {}).get("continue")
         if not continue_token:
-            return
+            break
+
+    # Delete once listing is done, so slow deletes can't expire the continue token
+    for namespace, name, uid, resource_version in expired:
+        await _delete_healthcheck(k8s_api, namespace, name, uid, resource_version)
 
 
-async def _delete_if_expired(
-    k8s_api: client.CustomObjectsApi, hc: dict, cutoff: datetime
-):
-    metadata = hc.get("metadata", {})
+def _completed_before(hc: dict, cutoff: datetime) -> bool:
     status = hc.get("status") or {}
     if status.get("phase") not in (
         CheckPhase.COMPLETED.value,
         CheckPhase.FAILED.value,
     ):
-        return
+        return False
 
     # fromisoformat() only accepts a trailing "Z" from Python 3.11
     raw = (status.get("completionTime") or "").replace("Z", "+00:00")
     try:
         completed_at = datetime.fromisoformat(raw)
     except ValueError:
-        return
+        return False
     if completed_at.tzinfo is None:
         completed_at = completed_at.replace(tzinfo=timezone.utc)
-    if completed_at > cutoff:
-        return
+    return completed_at <= cutoff
 
-    name = metadata.get("name")
-    namespace = metadata.get("namespace")
+
+async def _delete_healthcheck(
+    k8s_api: client.CustomObjectsApi,
+    namespace: str,
+    name: str,
+    uid: str,
+    resource_version: str,
+):
     try:
         # The preconditions skip a check that was rerun or replaced since it was listed
         await asyncio.to_thread(
@@ -550,20 +566,18 @@ async def _delete_if_expired(
             name=name,
             body=client.V1DeleteOptions(
                 preconditions=client.V1Preconditions(
-                    uid=metadata.get("uid"),
-                    resource_version=metadata.get("resourceVersion"),
+                    uid=uid, resource_version=resource_version
                 )
             ),
             _request_timeout=CLEANUP_REQUEST_TIMEOUT_SECONDS,
         )
-        logger.info(f"Deleted HealthCheck {namespace}/{name} completed at {raw}")
+        logger.info(f"Deleted completed HealthCheck {namespace}/{name}")
     except client.exceptions.ApiException as e:
         # 404: already gone; 409: changed or replaced since it was listed
         if e.status not in (404, 409):
-            logger.error(
-                f"Failed to delete HealthCheck {namespace}/{name}: {e}",
-                exc_info=True,
-            )
+            logger.error(f"Failed to delete HealthCheck {namespace}/{name}: {e}")
+    except Exception as e:
+        logger.error(f"Failed to delete HealthCheck {namespace}/{name}: {e}")
 
 
 def _generate_healthcheck_name(scheduled_name: str) -> str:

@@ -98,6 +98,33 @@ async def test_walks_every_page_of_the_list():
     assert first.kwargs["_request_timeout"] > 0
 
 
+async def test_failed_page_still_deletes_what_was_listed():
+    api = MagicMock()
+    api.list_cluster_custom_object.side_effect = [
+        {
+            "items": [_check("page-1", "Completed", completed_hours_ago=30)],
+            "metadata": {"continue": "token-2"},
+        },
+        client.exceptions.ApiException(status=410),
+    ]
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    assert _deleted(api) == ["page-1"]
+
+
+async def test_transport_error_on_one_delete_does_not_stop_the_sweep():
+    api = _api(
+        _check("times-out", "Completed", completed_hours_ago=30),
+        _check("next", "Completed", completed_hours_ago=30),
+    )
+    api.delete_namespaced_custom_object.side_effect = [TimeoutError(), None]
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    assert _deleted(api) == ["times-out", "next"]
+
+
 async def test_keeps_checks_that_are_not_finished():
     # A rerun goes back to Pending/Running but keeps the previous completionTime
     api = _api(
@@ -174,7 +201,7 @@ def test_add_cleanup_job_registers_interval_job():
     assert isinstance(job.trigger, IntervalTrigger)
     assert job.trigger.interval == timedelta(minutes=10)
     # First run at startup, not one interval later
-    assert job.next_run_time <= datetime.now(timezone.utc) + timedelta(seconds=5)
+    assert abs(job.next_run_time - datetime.now(timezone.utc)) < timedelta(seconds=5)
 
 
 @pytest.mark.parametrize("enabled", [True, False])
