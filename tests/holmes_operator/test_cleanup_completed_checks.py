@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from apscheduler.triggers.interval import IntervalTrigger
 from kubernetes import client
 
 from holmes_operator import context
@@ -21,14 +22,22 @@ def _check(name, phase, completed_hours_ago=None, completion_time=None):
     if completion_time is not None:
         status["completionTime"] = completion_time
     return {
-        "metadata": {"name": name, "namespace": "default", "uid": f"uid-{name}"},
+        "metadata": {
+            "name": name,
+            "namespace": "default",
+            "uid": f"uid-{name}",
+            "resourceVersion": f"rv-{name}",
+        },
         "status": status,
     }
 
 
 def _api(*checks):
     api = MagicMock()
-    api.list_cluster_custom_object.return_value = {"items": list(checks)}
+    api.list_cluster_custom_object.return_value = {
+        "items": list(checks),
+        "metadata": {},
+    }
     return api
 
 
@@ -52,6 +61,41 @@ async def test_deletes_finished_checks_older_than_ttl():
     assert call.kwargs["namespace"] == "default"
     assert call.kwargs["plural"] == "healthchecks"
     assert call.kwargs["body"].preconditions.uid == "uid-old-completed"
+    assert call.kwargs["body"].preconditions.resource_version == "rv-old-completed"
+
+
+async def test_zero_ttl_keeps_checks_until_the_completion_watcher_is_done():
+    api = _api(
+        _check("just-finished", "Completed", completed_hours_ago=0.1),
+        _check("finished-earlier", "Completed", completed_hours_ago=0.5),
+    )
+
+    await cleanup_completed_checks(api, ttl_hours=0)
+
+    assert _deleted(api) == ["finished-earlier"]
+
+
+async def test_walks_every_page_of_the_list():
+    api = MagicMock()
+    api.list_cluster_custom_object.side_effect = [
+        {
+            "items": [_check("page-1", "Completed", completed_hours_ago=30)],
+            "metadata": {"continue": "token-2"},
+        },
+        {
+            "items": [_check("page-2", "Failed", completed_hours_ago=30)],
+            "metadata": {},
+        },
+    ]
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    assert _deleted(api) == ["page-1", "page-2"]
+    first, second = api.list_cluster_custom_object.call_args_list
+    assert first.kwargs["_continue"] is None
+    assert second.kwargs["_continue"] == "token-2"
+    assert first.kwargs["limit"] > 0
+    assert first.kwargs["_request_timeout"] > 0
 
 
 async def test_keeps_checks_that_are_not_finished():
@@ -89,8 +133,9 @@ async def test_parses_zulu_and_naive_completion_times():
     assert _deleted(api) == ["zulu", "naive"]
 
 
+# 404: already deleted; 409: rerun or replaced since it was listed
 @pytest.mark.parametrize("status_code", [404, 409])
-async def test_tolerates_already_deleted_or_replaced_checks(status_code):
+async def test_tolerates_already_deleted_or_changed_checks(status_code):
     api = _api(
         _check("gone", "Completed", completed_hours_ago=30),
         _check("next", "Completed", completed_hours_ago=30),
@@ -126,6 +171,10 @@ def test_add_cleanup_job_registers_interval_job():
     assert job is not None
     assert job.func is cleanup_completed_checks
     assert job.args == (api, 48)
+    assert isinstance(job.trigger, IntervalTrigger)
+    assert job.trigger.interval == timedelta(minutes=10)
+    # First run at startup, not one interval later
+    assert job.next_run_time <= datetime.now(timezone.utc) + timedelta(seconds=5)
 
 
 @pytest.mark.parametrize("enabled", [True, False])

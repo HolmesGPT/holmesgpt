@@ -478,64 +478,92 @@ async def _remove_from_active(
         logger.error(f"Failed to remove from active: {e}", exc_info=True)
 
 
+CLEANUP_PAGE_SIZE = 100
+CLEANUP_REQUEST_TIMEOUT_SECONDS = 60
+# watch_healthcheck_completion gives up 600s after a check starts, so by this age
+# the result of a scheduled check is in its ScheduledHealthCheck history
+CLEANUP_MIN_AGE = timedelta(minutes=15)
+
+
 async def cleanup_completed_checks(k8s_api: client.CustomObjectsApi, ttl_hours: int):
     """Delete HealthChecks that finished (Completed or Failed) more than ttl_hours ago."""
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=ttl_hours)
+    cutoff = datetime.now(timezone.utc) - max(
+        timedelta(hours=ttl_hours), CLEANUP_MIN_AGE
+    )
+    continue_token = None
 
-    try:
-        resources = await asyncio.to_thread(
-            k8s_api.list_cluster_custom_object,
-            group="holmesgpt.dev",
-            version="v1alpha1",
-            plural="healthchecks",
-        )
-    except Exception as e:
-        logger.error(f"Failed to list HealthChecks for cleanup: {e}", exc_info=True)
-        return
-
-    for hc in resources.get("items", []):
-        metadata = hc.get("metadata", {})
-        status = hc.get("status") or {}
-        if status.get("phase") not in (
-            CheckPhase.COMPLETED.value,
-            CheckPhase.FAILED.value,
-        ):
-            continue
-
-        # fromisoformat() only accepts a trailing "Z" from Python 3.11
-        raw = (status.get("completionTime") or "").replace("Z", "+00:00")
+    while True:
         try:
-            completed_at = datetime.fromisoformat(raw)
-        except ValueError:
-            continue
-        if completed_at.tzinfo is None:
-            completed_at = completed_at.replace(tzinfo=timezone.utc)
-        if completed_at > cutoff:
-            continue
-
-        name = metadata.get("name")
-        namespace = metadata.get("namespace")
-        try:
-            # The uid precondition keeps a newer check that reused the name safe
-            await asyncio.to_thread(
-                k8s_api.delete_namespaced_custom_object,
+            resources = await asyncio.to_thread(
+                k8s_api.list_cluster_custom_object,
                 group="holmesgpt.dev",
                 version="v1alpha1",
-                namespace=namespace,
                 plural="healthchecks",
-                name=name,
-                body=client.V1DeleteOptions(
-                    preconditions=client.V1Preconditions(uid=metadata.get("uid"))
-                ),
+                limit=CLEANUP_PAGE_SIZE,
+                _continue=continue_token,
+                _request_timeout=CLEANUP_REQUEST_TIMEOUT_SECONDS,
             )
-            logger.info(f"Deleted HealthCheck {namespace}/{name} completed at {raw}")
-        except client.exceptions.ApiException as e:
-            # 404: already gone; 409: replaced by a new check with the same name
-            if e.status not in (404, 409):
-                logger.error(
-                    f"Failed to delete HealthCheck {namespace}/{name}: {e}",
-                    exc_info=True,
+        except Exception as e:
+            logger.error(f"Failed to list HealthChecks for cleanup: {e}", exc_info=True)
+            return
+
+        for hc in resources.get("items", []):
+            await _delete_if_expired(k8s_api, hc, cutoff)
+
+        continue_token = resources.get("metadata", {}).get("continue")
+        if not continue_token:
+            return
+
+
+async def _delete_if_expired(
+    k8s_api: client.CustomObjectsApi, hc: dict, cutoff: datetime
+):
+    metadata = hc.get("metadata", {})
+    status = hc.get("status") or {}
+    if status.get("phase") not in (
+        CheckPhase.COMPLETED.value,
+        CheckPhase.FAILED.value,
+    ):
+        return
+
+    # fromisoformat() only accepts a trailing "Z" from Python 3.11
+    raw = (status.get("completionTime") or "").replace("Z", "+00:00")
+    try:
+        completed_at = datetime.fromisoformat(raw)
+    except ValueError:
+        return
+    if completed_at.tzinfo is None:
+        completed_at = completed_at.replace(tzinfo=timezone.utc)
+    if completed_at > cutoff:
+        return
+
+    name = metadata.get("name")
+    namespace = metadata.get("namespace")
+    try:
+        # The preconditions skip a check that was rerun or replaced since it was listed
+        await asyncio.to_thread(
+            k8s_api.delete_namespaced_custom_object,
+            group="holmesgpt.dev",
+            version="v1alpha1",
+            namespace=namespace,
+            plural="healthchecks",
+            name=name,
+            body=client.V1DeleteOptions(
+                preconditions=client.V1Preconditions(
+                    uid=metadata.get("uid"),
+                    resource_version=metadata.get("resourceVersion"),
                 )
+            ),
+            _request_timeout=CLEANUP_REQUEST_TIMEOUT_SECONDS,
+        )
+        logger.info(f"Deleted HealthCheck {namespace}/{name} completed at {raw}")
+    except client.exceptions.ApiException as e:
+        # 404: already gone; 409: changed or replaced since it was listed
+        if e.status not in (404, 409):
+            logger.error(
+                f"Failed to delete HealthCheck {namespace}/{name}: {e}",
+                exc_info=True,
+            )
 
 
 def _generate_healthcheck_name(scheduled_name: str) -> str:
