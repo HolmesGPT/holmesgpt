@@ -1,0 +1,162 @@
+"""Tests for the cleanup of completed HealthChecks (operator.cleanupCompletedChecks)."""
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from kubernetes import client
+
+from holmes_operator import context
+from holmes_operator.config import OperatorConfig
+from holmes_operator.scheduler.job_executor import cleanup_completed_checks
+from holmes_operator.scheduler.manager import CLEANUP_JOB_ID, SchedulerManager
+
+
+def _check(name, phase, completed_hours_ago=None, completion_time=None):
+    status = {"phase": phase}
+    if completed_hours_ago is not None:
+        completion_time = (
+            datetime.now(timezone.utc) - timedelta(hours=completed_hours_ago)
+        ).isoformat()
+    if completion_time is not None:
+        status["completionTime"] = completion_time
+    return {
+        "metadata": {"name": name, "namespace": "default", "uid": f"uid-{name}"},
+        "status": status,
+    }
+
+
+def _api(*checks):
+    api = MagicMock()
+    api.list_cluster_custom_object.return_value = {"items": list(checks)}
+    return api
+
+
+def _deleted(api):
+    return [
+        c.kwargs["name"] for c in api.delete_namespaced_custom_object.call_args_list
+    ]
+
+
+async def test_deletes_finished_checks_older_than_ttl():
+    api = _api(
+        _check("old-completed", "Completed", completed_hours_ago=25),
+        _check("old-failed", "Failed", completed_hours_ago=48),
+        _check("recent-completed", "Completed", completed_hours_ago=1),
+    )
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    assert _deleted(api) == ["old-completed", "old-failed"]
+    call = api.delete_namespaced_custom_object.call_args_list[0]
+    assert call.kwargs["namespace"] == "default"
+    assert call.kwargs["plural"] == "healthchecks"
+    assert call.kwargs["body"].preconditions.uid == "uid-old-completed"
+
+
+async def test_keeps_checks_that_are_not_finished():
+    # A rerun goes back to Pending/Running but keeps the previous completionTime
+    api = _api(
+        _check("pending", "Pending", completed_hours_ago=100),
+        _check("running", "Running", completed_hours_ago=100),
+        {"metadata": {"name": "no-status", "namespace": "default", "uid": "u"}},
+    )
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    api.delete_namespaced_custom_object.assert_not_called()
+
+
+async def test_keeps_checks_without_a_valid_completion_time():
+    api = _api(
+        _check("missing", "Completed"),
+        _check("garbage", "Failed", completion_time="not-a-date"),
+    )
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    api.delete_namespaced_custom_object.assert_not_called()
+
+
+async def test_parses_zulu_and_naive_completion_times():
+    api = _api(
+        _check("zulu", "Completed", completion_time="2020-01-01T00:00:00Z"),
+        _check("naive", "Completed", completion_time="2020-01-01T00:00:00"),
+    )
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    assert _deleted(api) == ["zulu", "naive"]
+
+
+@pytest.mark.parametrize("status_code", [404, 409])
+async def test_tolerates_already_deleted_or_replaced_checks(status_code):
+    api = _api(
+        _check("gone", "Completed", completed_hours_ago=30),
+        _check("next", "Completed", completed_hours_ago=30),
+    )
+    api.delete_namespaced_custom_object.side_effect = [
+        client.exceptions.ApiException(status=status_code),
+        None,
+    ]
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    assert _deleted(api) == ["gone", "next"]
+
+
+async def test_list_failure_does_not_raise():
+    api = MagicMock()
+    api.list_cluster_custom_object.side_effect = client.exceptions.ApiException(
+        status=500
+    )
+
+    await cleanup_completed_checks(api, ttl_hours=24)
+
+    api.delete_namespaced_custom_object.assert_not_called()
+
+
+def test_add_cleanup_job_registers_interval_job():
+    api = MagicMock()
+    manager = SchedulerManager(timezone_str="UTC", k8s_api=api)
+
+    manager.add_cleanup_job(ttl_hours=48)
+
+    job = manager.scheduler.get_job(CLEANUP_JOB_ID)
+    assert job is not None
+    assert job.func is cleanup_completed_checks
+    assert job.args == (api, 48)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_initialize_registers_cleanup_only_when_enabled(enabled):
+    config = OperatorConfig(
+        holmes_api_url="http://mock-holmes-api:80",
+        holmes_api_timeout=300,
+        log_level="INFO",
+        max_history_items=10,
+        cleanup_completed_checks=enabled,
+        completed_check_ttl_hours=48,
+    )
+    manager = MagicMock()
+    manager.start = AsyncMock()
+
+    with (
+        patch.object(OperatorConfig, "load", return_value=config),
+        patch("holmes_operator.context.k8s_config"),
+        patch("holmes_operator.context.client"),
+        patch("holmes_operator.context.SchedulerManager", return_value=manager),
+    ):
+        await context.initialize()
+
+    try:
+        if enabled:
+            manager.add_cleanup_job.assert_called_once_with(48)
+        else:
+            manager.add_cleanup_job.assert_not_called()
+    finally:
+        await context.api_client.close()
+        context.config = None
+        context.api_client = None
+        context.k8s_api = None
+        context.scheduler_manager = None

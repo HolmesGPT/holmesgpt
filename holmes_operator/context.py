@@ -69,6 +69,8 @@ async def initialize() -> OperatorConfig:
         k8s_api=k8s_api,
     )
     await scheduler_manager.start()
+    if config.cleanup_completed_checks:
+        scheduler_manager.add_cleanup_job(config.completed_check_ttl_hours)
 
     return config
 

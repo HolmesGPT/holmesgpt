@@ -6,12 +6,19 @@ from typing import Dict
 from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from kubernetes import client
 
 from holmes_operator.models import ScheduledHealthCheckSpec
-from holmes_operator.scheduler.job_executor import execute_scheduled_check
+from holmes_operator.scheduler.job_executor import (
+    cleanup_completed_checks,
+    execute_scheduled_check,
+)
 
 logger = logging.getLogger(__name__)
+
+CLEANUP_JOB_ID = "cleanup-completed-checks"
+CLEANUP_INTERVAL_MINUTES = 10
 
 
 class SchedulerManager:
@@ -58,6 +65,21 @@ class SchedulerManager:
         logger.info("Stopping scheduler...")
         self.scheduler.shutdown(wait=True)
         logger.info("Scheduler stopped successfully")
+
+    def add_cleanup_job(self, ttl_hours: int):
+        """Delete finished HealthChecks older than ttl_hours, now and every few minutes."""
+        self.scheduler.add_job(
+            func=cleanup_completed_checks,
+            trigger=IntervalTrigger(minutes=CLEANUP_INTERVAL_MINUTES),
+            args=(self.k8s_api, ttl_hours),
+            id=CLEANUP_JOB_ID,
+            replace_existing=True,
+            name="Cleanup of completed HealthChecks",
+            next_run_time=datetime.now(timezone.utc),
+        )
+        logger.info(
+            f"Registered cleanup of HealthChecks completed over {ttl_hours}h ago"
+        )
 
     async def add_schedule(
         self,
