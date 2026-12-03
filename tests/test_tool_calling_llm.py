@@ -1110,11 +1110,31 @@ class TestMessageStructure:
         assert "tool" in roles
 
     @pytest.mark.parametrize(
-        ("disable_vision", "image_message_tokens"),
+        ("disable_vision", "tool_name", "image_message_tokens", "expected_error"),
         [
-            pytest.param(False, 100, id="default-vision"),
-            pytest.param(True, 100, id="disabled-vision"),
-            pytest.param(True, 300, id="disabled-vision-image-over-budget"),
+            pytest.param(False, "kubectl_get", 100, None, id="default-vision"),
+            pytest.param(True, "kubectl_get", 100, None, id="disabled-vision"),
+            pytest.param(
+                False,
+                "read_image_file",
+                300,
+                "Image too large to display inline",
+                id="default-vision-oversized-image",
+            ),
+            pytest.param(
+                True,
+                "read_image_file",
+                300,
+                "Image too large to display inline",
+                id="disabled-vision-oversized-image",
+            ),
+            pytest.param(
+                True,
+                "kubectl_get",
+                300,
+                "The tool call result is too large to return",
+                id="disabled-vision-oversized-tool-result",
+            ),
         ],
     )
     def test_tool_images_respect_vision_setting(
@@ -1124,7 +1144,9 @@ class TestMessageStructure:
         mock_llm,
         mock_tool_executor,
         disable_vision,
+        tool_name,
         image_message_tokens,
+        expected_error,
     ):
         monkeypatch.delenv("HOLMES_DISABLE_VISION", raising=False)
         if disable_vision:
@@ -1139,7 +1161,9 @@ class TestMessageStructure:
             )
         )
         mock_llm.completion.side_effect = [
-            _make_llm_response(content=None, tool_calls=[_make_mock_tool_call()]),
+            _make_llm_response(
+                content=None, tool_calls=[_make_mock_tool_call(tool_name=tool_name)]
+            ),
             _make_llm_response(content="Done"),
         ]
         mock_llm.get_max_token_count_for_single_tool.return_value = 200
@@ -1158,14 +1182,23 @@ class TestMessageStructure:
         )
 
         (tool_event,) = _events_of_type(events, StreamEvents.TOOL_RESULT)
-        assert tool_event.data["result"]["status"] == StructuredToolResultStatus.SUCCESS
-        assert tool_event.data["result"]["images"] == images
+        tool_result = tool_event.data["result"]
         assert mock_llm.completion.call_count == 2
         tool_content = next(
             message["content"]
             for message in mock_llm.completion.call_args.kwargs["messages"]
             if message["role"] == "tool"
         )
+        if expected_error:
+            assert tool_result["status"] == StructuredToolResultStatus.ERROR
+            assert tool_result["images"] is None
+            assert expected_error in tool_result["error"]
+            assert isinstance(tool_content, str)
+            assert expected_error in tool_content
+            return
+
+        assert tool_result["status"] == StructuredToolResultStatus.SUCCESS
+        assert tool_result["images"] == images
         if disable_vision:
             assert isinstance(tool_content, str)
             assert "Chart description" in tool_content

@@ -1108,14 +1108,14 @@ class ToolCallingLLM:
                 else 0
             )
 
-            # See docs/reference/context-management.md for how this fits with compaction
+            # Limit the full result before filtering images for the model. The
+            # client can still receive images when model vision is disabled.
             original_token_count = spill_oversized_tool_result(
                 tool_call_result=tool_call_result,
                 llm=self.llm,
                 tool_results_dir=self.tool_results_dir
                 if self.tool_results_dir and self._has_bash_for_file_access()
                 else None,
-                supports_vision=self._supports_vision(),
             )
 
             # Record OTel tool span attributes
