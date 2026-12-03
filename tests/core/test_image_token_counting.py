@@ -1,4 +1,6 @@
 import base64
+import json
+from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
@@ -217,14 +219,65 @@ def test_count_tokens_with_cached_and_new_images():
     history = [_make_message([DATA_URI])]
     text_tokens = 50
 
-    with patch("litellm.token_counter", return_value=text_tokens):
+    with (
+        patch("litellm.token_counter", return_value=text_tokens),
+        patch(
+            "holmes.core.llm._get_image_dimensions", wraps=_get_image_dimensions
+        ) as dimensions,
+    ):
         llm.count_tokens(history)
+        dimensions.assert_called_once_with(DATA_URI)
+        dimensions.reset_mock()
         history.append(_make_message([DATA_URI_300x400, DATA_URI_800x600]))
         result = llm.count_tokens(history)
 
+    assert [call.args[0] for call in dimensions.call_args_list] == [
+        DATA_URI_300x400,
+        DATA_URI_800x600,
+    ]
     image_tokens = sum(_MULTI_IMAGE_TOKENS)
     assert result.total_tokens == text_tokens + image_tokens
     assert result.user_tokens == 2 * text_tokens + image_tokens
+
+
+def test_count_tokens_with_copied_and_serialized_history():
+    llm = _make_llm("anthropic/claude-sonnet-4-5-20250929")
+    message = _make_message([DATA_URI])
+
+    with (
+        patch("litellm.token_counter", return_value=50),
+        patch(
+            "holmes.core.llm._get_image_dimensions", wraps=_get_image_dimensions
+        ) as dimensions,
+    ):
+        expected = llm.count_tokens([message])
+        dimensions.reset_mock()
+
+        assert llm.count_tokens(deepcopy([message])) == expected
+        dimensions.assert_not_called()
+
+        # A history round trip preserves the existing integer token_count format.
+        history = json.loads(json.dumps([message]))
+        assert type(history[0]["token_count"]) is int
+        assert llm.count_tokens(history) == expected
+        assert llm.count_tokens(history) == expected
+        dimensions.assert_called_once_with(DATA_URI)
+
+
+def test_count_tokens_recounts_image_when_message_cache_is_invalidated():
+    llm = _make_llm("anthropic/claude-sonnet-4-5-20250929")
+    message = _make_message([DATA_URI])
+    replacement = _make_message([DATA_URI_800x600])
+    text_tokens = 50
+
+    with patch("litellm.token_counter", return_value=text_tokens):
+        llm.count_tokens([message])
+        message["content"] = replacement["content"]
+        del message["token_count"]
+        result = llm.count_tokens([message])
+
+    expected = text_tokens + _MULTI_IMAGE_TOKENS[-1]
+    assert result.total_tokens == result.user_tokens == expected
 
 
 def test_cached_image_history_compacts_after_start_event(monkeypatch):

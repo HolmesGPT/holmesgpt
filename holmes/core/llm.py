@@ -558,6 +558,20 @@ def _count_anthropic_image_tokens(message: dict) -> int:
     return image_tokens
 
 
+class _AnthropicTokenCount(int):
+    """Keep the image estimate with the total while serializing as an integer."""
+
+    image_tokens: int
+
+    def __new__(cls, total: int, image_tokens: int) -> "_AnthropicTokenCount":
+        count = super().__new__(cls, total)
+        count.image_tokens = image_tokens
+        return count
+
+    def __getnewargs__(self) -> tuple[int, int]:
+        return int(self), self.image_tokens
+
+
 class LLM:
     # Whether calls go through the Robusta platform, whose refusals are its own
     # (see RelayRefusal) rather than a provider's.
@@ -799,16 +813,18 @@ class DefaultLLM(LLM):
         cached_count = 0
         counted_count = 0
         for message in messages:
+            # Content changes invalidate both counts by removing token_count.
+            cached = message.get("token_count")
             has_anthropic_images = is_anthropic and _has_images(message)
             image_tokens = 0
             if has_anthropic_images:
-                # Bulk counting strips images even when the per-message count is cached.
-                image_tokens = _count_anthropic_image_tokens(message)
+                image_tokens = (
+                    cached.image_tokens
+                    if isinstance(cached, _AnthropicTokenCount)
+                    else _count_anthropic_image_tokens(message)
+                )
                 anthropic_image_tokens += image_tokens
 
-            # Reuse cached per-message token counts when available.
-            # The cache is invalidated (key removed) whenever a message is modified (e.g. truncation).
-            cached = message.get("token_count")
             if cached is not None:
                 token_count = cached
                 cached_count += 1
@@ -820,8 +836,14 @@ class DefaultLLM(LLM):
                     model=self.model, messages=[message_for_counting]
                 )
                 token_count += image_tokens
-                message["token_count"] = token_count
                 counted_count += 1
+
+            if has_anthropic_images and not isinstance(cached, _AnthropicTokenCount):
+                # Older and JSON-round-tripped histories only have a plain total.
+                message["token_count"] = _AnthropicTokenCount(token_count, image_tokens)
+            elif cached is None:
+                message["token_count"] = token_count
+
             role = message.get("role")
             if role == "system":
                 system_tokens += token_count
