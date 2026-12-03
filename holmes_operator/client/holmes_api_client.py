@@ -6,6 +6,7 @@ from typing import Optional
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from holmes_operator.config import HOLMES_API_KEY
 from holmes_operator.models import CheckResponse
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class HolmesAPIClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.client = httpx.AsyncClient(
+            headers={"X-API-Key": HOLMES_API_KEY} if HOLMES_API_KEY else None,
             timeout=httpx.Timeout(timeout=timeout, connect=10.0),
             limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
         )
@@ -51,6 +53,7 @@ class HolmesAPIClient:
         mode: str,
         destinations: list,
         model: Optional[str] = None,
+        namespace: Optional[str] = None,
     ) -> CheckResponse:
         """
         Execute a health check via Holmes API.
@@ -64,6 +67,7 @@ class HolmesAPIClient:
             mode: "alert" or "monitor"
             destinations: List of destination configurations
             model: Optional model override
+            namespace: Namespace the check runs in (forwarded to alert payloads)
 
         Returns:
             CheckResponse
@@ -81,11 +85,14 @@ class HolmesAPIClient:
         }
         if model:
             payload["model"] = model
+        if namespace:
+            payload["namespace"] = namespace
 
         logger.info(
             f"Executing check '{check_name}' via Holmes API: {url}",
             extra={
                 "check_name": check_name,
+                "namespace": namespace,
                 "query": query[:100],
                 "mode": mode,
                 "timeout": timeout,

@@ -15,6 +15,7 @@ def load_bool(env_var, default: Optional[bool]) -> Optional[bool]:
 
 
 HOLMES_API_URL = os.getenv("HOLMES_API_URL", "http://holmes-api:80")
+HOLMES_API_KEY = os.getenv("HOLMES_API_KEY", "").strip()
 HOLMES_API_TIMEOUT = int(os.getenv("HOLMES_API_TIMEOUT", "300"))
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 MAX_HISTORY_ITEMS = int(os.getenv("MAX_HISTORY_ITEMS", "10"))
