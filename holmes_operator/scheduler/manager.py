@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict
 
 from apscheduler.jobstores.memory import MemoryJobStore
@@ -67,7 +67,7 @@ class SchedulerManager:
         logger.info("Scheduler stopped successfully")
 
     def add_cleanup_job(self, ttl_hours: int):
-        """Delete finished HealthChecks older than ttl_hours, now and every few minutes."""
+        """Delete finished HealthChecks older than ttl_hours every few minutes."""
         self.scheduler.add_job(
             func=cleanup_completed_checks,
             trigger=IntervalTrigger(minutes=CLEANUP_INTERVAL_MINUTES),
@@ -75,7 +75,10 @@ class SchedulerManager:
             id=CLEANUP_JOB_ID,
             replace_existing=True,
             name="Cleanup of completed HealthChecks",
-            next_run_time=datetime.now(timezone.utc),
+            # Not at startup: kopf first handles what changed while the operator was
+            # down, such as a rerun requested on an old check
+            next_run_time=datetime.now(timezone.utc)
+            + timedelta(minutes=CLEANUP_INTERVAL_MINUTES),
         )
         logger.info(
             f"Registered cleanup of HealthChecks completed over {ttl_hours}h ago"

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -537,8 +538,10 @@ def _completed_before(hc: dict, cutoff: datetime) -> bool:
     ):
         return False
 
-    # fromisoformat() only accepts a trailing "Z" from Python 3.11
+    # Before Python 3.11 fromisoformat() takes no trailing "Z" and only 3 or 6
+    # fractional digits, while RFC 3339 allows any number
     raw = (status.get("completionTime") or "").replace("Z", "+00:00")
+    raw = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), raw)
     try:
         completed_at = datetime.fromisoformat(raw)
     except ValueError:

@@ -88,9 +88,15 @@ async def test_walks_every_page_of_the_list():
         },
     ]
 
+    calls = MagicMock()
+    calls.attach_mock(api.list_cluster_custom_object, "list")
+    calls.attach_mock(api.delete_namespaced_custom_object, "delete")
+
     await cleanup_completed_checks(api, ttl_hours=24)
 
     assert _deleted(api) == ["page-1", "page-2"]
+    # Every page is listed before the first delete, so slow deletes can't expire the token
+    assert [c[0] for c in calls.mock_calls] == ["list", "list", "delete", "delete"]
     first, second = api.list_cluster_custom_object.call_args_list
     assert first.kwargs["_continue"] is None
     assert second.kwargs["_continue"] == "token-2"
@@ -149,15 +155,17 @@ async def test_keeps_checks_without_a_valid_completion_time():
     api.delete_namespaced_custom_object.assert_not_called()
 
 
-async def test_parses_zulu_and_naive_completion_times():
+async def test_parses_zulu_naive_and_long_fraction_completion_times():
     api = _api(
         _check("zulu", "Completed", completion_time="2020-01-01T00:00:00Z"),
         _check("naive", "Completed", completion_time="2020-01-01T00:00:00"),
+        _check("nanos", "Completed", completion_time="2020-01-01T00:00:00.123456789Z"),
+        _check("tenths", "Completed", completion_time="2020-01-01T00:00:00.5+00:00"),
     )
 
     await cleanup_completed_checks(api, ttl_hours=24)
 
-    assert _deleted(api) == ["zulu", "naive"]
+    assert _deleted(api) == ["zulu", "naive", "nanos", "tenths"]
 
 
 # 404: already deleted; 409: rerun or replaced since it was listed
@@ -200,8 +208,9 @@ def test_add_cleanup_job_registers_interval_job():
     assert job.args == (api, 48)
     assert isinstance(job.trigger, IntervalTrigger)
     assert job.trigger.interval == timedelta(minutes=10)
-    # First run at startup, not one interval later
-    assert abs(job.next_run_time - datetime.now(timezone.utc)) < timedelta(seconds=5)
+    # First run one interval after startup, not straight away
+    first_run = datetime.now(timezone.utc) + timedelta(minutes=10)
+    assert abs(job.next_run_time - first_run) < timedelta(seconds=5)
 
 
 @pytest.mark.parametrize("enabled", [True, False])
