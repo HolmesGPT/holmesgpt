@@ -106,3 +106,19 @@ checksum is stable.
        adjacent secrets whose contents merely shifted a boundary identically. */ -}}
 {{- toJson $parts | sha256sum -}}
 {{- end -}}
+
+{{- define "holmes.apiAuthEnabled" -}}
+{{- if and .Values.apiAuth.enabled (not (regexMatch "(?m)^- name: HOLMES_API_KEY$" (toYaml (concat (.Values.additionalEnvVars | default list) (.Values.additional_env_vars | default list))))) }}true{{- end }}
+{{- end }}
+
+{{- define "holmes.apiAuthEnv" -}}
+{{- if include "holmes.apiAuthEnabled" . }}
+- name: HOLMES_API_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.apiAuth.existingSecret | default (printf "%s-holmes-api-auth" .Release.Name) }}
+      key: apiKey
+- name: HOLMES_API_AUTH_CHECKSUM  # rolls the pods when apiAuth changes
+  value: {{ toYaml .Values.apiAuth | sha256sum }}
+{{- end }}
+{{- end }}

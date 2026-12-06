@@ -39,6 +39,7 @@ pytestmark = pytest.mark.skipif(
 def render_raw(*sets: str, values_file: Optional[Path] = None) -> str:
     cmd = ["helm", "template", RELEASE, str(HELM_DIR), "-n", NAMESPACE]
     cmd += ["--set", "mcpAddons.kubernetesRemediation.enabled=true"]
+    cmd += ["--set", "apiAuth.enabled=false"]
     if values_file:
         cmd += ["-f", str(values_file)]
     for s in sets:
