@@ -8,13 +8,17 @@ import os
 import subprocess
 import sys
 import threading
+from contextlib import suppress
 from functools import cache
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import NamedTuple, Optional
 
 import requests  # type: ignore
 from pydantic import BaseModel, ConfigDict
 
 from holmes.common.env_vars import ROBUSTA_API_ENDPOINT
+from holmes.core.config import config_path_dir
 
 # For relative imports to work in Python 3.6 - see https://stackoverflow.com/a/49375740
 this_path = os.path.dirname(os.path.realpath(__file__))
@@ -159,9 +163,16 @@ def check_version() -> VersionCheckResult:
     """
     current_version = get_version()
     holmes_info = fetch_holmes_info()
+    return _compare_versions(
+        current_version, holmes_info.latest_version if holmes_info else None
+    )
 
+
+def _compare_versions(
+    current_version: str, latest_version: Optional[str]
+) -> VersionCheckResult:
     # Default to latest if we can't determine
-    if not holmes_info or not holmes_info.latest_version or not current_version:
+    if not latest_version or not current_version:
         return VersionCheckResult(
             is_latest=True, current_version=current_version or "unknown"
         )
@@ -171,37 +182,59 @@ def check_version() -> VersionCheckResult:
         return VersionCheckResult(
             is_latest=True,
             current_version=current_version,
-            latest_version=holmes_info.latest_version,
+            latest_version=latest_version,
         )
 
     # Check if current version starts with latest version
-    is_latest = current_version.startswith(holmes_info.latest_version)
+    is_latest = current_version.startswith(latest_version)
 
     update_message = None
     if not is_latest:
-        update_message = f"Update available: {holmes_info.latest_version} (current: {current_version})"
+        update_message = f"Update available: {latest_version} (current: {current_version})"
 
     return VersionCheckResult(
         is_latest=is_latest,
         current_version=current_version,
-        latest_version=holmes_info.latest_version,
+        latest_version=latest_version,
         update_message=update_message,
     )
 
 
+def _save_cached_version(cache_path: Path, latest_version: str) -> None:
+    temporary_path = None
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(
+            dir=cache_path.parent, mode="w", encoding="utf-8", delete=False
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+            temporary_file.write(f"{latest_version}\n")
+        # Readers in other CLI processes should only see complete writes.
+        temporary_path.replace(cache_path)
+    except OSError:
+        if temporary_path is not None:
+            with suppress(OSError):
+                temporary_path.unlink(missing_ok=True)
+
+
 def check_version_async(callback):
-    """
-    Async version check for background use.
-    Calls callback with VersionCheckResult when complete.
-    """
+    """Report a cached version before refreshing it in the background."""
 
     def _check():
+        cache_path = Path(config_path_dir) / "version"
         try:
-            result = check_version()
+            cached_version = cache_path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            cached_version = ""
+
+        if cached_version:
+            callback(_compare_versions(get_version(), cached_version))
+
+        result = check_version()
+        if result.latest_version and result.latest_version.strip():
+            _save_cached_version(cache_path, result.latest_version)
+        if not cached_version:
             callback(result)
-        except Exception:
-            # Silent failure - call callback with "latest" result
-            callback(VersionCheckResult(is_latest=True, current_version="unknown"))
 
     thread = threading.Thread(target=_check, daemon=True)
     thread.start()
