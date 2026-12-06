@@ -174,6 +174,7 @@ class Config(RobustaBaseConfig):
     # parameters don't silently receive a stale executor.
     _cached_tool_executor: Optional[ToolExecutor] = None
     _cached_executor_key: Optional[tuple] = None
+    _cached_executor_custom_toolsets_fingerprint: Optional[tuple] = None
     _executor_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
     # TODO: Separate those fields to facade class, this shouldn't be part of the config.
@@ -530,6 +531,11 @@ class Config(RobustaBaseConfig):
                     and self._cached_executor_key == cache_key
                 ):
                     return self._cached_tool_executor
+                # Capture the fingerprint before reading the custom toolset
+                # files so a concurrent edit is noticed by the next refresh.
+                custom_toolsets_fingerprint = (
+                    self.toolset_manager._custom_toolsets_fingerprint()
+                )
                 # Build inside the lock to prevent concurrent initialization
                 # for the same cache key
                 toolsets = self.toolset_manager.prepare_toolsets(
@@ -542,6 +548,9 @@ class Config(RobustaBaseConfig):
                 executor = ToolExecutor(toolsets, on_event=on_event)
                 self._cached_tool_executor = executor
                 self._cached_executor_key = cache_key
+                self._cached_executor_custom_toolsets_fingerprint = (
+                    custom_toolsets_fingerprint
+                )
 
                 preload_oauth_tokens()
                 eager_load_oauth_tools(executor)
@@ -601,9 +610,11 @@ class Config(RobustaBaseConfig):
         * a toolset's status transitioned (the returned ``changes`` list), or
         * an existing toolset's tool list changed -- e.g. a remote MCP server
           added or removed tools while staying healthy -- so the LLM sees the
-          new tools.
+          new tools; or
+        * a custom toolset file changed, including config-only MCP server
+          edits that leave statuses and tool descriptions unchanged.
 
-        If neither condition holds, the cached executor is left in place.
+        If none of these conditions holds, the cached executor is left in place.
         """
         logging.debug(
             "Refreshing toolsets with tags %s and enable_all_toolsets_possible=%s",
@@ -617,6 +628,15 @@ class Config(RobustaBaseConfig):
         with self._executor_lock:
             cached_executor = self._cached_tool_executor
             cached_key = self._cached_executor_key
+            cached_custom_toolsets_fingerprint = (
+                self._cached_executor_custom_toolsets_fingerprint
+            )
+        custom_toolsets_fingerprint = (
+            self.toolset_manager._custom_toolsets_fingerprint()
+        )
+        custom_toolsets_changed = (
+            cached_custom_toolsets_fingerprint != custom_toolsets_fingerprint
+        )
         if not cached_executor or cached_key != cache_key:
             # Cold start or key mismatch — run live prerequisite checks.
             # Use DISABLED to avoid writing to disk (server runs on read-only fs).
@@ -638,7 +658,11 @@ class Config(RobustaBaseConfig):
             enable_all_toolsets_possible=enable_all_toolsets_possible,
         )
 
-        if changes or _toolset_tools_changed(current_toolsets, new_toolsets):
+        if (
+            changes
+            or _toolset_tools_changed(current_toolsets, new_toolsets)
+            or custom_toolsets_changed
+        ):
             with self._executor_lock:
                 # The checks ran without the lock. If another caller replaced
                 # or cleared the executor meanwhile (e.g. an admin reload), keep
@@ -652,6 +676,9 @@ class Config(RobustaBaseConfig):
                 eager_load_oauth_tools(executor)
                 self._cached_tool_executor = executor
                 self._cached_executor_key = cache_key
+                self._cached_executor_custom_toolsets_fingerprint = (
+                    custom_toolsets_fingerprint
+                )
 
         return [(name, old.value, new.value) for name, old, new in changes]
 
@@ -685,6 +712,7 @@ class Config(RobustaBaseConfig):
             self._toolset_manager = None
             self._cached_tool_executor = None
             self._cached_executor_key = None
+            self._cached_executor_custom_toolsets_fingerprint = None
         if fresh is None:
             logging.warning(
                 "reload_toolsets called without a usable config file (%s); only caches cleared",
