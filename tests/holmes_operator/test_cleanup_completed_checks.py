@@ -64,10 +64,10 @@ async def test_deletes_finished_checks_older_than_ttl():
     assert call.kwargs["body"].preconditions.resource_version == "rv-old-completed"
 
 
-async def test_zero_ttl_keeps_checks_until_the_completion_watcher_is_done():
+async def test_zero_ttl_still_waits_15_minutes():
     api = _api(
-        _check("just-finished", "Completed", completed_hours_ago=0.1),
-        _check("finished-earlier", "Completed", completed_hours_ago=0.5),
+        _check("just-finished", "Completed", completed_hours_ago=14 / 60),
+        _check("finished-earlier", "Completed", completed_hours_ago=16 / 60),
     )
 
     await cleanup_completed_checks(api, ttl_hours=0)
