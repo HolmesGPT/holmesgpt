@@ -25,6 +25,13 @@ tls:
   # enabled and the server requires & verifies client certificates.
   caCertsSecretKey: ""
 
+# API key on all endpoints but /healthz and /readyz, generated once into <release>-holmes-api-auth.
+# Nothing is generated when additionalEnvVars already sets HOLMES_API_KEY.
+apiAuth:
+  enabled: true
+  apiKey: ""  # generated when empty
+  existingSecret: ""  # your own Secret with the key "apiKey"
+
 additionalEnvVars: []
 additional_env_vars: []
 # Mirrors runner.additional_env_froms: a list of envFrom entries (secretRef /
@@ -130,6 +137,12 @@ containerSecurityContext: {}
 serviceAccount:
   imagePullSecrets: []
   annotations: {}
+
+# Ingress NetworkPolicy: only the Robusta runner and the Holmes operator can reach the Holmes API.
+networkPolicy:
+  enabled: true
+  # Extra NetworkPolicy peers allowed to reach the API.
+  additionalIngressRules: []
 
 toolsets:
   kubernetes/core:
