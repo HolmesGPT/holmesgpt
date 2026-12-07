@@ -6132,7 +6132,7 @@
 <ul>
 <li>Default: <code>http://&lt;release-name&gt;-holmes:80</code> (internal service)</li>
 <li>Use custom URL for external Holmes API or non-standard deployments</li>
-<li>Must be accessible from the operator pod</li>
+<li>Must be accessible from the operator pod. The Holmes chart's <a href="../../reference/helm-configuration/#network-policy">NetworkPolicy</a> admits pods labeled <code>app: holmes-operator</code> from any namespace</li>
 </ul>
 <p>Example:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">holmesApiUrl</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;http://holmes-api.monitoring:80&quot;</span>

@@ -6556,6 +6556,7 @@
 <h1 id="holmesgpt-api-reference">HolmesGPT API Reference<a class="headerlink" href="#holmesgpt-api-reference" title="Permanent link">&para;</a></h1>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
 <p>The HolmesGPT API provides endpoints for conversational troubleshooting. This document describes each endpoint, its purpose, request fields, and example usage.</p>
+<p>When Holmes is installed with the Helm chart, a <a href="../helm-configuration/#network-policy">NetworkPolicy</a> limits which pods can reach the API.</p>
 <h2 id="authentication">Authentication<a class="headerlink" href="#authentication" title="Permanent link">&para;</a></h2>
 <p>When the <code>HOLMES_API_KEY</code> environment variable is set, all endpoints (except <code>/healthz</code> and <code>/readyz</code>) require authentication.</p>
 <p>The Helm chart sets it by default, the same way the Grafana and Bitnami PostgreSQL and RabbitMQ charts create their admin password. On first install it creates the Secret <code>&lt;release&gt;-holmes-api-auth</code> with a random key, and on upgrades it reads that Secret back with Helm <code>lookup</code> and keeps the key.</p>
