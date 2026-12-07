@@ -113,6 +113,26 @@ def refresh_holmes_status(dal: SupabaseDal, config: Config) -> None:
     update_holmes_status_in_db(dal, config, realtime_available=_last_realtime_available)
 
 
+def update_holmes_status_on_startup(
+    dal: SupabaseDal, config: Config, realtime_worker_enabled: bool
+) -> None:
+    """First status write of a starting Holmes. Until its realtime check
+    confirms or clears it, it keeps the realtime support the previous run
+    advertised, so the platform keeps routing chats to it while it starts."""
+    previous = (
+        dal.get_holmes_status_metadata(config.cluster_name)
+        if realtime_worker_enabled and config.cluster_name
+        else None
+    )
+    update_holmes_status_in_db(
+        dal,
+        config,
+        realtime_available=bool(
+            previous and previous.get("supports_realtime_conversations")
+        ),
+    )
+
+
 def update_holmes_status_in_db(
     dal: SupabaseDal,
     config: Config,
@@ -121,11 +141,9 @@ def update_holmes_status_in_db(
     """
     Upsert the Holmes status row.
 
-    The conversation-related metadata fields default to ``False`` on
-    startup and only flip to their env-var-driven values once Supabase
-    has explicitly confirmed Realtime is enabled (``realtime_available=True``).
-    This avoids advertising realtime support before we've verified the
-    project actually has it turned on.
+    The conversation-related metadata fields are ``False`` unless
+    ``realtime_available`` is set: Supabase confirmed Realtime is enabled, or
+    (at startup, see update_holmes_status_on_startup) the previous run did.
     """
     global _last_realtime_available
     _last_realtime_available = realtime_available
