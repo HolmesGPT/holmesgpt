@@ -20,7 +20,9 @@ toolsets:
 
       In Crossplane v2, composite resources (XRs) and managed resources (MRs) can be namespaced.
       Pass `namespace` to the XR, MR and event tools whenever the resource has one; without it a
-      namespaced resource reads as "not found" and its events as empty.
+      namespaced resource reads as "not found" and its events as empty. When listing an XR's
+      managed resources, pass the XR's namespace too: same-named XRs in other namespaces share the
+      composite label.
 
       When a managed resource fails:
         - First check if its provider is healthy
@@ -140,4 +142,12 @@ toolsets:
 
       - name: "crossplane_list_managed_by_composite"
         description: "List all managed resources owned by a specific composite resource by label selector"
-        command: "kubectl get managed -A -l crossplane.io/composite={{ composite_name }} -o wide 2>&1"
+        command: "kubectl get managed {% if namespace is string and namespace %}-n {{ namespace }}{% else %}-A{% endif %} -l crossplane.io/composite={{ composite_name }} -o wide 2>&1"
+        parameters:
+          composite_name:
+            type: string
+            description: "Name of the composite resource (XR)"
+          namespace:
+            type: string
+            required: false
+            description: "Namespace of a namespaced (Crossplane v2) XR. Pass it: the composite label holds only the XR name, so without it same-named XRs in other namespaces are listed too."
