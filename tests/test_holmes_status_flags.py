@@ -2,6 +2,7 @@
 request kinds (oauth_callback / holmes_logs)."""
 
 import json
+import threading
 from dataclasses import asdict
 from unittest.mock import MagicMock, patch
 
@@ -183,5 +184,41 @@ def test_heartbeat_after_startup_keeps_the_kept_flags():
             refresh_holmes_status(dal, _config())
         metadata = json.loads(dal.upsert_holmes_status.call_args[0][0]["metadata"])
         assert metadata["supports_realtime_conversations"] is True
+    finally:
+        holmes_status._last_realtime_available = False
+
+
+def test_heartbeat_does_not_restore_a_flag_cleared_while_it_runs():
+    """The realtime check clears the flag between the heartbeat reading it and
+    writing it: the last write must still be the cleared value."""
+    holmes_status._last_realtime_available = True
+    written = []
+    dal = MagicMock()
+    dal.upsert_holmes_status.side_effect = lambda row: written.append(
+        json.loads(row["metadata"])["supports_realtime_conversations"]
+    )
+    real_update = holmes_status.update_holmes_status_in_db
+    clear = threading.Thread(
+        target=real_update, args=(dal, _config()), kwargs={"realtime_available": False}
+    )
+
+    def heartbeat_write(*args, **kwargs):
+        clear.start()
+        clear.join(timeout=0.5)
+        real_update(*args, **kwargs)
+
+    try:
+        with patch(
+            "holmes.utils.holmes_status.ENABLE_CONVERSATION_WORKER", True
+        ), patch(
+            "holmes.utils.holmes_status._detect_runner_namespace", return_value=None
+        ), patch(
+            "holmes.utils.holmes_status.update_holmes_status_in_db",
+            side_effect=heartbeat_write,
+        ):
+            refresh_holmes_status(dal, _config())
+            clear.join(timeout=5)
+        assert written == [True, False]
+        assert holmes_status._last_realtime_available is False
     finally:
         holmes_status._last_realtime_available = False

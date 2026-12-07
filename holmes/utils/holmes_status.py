@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import threading
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -104,13 +105,19 @@ def _get_models_limits(config: Config) -> Optional[Dict[str, Dict[str, Any]]]:
 # periodic heartbeat (refresh_holmes_status) re-upserts with this value so it
 # never clobbers supports_realtime_conversations after the worker verified it.
 _last_realtime_available: bool = False
+# Held from reading the flag to the upsert, so a heartbeat can't write back a
+# value the realtime check replaced meanwhile.
+_status_lock = threading.RLock()
 
 
 def refresh_holmes_status(dal: SupabaseDal, config: Config) -> None:
     """Periodic heartbeat: re-upsert HolmesStatus so updated_at acts as a
     liveness signal (platform-mcp filters clusters on updated_at recency),
     preserving the last verified realtime flag."""
-    update_holmes_status_in_db(dal, config, realtime_available=_last_realtime_available)
+    with _status_lock:
+        update_holmes_status_in_db(
+            dal, config, realtime_available=_last_realtime_available
+        )
 
 
 def update_holmes_status_on_startup(
@@ -145,6 +152,13 @@ def update_holmes_status_in_db(
     ``realtime_available`` is set: Supabase confirmed Realtime is enabled, or
     (at startup, see update_holmes_status_on_startup) the previous run did.
     """
+    with _status_lock:
+        _write_holmes_status(dal, config, realtime_available)
+
+
+def _write_holmes_status(
+    dal: SupabaseDal, config: Config, realtime_available: bool
+) -> None:
     global _last_realtime_available
     _last_realtime_available = realtime_available
 
