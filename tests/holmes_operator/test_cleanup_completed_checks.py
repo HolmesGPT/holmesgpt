@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from apscheduler.triggers.interval import IntervalTrigger
+from freezegun import freeze_time
 from kubernetes import client
 
 from holmes_operator import context
@@ -66,13 +67,16 @@ async def test_deletes_finished_checks_older_than_ttl():
 
 async def test_zero_ttl_still_waits_15_minutes():
     api = _api(
-        _check("just-finished", "Completed", completed_hours_ago=14 / 60),
-        _check("finished-earlier", "Completed", completed_hours_ago=16 / 60),
+        _check("at-15-minutes", "Completed", completion_time="2026-01-01T11:45:00Z"),
+        _check(
+            "just-under", "Completed", completion_time="2026-01-01T11:45:00.000001Z"
+        ),
     )
 
-    await cleanup_completed_checks(api, ttl_hours=0)
+    with freeze_time("2026-01-01T12:00:00Z"):
+        await cleanup_completed_checks(api, ttl_hours=0)
 
-    assert _deleted(api) == ["finished-earlier"]
+    assert _deleted(api) == ["at-15-minutes"]
 
 
 async def test_walks_every_page_of_the_list():
