@@ -444,6 +444,7 @@ def test_other_errors_do_not_replace_the_key(make_dal, fake, relay_key, status, 
     dal = _connected_with_relay_key(make_dal, relay_key)
     fake.rest_error_status = status
     fake.rest_error = error
+    client = dal.client
     grants = fake.password_grants
     calls = relay_key["calls"]
 
@@ -453,7 +454,7 @@ def test_other_errors_do_not_replace_the_key(make_dal, fake, relay_key, status, 
     assert str(exc.value.code) == str(status) or exc.value.code == error.get("code")
     assert fake.password_grants == grants
     assert relay_key["calls"] == calls
-    assert _key(dal) == RELAY_KEY
+    assert dal.client is client
 
 
 @pytest.mark.parametrize("message", API_KEY_REJECTIONS)
