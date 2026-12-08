@@ -1,7 +1,7 @@
 import pytest
 
 from holmes.plugins.toolsets.prometheus.utils import (
-    format_step_for_prometheus,
+    step_to_milliseconds,
     parse_duration_to_seconds,
 )
 
@@ -89,8 +89,16 @@ class TestParseDurationToSeconds:
 
 @pytest.mark.parametrize(
     "seconds,expected",
-    [(1.001, "1001ms"), (2.5, "2500ms"), (60.0, "60000ms"), (0.001, "1ms")],
+    [
+        (1.001, 1001),
+        (2.5, 2500),
+        (60.0, 60000),
+        (0.001, 1),
+        (0.0036, 4),
+        (0.0001, 1),
+        (0, 1),
+    ],
 )
-def test_format_step_for_prometheus_keeps_millisecond(seconds, expected):
-    # Prometheus truncates a float step like 1.001 to 1000999999ns (1000ms); a "<n>ms" string is exact.
-    assert format_step_for_prometheus(seconds) == expected
+def test_step_to_milliseconds(seconds, expected):
+    # Prometheus truncates a float step like 1.001 to 1000999999ns (1000ms); whole ms are exact.
+    assert step_to_milliseconds(seconds) == expected

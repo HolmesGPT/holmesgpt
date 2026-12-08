@@ -37,6 +37,6 @@ def parse_duration_to_seconds(v: Optional[Union[str, float, int]]) -> Optional[f
     return float(s)
 
 
-def format_step_for_prometheus(seconds: float) -> str:
-    # A float step like 1.001 is truncated by Prometheus to 1000999999ns (1000ms); "<n>ms" is exact.
-    return f"{round(seconds * 1000)}ms"
+def step_to_milliseconds(seconds: float) -> int:
+    # Prometheus evaluates whole milliseconds and truncates a float step (1.001 -> 1000ms), so round, minimum 1ms.
+    return max(1, round(seconds * 1000))

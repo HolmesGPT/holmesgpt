@@ -40,7 +40,7 @@ from holmes.plugins.toolsets.logging_utils.logging_api import (
     DEFAULT_GRAPH_TIME_SPAN_SECONDS,
 )
 from holmes.plugins.toolsets.prometheus.utils import (
-    format_step_for_prometheus,
+    step_to_milliseconds,
     parse_duration_to_seconds,
 )
 from holmes.plugins.toolsets.service_discovery import PrometheusDiscovery
@@ -1864,13 +1864,16 @@ class ExecuteRangeQuery(BasePrometheusTool):
                 max_points_override=max_points,
             )
 
+            step_ms = step_to_milliseconds(step)
+            step = step_ms / 1000  # report the step actually sent
+
             description = params.get("description", "")
             output_type = params.get("output_type", "Plain")
             payload = {
                 "query": query,
                 "start": start,
                 "end": end,
-                "step": format_step_for_prometheus(step),
+                "step": f"{step_ms}ms",
             }
 
             timeout = self._query_timeout(params)
