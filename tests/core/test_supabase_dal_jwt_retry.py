@@ -48,6 +48,7 @@ class FakeSupabase:
         self.password_grants = 0
         self.issue_valid_tokens = True
         self.rest_error = None
+        self.rest_error_status = 400
         self.rest_calls: list = []
         self.token_owner: dict = {}
         self.rejected_keys: set = set()
@@ -115,7 +116,7 @@ class FakeSupabase:
                         },
                     )
                 if self.rest_error:
-                    return httpx.Response(400, json=self.rest_error)
+                    return httpx.Response(self.rest_error_status, json=self.rest_error)
                 if path.startswith("/rest/v1/rpc/"):
                     return httpx.Response(200, json=True)
                 return httpx.Response(200, json=[{"id": 1}])
@@ -428,20 +429,30 @@ def test_rejected_key_of_another_dal_is_not_replaced(make_dal, fake, relay_key):
     assert _key(dal_a) == RELAY_KEY
 
 
-def test_other_401_errors_do_not_replace_the_key(make_dal, fake, relay_key):
+@pytest.mark.parametrize(
+    "status, error",
+    [
+        pytest.param(
+            400,
+            {"code": "42501", "message": "permission denied", "details": None},
+            id="permission-denied",
+        ),
+        pytest.param(401, {"message": "Unauthorized"}, id="other-401"),
+    ],
+)
+def test_other_errors_do_not_replace_the_key(make_dal, fake, relay_key, status, error):
     dal = _connected_with_relay_key(make_dal, relay_key)
-    fake.rest_error = {
-        "code": "42501",
-        "message": "permission denied",
-        "details": None,
-        "hint": None,
-    }
+    fake.rest_error_status = status
+    fake.rest_error = error
     grants = fake.password_grants
+    calls = relay_key["calls"]
 
-    with pytest.raises(APIError):
+    with pytest.raises(APIError) as exc:
         dal.client.table("Issues").select("*").execute()
 
+    assert str(exc.value.code) == str(status) or exc.value.code == error.get("code")
     assert fake.password_grants == grants
+    assert relay_key["calls"] == calls
     assert _key(dal) == RELAY_KEY
 
 
@@ -466,6 +477,46 @@ def test_sign_in_raises_when_no_key_works(make_dal, fake, relay_key):
         dal.sign_in()
 
     assert dal.client is client
+
+
+def test_failed_sign_in_recovery_waits_for_the_retry_interval(
+    make_dal, fake, relay_key, monkeypatch
+):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(supabase_dal.time, "monotonic", lambda: now["t"])
+    dal = _connected_with_relay_key(make_dal, relay_key)
+    client = dal.client
+    fake.rejected_keys.update({RELAY_KEY, ANON_KEY})
+
+    with pytest.raises(Exception, match="Invalid API key"):
+        dal.sign_in()
+    calls = relay_key["calls"]
+
+    with pytest.raises(Exception, match="Invalid API key"):
+        dal.sign_in()
+    assert relay_key["calls"] == calls
+    assert dal.client is client
+
+    now["t"] += supabase_dal.API_KEY_RETRY_INTERVAL_SEC
+    relay_key["value"] = NEW_KEY
+    assert dal.sign_in() == FakeSupabase._user()["id"]
+    assert _key(dal) == NEW_KEY
+
+
+def test_sign_in_shares_the_retry_interval_with_requests(
+    make_dal, fake, relay_key, monkeypatch
+):
+    monkeypatch.setattr(supabase_dal.time, "monotonic", lambda: 1000.0)
+    dal = _connected_with_relay_key(make_dal, relay_key)
+    fake.rejected_keys.update({RELAY_KEY, ANON_KEY})
+    with pytest.raises(APIError):
+        dal.client.table("Issues").select("*").execute()
+    calls = relay_key["calls"]
+
+    with pytest.raises(Exception, match="Invalid API key"):
+        dal.sign_in()
+
+    assert relay_key["calls"] == calls
 
 
 def test_sign_in_does_not_replace_the_key_on_other_errors(make_dal, fake, relay_key):

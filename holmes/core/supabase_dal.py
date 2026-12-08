@@ -405,13 +405,8 @@ class SupabaseDal:
         """Headers to retry a request whose api key was rejected, or None to give up."""
         with self._reauth_lock:
             if self.client.supabase_key == rejected_key:
-                last = getattr(self, "_last_key_replacement", None)
-                if (
-                    last is not None
-                    and time.monotonic() - last < API_KEY_RETRY_INTERVAL_SEC
-                ):
+                if not self._key_replacement_due():
                     return None
-                self._last_key_replacement = time.monotonic()
                 logging.warning(
                     "Supabase rejected the api key, connecting with another key"
                 )
@@ -425,6 +420,14 @@ class SupabaseDal:
                 "Authorization": headers["Authorization"],
                 "apikey": headers["apiKey"],
             }
+
+    def _key_replacement_due(self) -> bool:
+        """Whether a rejected key may be replaced now; called under _reauth_lock."""
+        last = getattr(self, "_last_key_replacement", None)
+        if last is not None and time.monotonic() - last < API_KEY_RETRY_INTERVAL_SEC:
+            return False
+        self._last_key_replacement = time.monotonic()
+        return True
 
     def patch_postgrest_execute(self):
         logging.info("Patching postgres execute")
@@ -568,6 +571,8 @@ class SupabaseDal:
             )
             with self._reauth_lock:
                 if self.client is client:
+                    if not self._key_replacement_due():
+                        raise
                     self.__connect(self.options, rejected_key=client.supabase_key)
             return self.user_id
 
