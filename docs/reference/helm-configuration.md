@@ -165,6 +165,42 @@ customClusterRoleRules: []
 
 For detailed information about the required Kubernetes permissions, see [Kubernetes Permissions](kubernetes-permissions.md).
 
+### Network Policy
+
+The chart creates an ingress NetworkPolicy for the Holmes pod, which takes effect only when the cluster's CNI enforces NetworkPolicies.
+
+```yaml
+networkPolicy:
+  enabled: true
+  additionalIngressRules: []
+```
+
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
+Only the Robusta runner (pods labeled `robustaComponent: runner`) and the Holmes operator (pods labeled `app: holmes-operator`) can reach the Holmes API, from any namespace. `kubectl port-forward` keeps working.
+
+Any other client of the [HTTP API](http-api.md) times out until you add it as a peer:
+
+```yaml
+networkPolicy:
+  additionalIngressRules:
+    # a pod in the release namespace
+    - podSelector:
+        matchLabels:
+          app: my-holmes-client
+    # every pod in another namespace
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+    # an address range, for clients outside the pod network
+    - ipBlock:
+        cidr: 10.0.0.0/16
+```
+
+Cilium does not match node addresses against `ipBlock`. For a hostNetwork client on Cilium, use a CiliumNetworkPolicy or set `networkPolicy.enabled: false`.
+
+The policy also opens port 15008 to the same callers, because Istio ambient mode delivers meshed traffic on that port.
+
 ### Resource Configuration
 
 ```yaml
