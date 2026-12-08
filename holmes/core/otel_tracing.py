@@ -302,7 +302,11 @@ class OTelSpan:
                 self._span.set_attribute(
                     "langfuse.observation.status_message", _to_attr_str(kwargs["error"])
                 )
-        elif _ERROR_OUTPUT_CHARS > 0 and kwargs.get("error") and "output" in kwargs:
+        elif (
+            _ERROR_OUTPUT_CHARS > 0
+            and kwargs.get("error")
+            and kwargs.get("output") not in (None, "")
+        ):
             # Only tool spans pass error=; keep what the failing tool returned.
             self._span.set_attribute(
                 ATTR_TOOL_ERROR_OUTPUT,

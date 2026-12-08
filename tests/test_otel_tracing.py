@@ -221,6 +221,22 @@ class TestOTelSpan:
         keys = [c[0][0] for c in mock_span.set_attribute.call_args_list]
         assert "holmesgpt.tool.error_output" not in keys
 
+    @pytest.mark.parametrize("empty", [None, ""])
+    def test_otel_span_log_error_output_skips_empty_output(self, empty):
+        """A failure with no output (e.g. "result too large" passes None) records nothing, not "null"."""
+        from holmes.core.otel_tracing import OTelSpan
+
+        mock_span = MagicMock()
+        otel_span = OTelSpan(mock_span, MagicMock())
+
+        with patch("holmes.core.otel_tracing.HOLMES_LANGFUSE_ATTRIBUTES", False), patch(
+            "holmes.core.otel_tracing._ERROR_OUTPUT_CHARS", 4000
+        ):
+            otel_span.log(output=empty, error="The tool call result is too large to return")
+
+        keys = [c[0][0] for c in mock_span.set_attribute.call_args_list]
+        assert "holmesgpt.tool.error_output" not in keys
+
     def test_otel_span_log_error_output_not_duplicated_with_langfuse(self):
         """With Langfuse attrs on, the full output is already on the span; don't repeat it."""
         from holmes.core.otel_tracing import OTelSpan
