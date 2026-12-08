@@ -215,6 +215,33 @@ gcloud projects get-iam-policy PROJECT_ID --flatten="bindings[].members" --filte
 kubectl logs -n YOUR_NAMESPACE -l app.kubernetes.io/name=gcp-mcp-server,app.kubernetes.io/instance=YOUR_RELEASE_NAME --all-containers --tail=-1
 ```
 
+## GCP SRE Skills (Optional)
+
+Pair the GCP MCP servers with Google Cloud's open-source [SRE Plugin](https://github.com/GoogleCloudPlatform/sre-plugin) (`GoogleCloudPlatform/sre-plugin`), a collection of 16 `SKILL.md` playbooks for GKE and Cloud Run incident triage, Cloud Logging and Monitoring analysis, SLO management, architecture discovery, safe read-only investigations, and postmortem generation.
+
+!!! note "Playbook prerequisites (`cloud-monitoring` and companion files)"
+    - The `cloud-monitoring` playbook requires Google Cloud's remote Cloud Monitoring MCP server (`https://monitoring.googleapis.com/mcp`, configured via [MCP Servers](../remote-mcp-servers.md)), which provides `query_range`, `list_timeseries`, and `get_alert_policy`; it is unavailable with `@google-cloud/observability-mcp` alone.
+    - Playbooks that read companion `references/` or `scripts/` files from disk (such as `gcp-playbooks` and `monitoring-graphs`) require filesystem access to a local clone (`custom_skill_paths`) or the synced checkout directory (`SKILL_REPOS_DIR`, `/var/holmes/skill-repos` on Helm), since `fetch_skill` returns only the `SKILL.md` body. Self-contained `SKILL.md` playbooks (such as `investigation-entrypoint`, `generic-mitigations`, and `postmortem-generator`) work directly via `fetch_skill`.
+
+Because the repository is public, Holmes syncs it directly with no credentials required (see [Skills — From a GitHub Repository](../../reference/skills.md#from-a-github-repository)):
+
+```yaml-toolset-config
+skillRepos:
+  - url: https://github.com/GoogleCloudPlatform/sre-plugin.git
+    branch: main
+    subPath: skills
+---
+cli: |
+  Add to `~/.holmes/config.yaml`:
+
+  ```yaml
+  skill_repos:
+    - url: https://github.com/GoogleCloudPlatform/sre-plugin.git
+      branch: main
+      sub_path: skills
+  ```
+```
+
 ## Common Use Cases
 
 ```
