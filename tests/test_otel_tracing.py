@@ -161,6 +161,82 @@ class TestOTelSpan:
             "langfuse.observation.status_message", "boom failed"
         )
 
+    def test_otel_span_log_error_output_off_by_default(self):
+        """Without HOLMES_OTEL_ERROR_OUTPUT_CHARS, a failed call's output is not emitted."""
+        from holmes.core.otel_tracing import OTelSpan
+
+        mock_span = MagicMock()
+        otel_span = OTelSpan(mock_span, MagicMock())
+
+        with patch("holmes.core.otel_tracing.HOLMES_LANGFUSE_ATTRIBUTES", False):
+            otel_span.log(input={"q": 1}, output="stderr text", error="boom")
+
+        keys = [c[0][0] for c in mock_span.set_attribute.call_args_list]
+        assert "holmesgpt.tool.error_output" not in keys
+
+    def test_otel_span_log_error_output_capped(self):
+        """With the setting on, a failed call's output is emitted, capped to it."""
+        from holmes.core.otel_tracing import OTelSpan
+
+        mock_span = MagicMock()
+        otel_span = OTelSpan(mock_span, MagicMock())
+
+        with patch("holmes.core.otel_tracing.HOLMES_LANGFUSE_ATTRIBUTES", False), patch(
+            "holmes.core.otel_tracing._ERROR_OUTPUT_CHARS", 10
+        ):
+            otel_span.log(output="E" * 50, error="boom")
+
+        mock_span.set_attribute.assert_any_call("holmesgpt.tool.error_output", "E" * 10)
+
+    def test_otel_span_log_error_output_json_encoded(self):
+        """Structured output of a failed call is JSON-encoded like the Langfuse attrs."""
+        import json
+
+        from holmes.core.otel_tracing import OTelSpan
+
+        mock_span = MagicMock()
+        otel_span = OTelSpan(mock_span, MagicMock())
+
+        payload = {"stderr": "permission denied", "return_code": 1}
+        with patch("holmes.core.otel_tracing.HOLMES_LANGFUSE_ATTRIBUTES", False), patch(
+            "holmes.core.otel_tracing._ERROR_OUTPUT_CHARS", 4000
+        ):
+            otel_span.log(output=payload, error="boom")
+
+        recorded = {c[0][0]: c[0][1] for c in mock_span.set_attribute.call_args_list}
+        assert json.loads(recorded["holmesgpt.tool.error_output"]) == payload
+
+    def test_otel_span_log_error_output_skips_successful_calls(self):
+        """No error, no output attribute — successful calls stay output-free."""
+        from holmes.core.otel_tracing import OTelSpan
+
+        mock_span = MagicMock()
+        otel_span = OTelSpan(mock_span, MagicMock())
+
+        with patch("holmes.core.otel_tracing.HOLMES_LANGFUSE_ATTRIBUTES", False), patch(
+            "holmes.core.otel_tracing._ERROR_OUTPUT_CHARS", 4000
+        ):
+            otel_span.log(output="ok", error=None)
+
+        keys = [c[0][0] for c in mock_span.set_attribute.call_args_list]
+        assert "holmesgpt.tool.error_output" not in keys
+
+    def test_otel_span_log_error_output_not_duplicated_with_langfuse(self):
+        """With Langfuse attrs on, the full output is already on the span; don't repeat it."""
+        from holmes.core.otel_tracing import OTelSpan
+
+        mock_span = MagicMock()
+        otel_span = OTelSpan(mock_span, MagicMock())
+
+        with patch("holmes.core.otel_tracing.HOLMES_LANGFUSE_ATTRIBUTES", True), patch(
+            "holmes.core.otel_tracing._ERROR_OUTPUT_CHARS", 4000
+        ):
+            otel_span.log(output="stderr text", error="boom")
+
+        keys = [c[0][0] for c in mock_span.set_attribute.call_args_list]
+        assert "langfuse.observation.output" in keys
+        assert "holmesgpt.tool.error_output" not in keys
+
     def test_otel_span_log_metadata_string_truncated(self):
         """Free-text metadata values are capped to _MAX_ATTR_CHARS."""
         from holmes.core.otel_tracing import _MAX_ATTR_CHARS, OTelSpan
