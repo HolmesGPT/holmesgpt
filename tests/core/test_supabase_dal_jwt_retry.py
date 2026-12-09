@@ -295,6 +295,7 @@ def test_concurrent_expired_requests_sign_in_once(dal, fake):
 
 
 NEW_KEY = "new-api-key"
+THIRD_KEY = "third-api-key"
 API_KEY_REJECTIONS = ["Invalid API key", "Legacy API keys are disabled"]
 
 
@@ -347,6 +348,7 @@ def test_failed_reauth_keeps_the_current_client(make_dal, fake, relay_key):
         dal.client.table("Issues").select("*").execute()
 
     assert dal.client is client
+    assert client.auth.get_session() is not None
     fake.auth_down = False
     assert dal.client.table("Issues").select("*").execute().data == [{"id": 1}]
     assert _key(dal) == RELAY_KEY
@@ -403,6 +405,38 @@ def test_rejected_api_key_is_raised_when_no_other_key_works(
     relay_key["value"] = NEW_KEY
     assert dal.client.table("Issues").select("*").execute().data == [{"id": 1}]
     assert _key(dal) == NEW_KEY
+
+
+def test_a_newly_rejected_key_gets_its_own_replacement(
+    make_dal, fake, relay_key, monkeypatch
+):
+    monkeypatch.setattr(supabase_dal.time, "monotonic", lambda: 1000.0)
+    dal = _connected_with_relay_key(make_dal, relay_key)
+    fake.rejected_keys.add(RELAY_KEY)
+    relay_key["value"] = NEW_KEY
+    dal.client.table("Issues").select("*").execute()
+    assert _key(dal) == NEW_KEY
+
+    fake.rejected_keys.add(NEW_KEY)
+    relay_key["value"] = THIRD_KEY
+
+    assert dal.client.table("Issues").select("*").execute().data == [{"id": 1}]
+    assert _key(dal) == THIRD_KEY
+
+
+def test_sign_in_replaces_a_newly_rejected_key(make_dal, fake, relay_key, monkeypatch):
+    monkeypatch.setattr(supabase_dal.time, "monotonic", lambda: 1000.0)
+    dal = _connected_with_relay_key(make_dal, relay_key)
+    fake.rejected_keys.add(RELAY_KEY)
+    relay_key["value"] = NEW_KEY
+    dal.sign_in()
+    assert _key(dal) == NEW_KEY
+
+    fake.rejected_keys.add(NEW_KEY)
+    relay_key["value"] = THIRD_KEY
+
+    assert dal.sign_in() == FakeSupabase._user()["id"]
+    assert _key(dal) == THIRD_KEY
 
 
 def test_request_with_an_already_replaced_key_is_retried(make_dal, fake, relay_key):
@@ -545,6 +579,12 @@ def test_startup_raises_when_no_key_works(make_dal, fake, relay_key):
 
     with pytest.raises(Exception, match="Invalid API key"):
         make_dal()
+
+
+@pytest.mark.parametrize("value", [[], ["relay-api-key"], {"api_key": "x"}, 0])
+def test_startup_skips_a_relay_value_that_is_not_a_key(make_dal, relay_key, value):
+    relay_key["value"] = value
+    assert _key(make_dal()) == ANON_KEY
 
 
 def test_startup_does_not_cache_the_token_key(make_dal, relay_key):

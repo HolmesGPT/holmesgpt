@@ -1,5 +1,6 @@
 import base64
 import binascii
+import dataclasses
 import functools
 import gzip
 import json
@@ -30,6 +31,7 @@ from postgrest.types import ReturnMethod
 from pydantic import BaseModel, ValidationError
 from supabase import Client, create_client
 from supabase.lib.client_options import SyncClientOptions as ClientOptions
+from supabase_auth import SyncMemoryStorage
 from tenacity import (
     RetryCallState,
     retry,
@@ -379,7 +381,7 @@ class SupabaseDal:
         error: Optional[Exception] = None
         for source in sources:
             key = source()
-            if key in tried:
+            if not isinstance(key, str) or key in tried:
                 continue
             tried.add(key)
             try:
@@ -394,7 +396,9 @@ class SupabaseDal:
         raise error or ValueError("No Supabase api key left to sign in with")
 
     def __login(self, api_key: str, options: ClientOptions):
-        # Replace the client only once the new one has signed in.
+        # Replace the client only once the new one has signed in. Its own
+        # session storage keeps a failed sign-in from clearing the current one.
+        options = dataclasses.replace(options, storage=SyncMemoryStorage())
         client = create_client(self.url, api_key, options)  # type: ignore
         self.user_id = self._sign_in(client)
         self.client = client
@@ -405,7 +409,7 @@ class SupabaseDal:
         """Headers to retry a request whose api key was rejected, or None to give up."""
         with self._reauth_lock:
             if self.client.supabase_key == rejected_key:
-                if not self._key_replacement_due():
+                if not self._key_replacement_due(rejected_key):
                     return None
                 logging.warning(
                     "Supabase rejected the api key, connecting with another key"
@@ -421,12 +425,17 @@ class SupabaseDal:
                 "apikey": headers["apiKey"],
             }
 
-    def _key_replacement_due(self) -> bool:
-        """Whether a rejected key may be replaced now; called under _reauth_lock."""
+    def _key_replacement_due(self, rejected_key: Optional[str]) -> bool:
+        """Whether ``rejected_key`` may be replaced now; called under _reauth_lock."""
         last = getattr(self, "_last_key_replacement", None)
-        if last is not None and time.monotonic() - last < API_KEY_RETRY_INTERVAL_SEC:
+        now = time.monotonic()
+        if (
+            last is not None
+            and last[0] == rejected_key
+            and now - last[1] < API_KEY_RETRY_INTERVAL_SEC
+        ):
             return False
-        self._last_key_replacement = time.monotonic()
+        self._last_key_replacement = (rejected_key, now)
         return True
 
     def patch_postgrest_execute(self):
@@ -571,7 +580,7 @@ class SupabaseDal:
             )
             with self._reauth_lock:
                 if self.client is client:
-                    if not self._key_replacement_due():
+                    if not self._key_replacement_due(client.supabase_key):
                         raise
                     self.__connect(self.options, rejected_key=client.supabase_key)
             return self.user_id
