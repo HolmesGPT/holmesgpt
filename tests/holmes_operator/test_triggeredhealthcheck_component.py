@@ -4,12 +4,15 @@ Pure helpers are tested directly; the execution path is tested with the Kubernet
 API mocked and the rollout-settle wait patched out.
 """
 
+import asyncio
+import logging
 from unittest.mock import MagicMock
 
 import pytest
 
 from holmes_operator import context, trigger_executor
 from holmes_operator.config import OperatorConfig
+from holmes_operator.handlers.triggeredhealthcheck import on_triggeredhealthcheck_timer
 from holmes_operator.models import TriggeredHealthCheckSpec
 
 
@@ -229,6 +232,41 @@ class TestPendingQueue:
             "body"
         ]["status"]["pending"]
         assert [p["deployment"] for p in patched] == ["payments"]
+
+
+class TestDelayedTrigger:
+    async def test_disabled_trigger_keeps_pending_checks_until_reenabled(
+        self, setup_context, mock_k8s_api, monkeypatch
+    ):
+        due = {"deployment": "checkout", "fireAt": "2000-01-01T00:00:00+00:00"}
+        future = {"deployment": "payments", "fireAt": "2999-01-01T00:00:00+00:00"}
+        status = {"pending": [due, future]}
+        mock_k8s_api.get_namespaced_custom_object.return_value["status"] = status
+        tasks = []
+        monkeypatch.setattr(trigger_executor, "track_task", tasks.append)
+        timer_args = {
+            "status": status,
+            "name": "verify-rollouts",
+            "namespace": "prod",
+            "uid": "thc-uid-1",
+            "logger": logging.getLogger(__name__),
+        }
+        spec = {"deploymentRollout": {}, "query": "Is the rollout healthy?"}
+
+        await on_triggeredhealthcheck_timer(
+            spec={**spec, "enabled": False}, **timer_args
+        )
+        await asyncio.gather(*tasks)
+
+        mock_k8s_api.patch_namespaced_custom_object_status.assert_not_called()
+        mock_k8s_api.create_namespaced_custom_object.assert_not_called()
+
+        await on_triggeredhealthcheck_timer(spec={**spec, "enabled": True}, **timer_args)
+        await asyncio.gather(*tasks)
+
+        mock_k8s_api.create_namespaced_custom_object.assert_called_once()
+        claim = mock_k8s_api.patch_namespaced_custom_object_status.call_args_list[0]
+        assert claim.kwargs["body"]["status"]["pending"] == [future]
 
 
 class TestSpawnCheck:
