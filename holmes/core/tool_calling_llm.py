@@ -243,6 +243,17 @@ REFUSAL_STATUS_CODES = tuple(RELAY_REFUSAL_ERROR_CODES)
 _REFUSAL_FINISH_REASONS = ("content_filter", "refusal")
 
 
+# Sent as a user message on the last iteration, when the tools are removed from
+# the request. Some models (observed with Qwen on vLLM) keep emitting a tool call
+# on the final turn when they are not told the loop has ended; the request
+# declares no tools, so the server drops the call and the answer comes back
+# empty. This instruction makes the model answer from what it already has.
+FINAL_STEP_INSTRUCTION = (
+    "You have no tool calls left. "
+    "Write your final answer now, from the evidence you already have."
+)
+
+
 def _empty_answer_message(finish_reason: Optional[str]) -> str:
     if finish_reason in _REFUSAL_FINISH_REASONS:
         return (
@@ -1358,6 +1369,11 @@ class ToolCallingLLM:
                 # other call may run again as before.
                 guarded_tool_call_ids.update(limit_result.compaction_overflowing_tool_call_ids)
                 tool_calls = [call for call in tool_calls if call.get("tool_call_id") in guarded_tool_call_ids]
+
+            if i == max_steps:
+                # The tools were just removed for this iteration; tell the model
+                # so it answers instead of trying to call a tool again.
+                messages.append({"role": "user", "content": FINAL_STEP_INSTRUCTION})
 
             logging.debug(f"sending messages={messages}\n\ntools={tools}")
 
