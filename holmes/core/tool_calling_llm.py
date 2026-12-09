@@ -1108,7 +1108,8 @@ class ToolCallingLLM:
                 else 0
             )
 
-            # See docs/reference/context-management.md for how this fits with compaction
+            # Limit the full result before filtering images for the model. The
+            # client can still receive images when model vision is disabled.
             original_token_count = spill_oversized_tool_result(
                 tool_call_result=tool_call_result,
                 llm=self.llm,
@@ -1661,7 +1662,11 @@ class ToolCallingLLM:
                     else:
                         tool_calls.append(tool_result_dict)
                         all_tool_calls.append(tool_result_dict)
-                        messages.append(tool_call_result.to_llm_message())
+                        messages.append(
+                            tool_call_result.to_llm_message(
+                                supports_vision=self._supports_vision()
+                            )
+                        )
 
                         yield StreamMessage(
                             event=StreamEvents.TOOL_RESULT,
