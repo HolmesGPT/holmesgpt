@@ -1213,6 +1213,30 @@ class SupabaseDal:
 
         return None
 
+    def get_holmes_status_metadata(self, cluster_name: str) -> Optional[Dict[str, Any]]:
+        """The metadata of this cluster's HolmesStatus row as last written, or
+        None when there is none or it cannot be read."""
+        if not self.enabled:
+            return None
+        try:
+            res = (
+                self.client.table(HOLMES_STATUS_TABLE)
+                .select("metadata")
+                .eq("account_id", self.account_id)
+                .eq("cluster_id", cluster_name)
+                .limit(1)
+                .execute()
+            )
+            metadata = res.data[0].get("metadata") if res.data else None
+            # Written as a JSON string, so it is stored double-encoded.
+            for _ in range(2):
+                if isinstance(metadata, str):
+                    metadata = json.loads(metadata)
+        except Exception:
+            logging.warning("Failed to read the previous holmes status", exc_info=True)
+            return None
+        return metadata if isinstance(metadata, dict) else None
+
     def sync_toolsets(self, toolsets: list[dict], cluster_name: str) -> None:
         if not toolsets:
             logging.warning("No toolsets were provided for synchronization.")
