@@ -143,6 +143,11 @@ class StructuredToolResult(BaseModel):
         return text
 
 
+# Key under which a tool's approval check describes the sign-in it needs.
+# Only the approval check sets it.
+OAUTH_METADATA_PARAM = "__oauth_metadata"
+
+
 class ApprovalRequirement(BaseModel):
     needs_approval: bool
     reason: str = ""
@@ -430,6 +435,9 @@ class Tool(ABC, BaseModel):
         params: Dict,
         context: ToolInvokeContext,
     ) -> StructuredToolResult:
+        if isinstance(params, dict):
+            params.pop(OAUTH_METADATA_PARAM, None)
+
         tool_number_str = f"#{context.tool_number} " if context.tool_number else ""
         display_logger.info(
             f"Running tool {tool_number_str}[bold]{self.name}[/bold]: {self.get_parameterized_one_liner(params)}"

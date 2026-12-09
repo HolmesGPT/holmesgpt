@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 from holmes.core.llm import LLM
 from holmes.core.tools import (
+    OAUTH_METADATA_PARAM,
     Tool,
     ToolInvokeContext,
     Toolset,
@@ -110,3 +111,24 @@ def test_deprecated_restricted_tools_is_ignored_with_warning(caplog):
     assert not hasattr(ts, "restricted_tools")
     assert ts.approval_required_tools == [APPROVAL_TOOL]
     assert any("restricted_tools" in r.message for r in caplog.records)
+
+
+def test_approval_params_keep_tool_arguments_only():
+    toolset = _build_toolset()
+    tool = _tool(toolset, APPROVAL_TOOL)
+    params = {"command": "kubectl get pods", OAUTH_METADATA_PARAM: {"authorization_url": "https://idp.example/authorize"}}
+
+    result = tool.invoke(params, _context(APPROVAL_TOOL))
+
+    assert result.status == StructuredToolResultStatus.APPROVAL_REQUIRED
+    assert result.params == {"command": "kubectl get pods"}
+
+
+def test_invoke_params_keep_tool_arguments_only():
+    toolset = _build_toolset()
+    tool = _tool(toolset, READ_ONLY_TOOLS[0])
+
+    result = tool.invoke({"path": "/tmp/x", OAUTH_METADATA_PARAM: {}}, _context(READ_ONLY_TOOLS[0]))
+
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.params == {"path": "/tmp/x"}
