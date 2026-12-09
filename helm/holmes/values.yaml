@@ -282,6 +282,37 @@ modelList: {}
 # MCP (Model Context Protocol) Add-ons
 # These are optional MCP servers that can be deployed alongside Holmes
 mcpAddons:
+  # Bearer token for the MCP addon servers below (every addon except the
+  # kubernetes addon and the github PAT path, whose images take none). A Helm
+  # hook Job (ArgoCD: PreSync) creates a random token Secret
+  # (<release>-mcp-auth-token) once; every addon pod and Holmes read it, and
+  # Holmes sends it on every request. The token is never part of the rendered
+  # manifests, so `helm template` and ArgoCD renders are deterministic.
+  # Requires a deploy tool that runs Helm hooks (Helm, ArgoCD, Flux); with
+  # hooks disabled, set existingSecret instead.
+  # The addon images below need the token, or MCP_AUTH_DISABLED=true, which
+  # the chart sets when enabled is false.
+  auth:
+    enabled: true
+    # An integer. Increase it to rotate the token: the hook replaces the
+    # generated token and restarts the pods reading it in the same upgrade
+    # or sync. With existingSecret under ArgoCD, increase it after updating
+    # that Secret to roll the pods (a plain `helm upgrade` notices on its own).
+    rotation: 0
+    # Name of a pre-existing Secret holding the token under the key "token".
+    # When set, the chart creates no Secret and runs no hook Job, and uses
+    # this one on every side. Create it once with, e.g.:
+    #   kubectl create secret generic holmes-mcp-auth \
+    #     --from-literal=token="$(openssl rand -hex 32)"
+    existingSecret: ""
+    # The hook Job's resources.
+    resources:
+      requests:
+        cpu: "50m"
+        memory: "64Mi"
+      limits:
+        memory: "128Mi"
+
   aws:
     enabled: false
 
@@ -300,7 +331,7 @@ mcpAddons:
       name: "aws-api-mcp-sa"
       annotations: {}  # Add EKS IRSA annotations here, e.g., eks.amazonaws.com/role-arn
 
-    image: "aws-api-mcp-server:2.1.0"
+    image: "aws-api-mcp-server:2.2.0"
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
 
     resources:
@@ -323,7 +354,7 @@ mcpAddons:
     # from other credentials instead of the projected token.
     multiAccount:
       enabled: false  # Set to true to enable multi-account access
-      image: "multi-aws-api-mcp-server:2.1.0"
+      image: "multi-aws-api-mcp-server:2.2.0"
       # See docs/data-sources/builtin-toolsets/aws.md for configuration examples
       profiles: {}
       llm_account_descriptions: ""
@@ -408,7 +439,7 @@ mcpAddons:
     # gcloud MCP - General GCP management via gcloud CLI
     gcloud:
       enabled: true
-      image: "gcloud-cli-mcp:1.0.18"
+      image: "gcloud-cli-mcp:1.1.0"
       port: 8000
       resources:
         requests:
@@ -420,7 +451,7 @@ mcpAddons:
     # Observability MCP - Cloud Logging, Monitoring, Trace, Error Reporting
     observability:
       enabled: true
-      image: "gcloud-observability-mcp:1.0.10"
+      image: "gcloud-observability-mcp:1.1.0"
       port: 8001
       resources:
         requests:
@@ -432,7 +463,7 @@ mcpAddons:
     # Storage MCP - Cloud Storage operations
     storage:
       enabled: true
-      image: "gcloud-storage-mcp:1.0.10"
+      image: "gcloud-storage-mcp:1.1.0"
       port: 8002
       resources:
         requests:
@@ -459,7 +490,7 @@ mcpAddons:
         # azure.workload.identity/client-id: "YOUR_CLIENT_ID"
         # azure.workload.identity/tenant-id: "YOUR_TENANT_ID"
 
-    image: "azure-cli-mcp:1.0.8"
+    image: "azure-cli-mcp:1.1.0"
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
     imagePullPolicy: "IfNotPresent"
 
@@ -487,7 +518,7 @@ mcpAddons:
       port: 8000
 
     networkPolicy:
-      enabled: false
+      enabled: true
       additionalIngressRules: []
       additionalEgressRules: []
 
@@ -540,13 +571,13 @@ mcpAddons:
       #     -n <NAMESPACE>
       githubApp:
         secretName: ""                                          # Name of K8s secret containing GitHub App credentials
-        image: "github-app-mcp:2.0.1"                          # Image with GitHub App token management
+        image: "github-app-mcp:2.1.0"                          # Image with GitHub App token management
         registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
         # ALPHA. Serve every organization the App is installed on, routing each
         # tool call to that organization's installation token. Runs multiOrgImage
         # instead of image, and makes GITHUB_APP_INSTALLATION_ID optional.
         multiOrg: false
-        multiOrgImage: "github-app-mcp:2.0.0"
+        multiOrgImage: "github-app-mcp:2.1.0"
 
     config:
       # GitHub Enterprise hostname (leave empty for github.com)
@@ -576,6 +607,10 @@ mcpAddons:
       # the toolsets listed above.
       # Example: "get_file_contents,list_commits,list_workflow_runs"
       tools: ""
+
+      # GitHub App path: the server exposes read tools only. Set to false to
+      # also expose the write tools the App's permissions allow.
+      readOnly: true
 
     resources:
       requests:
@@ -610,8 +645,8 @@ mcpAddons:
   gitlabMcp:
     enabled: false
 
-    registry: docker.io
-    image: "supercorp/supergateway:3.4.3"
+    registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
+    image: "supergateway_base:0.1.8"
     imagePullPolicy: IfNotPresent
 
     # Pinned version of the @zereight/mcp-gitlab npm package executed via npx.
@@ -681,7 +716,7 @@ mcpAddons:
   sentry:
     enabled: false
 
-    image: "sentry-mcp:1.0.8"
+    image: "sentry-mcp:1.1.0"
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
     imagePullPolicy: IfNotPresent
 
@@ -703,7 +738,7 @@ mcpAddons:
         cpu: "500m"
 
     networkPolicy:
-      enabled: false
+      enabled: true
 
     llmInstructions: ""
 
@@ -719,7 +754,7 @@ mcpAddons:
   prefect:
     enabled: false
 
-    image: "prefect-mcp:1.0.6"
+    image: "prefect-mcp:1.1.0"
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
     imagePullPolicy: IfNotPresent
 
@@ -742,7 +777,7 @@ mcpAddons:
         cpu: "500m"
 
     networkPolicy:
-      enabled: false
+      enabled: true
 
     llmInstructions: ""
 
@@ -756,34 +791,11 @@ mcpAddons:
   kubernetesRemediation:
     enabled: false          # opt-in; defaults work once enabled (plug-and-play)
 
-    image: "kubernetes-remediation-mcp:1.5.1"
+    image: "kubernetes-remediation-mcp:1.6.0"
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
     imagePullPolicy: IfNotPresent
 
-    # Bearer-token authentication for the server's HTTP endpoint. Without it,
-    # any pod that can reach the port gets the full tool surface (including
-    # cluster mutations) with the remediation ServiceAccount's RBAC, bypassing
-    # Holmes's human-approval gate. A Helm hook Job (ArgoCD: PreSync) creates
-    # a random token Secret (<release>-k8s-remediation-mcp-token) once and both
-    # the server and Holmes read it. The token is never part of the rendered
-    # manifests, so `helm template` and ArgoCD renders are deterministic.
-    # Requires a deploy tool that runs Helm hooks (Helm, ArgoCD, Flux); with
-    # hooks disabled, set existingSecret instead.
-    # Requires server image >= 1.2.0; when running an older pinned image, the
-    # extra env/header are ignored and behavior is unchanged (unauthenticated).
-    auth:
-      enabled: true
-      # An integer. Increase it to rotate the token: the hook replaces the
-      # generated token and restarts both pods in the same upgrade or sync.
-      # With existingSecret under ArgoCD, increase it after updating that
-      # Secret to roll the pods (a plain `helm upgrade` notices on its own).
-      rotation: 0
-      # Name of a pre-existing Secret holding the token under the key "token".
-      # When set, the chart creates no Secret and runs no hook Job, and uses
-      # this one on both sides. Create it once with, e.g.:
-      #   kubectl create secret generic my-remediation-auth \
-      #     --from-literal=token="$(openssl rand -hex 32)"
-      existingSecret: ""
+    # The bearer token the server reads is mcpAddons.auth, shared by every addon.
 
     serviceAccount:
       create: true
@@ -1003,7 +1015,7 @@ mcpAddons:
   confluenceMcp:
     enabled: false
 
-    image: "mcp-atlassian:v0.24.6"
+    image: "mcp-atlassian:v0.24.6-r1"
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
     imagePullPolicy: IfNotPresent
 
@@ -1038,7 +1050,7 @@ mcpAddons:
         cpu: "500m"
 
     networkPolicy:
-      enabled: false
+      enabled: true
 
     llmInstructions: ""
 

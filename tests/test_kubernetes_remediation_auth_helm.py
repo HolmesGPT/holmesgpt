@@ -1,8 +1,8 @@
-"""Regression checks for the kubernetes-remediation MCP bearer-token wiring.
+"""Regression checks for the MCP addon token wiring (mcpAddons.auth).
 
-The token Secret is created at deploy time by a hook Job, so clusterless
-renders (ArgoCD, `helm template`) are deterministic and do not roll
-Holmes and the MCP server on every sync (ROB-1365). The hook's inline Python
+One token Secret per release is created at deploy time by a hook Job, so
+clusterless renders (ArgoCD, `helm template`) are deterministic and do not
+roll Holmes and the addon servers on every sync. The hook's inline Python
 program is also executed here against a stub `kubectl` to cover each branch.
 """
 
@@ -23,13 +23,81 @@ import yaml
 HELM_DIR = Path(__file__).resolve().parents[1] / "helm" / "holmes"
 RELEASE = "rel"
 NAMESPACE = "ns1"
-SECRET_NAME = f"{RELEASE}-k8s-remediation-mcp-token"
-BOOTSTRAP_NAME = f"{RELEASE}-k8s-remediation-mcp-auth-bootstrap"
+SECRET_NAME = f"{RELEASE}-mcp-auth-token"
+BOOTSTRAP_NAME = f"{RELEASE}-mcp-auth-bootstrap"
 HOLMES_DEPLOYMENT = f"{RELEASE}-holmes"
 MCP_DEPLOYMENT = f"{RELEASE}-k8s-remediation-mcp-server"
-LEGACY_SECRET_NAME = f"{RELEASE}-k8s-remediation-mcp-auth"
-ROTATION_KEY = "robusta.dev/k8s-remediation-token-rotation"
+# Secrets of earlier chart versions: the remediation-only hook token, then the
+# chart-rendered one before it.
+LEGACY_SECRET_NAME = f"{RELEASE}-k8s-remediation-mcp-token"
+OLDER_LEGACY_SECRET_NAME = f"{RELEASE}-k8s-remediation-mcp-auth"
+ROTATION_KEY = "robusta.dev/mcp-token-rotation"
 HOOKS = "pre-install,pre-upgrade,pre-rollback"
+TOKEN_HEADER = {"Authorization": "Bearer {{ env.MCP_AUTH_TOKEN }}"}
+
+# Every addon that reads the token: values that enable it, its Deployment and
+# its mcp_servers key.
+ADDONS = {
+    "aws": (["mcpAddons.aws.enabled=true"], f"{RELEASE}-aws-mcp-server", ["aws_api"]),
+    "azure": (
+        ["mcpAddons.azure.enabled=true"],
+        f"{RELEASE}-azure-mcp-server",
+        ["azure_api"],
+    ),
+    "gcp": (
+        [
+            "mcpAddons.gcp.enabled=true",
+            "mcpAddons.gcp.config.projectId=p",
+            "mcpAddons.gcp.config.serviceAccountEmail=sa@p.iam",
+            "mcpAddons.gcp.observability.enabled=true",
+            "mcpAddons.gcp.storage.enabled=true",
+        ],
+        f"{RELEASE}-gcp-mcp-server",
+        ["gcp_gcloud", "gcp_observability", "gcp_storage"],
+    ),
+    "github": (
+        [
+            "mcpAddons.github.enabled=true",
+            "mcpAddons.github.auth.githubApp.secretName=gh-app",
+        ],
+        f"{RELEASE}-github-mcp-server",
+        ["github"],
+    ),
+    "gitlab": (
+        ["mcpAddons.gitlabMcp.enabled=true", "mcpAddons.gitlabMcp.auth.secretName=gl"],
+        f"{RELEASE}-gitlab-mcp-server",
+        ["gitlab"],
+    ),
+    "sentry": (
+        ["mcpAddons.sentry.enabled=true", "mcpAddons.sentry.auth.secretName=se"],
+        f"{RELEASE}-sentry-mcp-server",
+        ["sentry"],
+    ),
+    "prefect": (
+        [
+            "mcpAddons.prefect.enabled=true",
+            "mcpAddons.prefect.auth.secretName=pr",
+            "mcpAddons.prefect.config.apiUrl=http://prefect:4200/api",
+        ],
+        f"{RELEASE}-prefect-mcp-server",
+        ["prefect"],
+    ),
+    "kubernetesRemediation": (
+        ["mcpAddons.kubernetesRemediation.enabled=true"],
+        MCP_DEPLOYMENT,
+        ["kubernetes_remediation"],
+    ),
+    "confluence": (
+        [
+            "mcpAddons.confluenceMcp.enabled=true",
+            "mcpAddons.confluenceMcp.auth.secretName=cf",
+            "mcpAddons.confluenceMcp.config.url=https://x.atlassian.net/wiki",
+        ],
+        f"{RELEASE}-confluence-mcp-server",
+        ["confluence_mcp"],
+    ),
+}
+ALL_ADDON_SETS = [s for sets, _, _ in ADDONS.values() for s in sets]
 
 pytestmark = pytest.mark.skipif(
     shutil.which("helm") is None, reason="helm binary not available"
@@ -73,6 +141,18 @@ def env_secret_ref(deployment: dict, env_name: str) -> Optional[str]:
     return None
 
 
+def env_value(c: dict, env_name: str) -> Optional[str]:
+    for e in c.get("env", []):
+        if e["name"] == env_name:
+            return e.get("value")
+    return None
+
+
+def mcp_servers(docs: List[dict]) -> dict:
+    cm = find(docs, "ConfigMap", "custom-toolsets-configmap")
+    return yaml.safe_load(cm["data"]["custom_toolset.yaml"])["mcp_servers"]
+
+
 def pod_annotations(deployment: dict) -> Dict[str, str]:
     return deployment["spec"]["template"]["metadata"].get("annotations") or {}
 
@@ -99,15 +179,86 @@ def test_no_token_or_token_checksum_in_rendered_manifests():
 def test_both_deployments_read_the_bootstrapped_secret():
     docs = render()
     assert (
-        env_secret_ref(
-            find(docs, "Deployment", HOLMES_DEPLOYMENT), "K8S_REMEDIATION_MCP_TOKEN"
-        )
+        env_secret_ref(find(docs, "Deployment", HOLMES_DEPLOYMENT), "MCP_AUTH_TOKEN")
         == SECRET_NAME
     )
     assert (
         env_secret_ref(find(docs, "Deployment", MCP_DEPLOYMENT), "MCP_AUTH_TOKEN")
         == SECRET_NAME
     )
+    assert mcp_servers(docs)["kubernetes_remediation"]["config"]["extra_headers"] == (
+        TOKEN_HEADER
+    )
+
+
+def test_every_addon_reads_the_secret_and_holmes_sends_the_token():
+    docs = render(*ALL_ADDON_SETS)
+    servers = mcp_servers(docs)
+    job_env = {
+        e["name"]: e["value"]
+        for e in find(docs, "Job", BOOTSTRAP_NAME)["spec"]["template"]["spec"][
+            "containers"
+        ][0]["env"]
+    }
+    deployments = [HOLMES_DEPLOYMENT]
+    for _, deployment_name, server_keys in ADDONS.values():
+        deployment = find(docs, "Deployment", deployment_name)
+        for c in deployment["spec"]["template"]["spec"]["containers"]:
+            assert env_secret_ref({"spec": {"template": {"spec": {"containers": [c]}}}}, "MCP_AUTH_TOKEN") == SECRET_NAME, (deployment_name, c["name"])
+        assert deployment["metadata"]["annotations"][ROTATION_KEY] == "0"
+        assert ROTATION_KEY not in pod_annotations(deployment)
+        for key in server_keys:
+            assert servers[key]["config"]["extra_headers"] == TOKEN_HEADER, key
+        deployments.append(deployment_name)
+    assert job_env["DEPLOYMENTS"].split() == deployments
+    role = find(docs, "Role", BOOTSTRAP_NAME)
+    assert role["rules"][-1]["resourceNames"] == deployments
+
+
+def test_addons_that_take_no_token_are_left_alone():
+    docs = render(
+        "mcpAddons.kubernetesRemediation.enabled=false",
+        "mcpAddons.aws.enabled=true",
+        "mcpAddons.aws.hosted.enabled=true",
+        "mcpAddons.github.enabled=true",
+        "mcpAddons.github.auth.secretName=pat",
+        "mcpAddons.kubernetes.enabled=true",
+    )
+    assert bootstrap_docs(docs) == []
+    assert env_secret_ref(find(docs, "Deployment", HOLMES_DEPLOYMENT), "MCP_AUTH_TOKEN") is None
+    github = find(docs, "Deployment", f"{RELEASE}-github-mcp-server")
+    assert env_secret_ref(github, "MCP_AUTH_TOKEN") is None
+    assert env_value(container(github), "MCP_AUTH_DISABLED") is None
+    for key, server in mcp_servers(docs).items():
+        assert server["config"].get("extra_headers", {}).get("Authorization") != (
+            TOKEN_HEADER["Authorization"]
+        ), key
+
+
+def test_github_app_path_is_read_only_unless_configured():
+    sets = ADDONS["github"][0]
+    github = find(render(*sets), "Deployment", f"{RELEASE}-github-mcp-server")
+    assert env_value(container(github), "GITHUB_READ_ONLY") == "true"
+    assert "args" not in container(github)
+    github = find(
+        render(*sets, "mcpAddons.github.config.readOnly=false"),
+        "Deployment",
+        f"{RELEASE}-github-mcp-server",
+    )
+    assert env_value(container(github), "GITHUB_READ_ONLY") == "false"
+
+
+def test_the_moved_values_key_is_refused():
+    with pytest.raises(subprocess.CalledProcessError):
+        render_raw("mcpAddons.kubernetesRemediation." + "auth.rotation=1")
+
+
+def test_an_addon_in_another_namespace_needs_an_existing_secret():
+    sets = ["mcpAddons.aws.enabled=true", "mcpAddons.aws.config.namespace=other"]
+    with pytest.raises(subprocess.CalledProcessError):
+        render_raw(*sets)
+    docs = render(*sets, "mcpAddons.auth.existingSecret=my-auth")
+    assert env_secret_ref(find(docs, "Deployment", f"{RELEASE}-aws-mcp-server"), "MCP_AUTH_TOKEN") == "my-auth"
 
 
 def test_bootstrap_resources_are_ordered_hooks():
@@ -138,7 +289,7 @@ def test_bootstrap_role_is_least_privilege():
         {
             "apiGroups": [""],
             "resources": ["secrets"],
-            "resourceNames": [LEGACY_SECRET_NAME],
+            "resourceNames": [LEGACY_SECRET_NAME, OLDER_LEGACY_SECRET_NAME],
             "verbs": ["get"],
         },
         {
@@ -164,7 +315,10 @@ def test_bootstrap_job_spec():
     assert env["SECRET_NAME"] == SECRET_NAME
     assert env["NAMESPACE"] == NAMESPACE
     assert env["DEPLOYMENTS"].split() == [HOLMES_DEPLOYMENT, MCP_DEPLOYMENT]
-    assert env["LEGACY_SECRET_NAME"] == LEGACY_SECRET_NAME
+    assert env["LEGACY_SECRET_NAMES"].split() == [
+        LEGACY_SECRET_NAME,
+        OLDER_LEGACY_SECRET_NAME,
+    ]
     assert env["ROTATION"] == "0"
     assert json.loads(env["SECRET_LABELS"]) == {}
     assert json.loads(env["SECRET_ANNOTATIONS"]) == {}
@@ -172,16 +326,16 @@ def test_bootstrap_job_spec():
         assert find(docs, "Deployment", name) is not None
     assert pod["serviceAccountName"] == BOOTSTRAP_NAME
     assert pod["restartPolicy"] == "Never"
-    assert c["image"] == container(find(docs, "Deployment", MCP_DEPLOYMENT))["image"]
+    assert c["image"] == container(find(docs, "Deployment", HOLMES_DEPLOYMENT))["image"]
     assert c["securityContext"]["readOnlyRootFilesystem"] is True
     assert c["securityContext"]["runAsNonRoot"] is True
     assert {"name": "tmp", "mountPath": env["HOME"]} in c["volumeMounts"]
     assert job["spec"]["backoffLimit"] > 0
     assert job["spec"]["ttlSecondsAfterFinished"] > 0
-    assert (
-        c["resources"]
-        == container(find(docs, "Deployment", MCP_DEPLOYMENT))["resources"]
-    )
+    assert c["resources"] == {
+        "requests": {"cpu": "50m", "memory": "64Mi"},
+        "limits": {"memory": "128Mi"},
+    }
     assert "imagePullSecrets" not in pod
 
 
@@ -226,19 +380,21 @@ def test_bootstrap_names_fit_kubernetes_limits_for_long_release_names():
 
 def test_bootstrap_job_follows_scheduling_and_common_metadata():
     docs = render(
-        "mcpAddons.kubernetesRemediation.nodeSelector.pool=infra",
-        "mcpAddons.kubernetesRemediation.tolerations[0].key=dedicated",
-        "mcpAddons.kubernetesRemediation.tolerations[0].operator=Exists",
+        "nodeSelector.pool=infra",
+        "tolerations[0].key=dedicated",
+        "tolerations[0].operator=Exists",
         "commonLabels.team=sre",
         "commonAnnotations.owner=platform",
-        "mcpAddons.kubernetesRemediation.registry=my.registry",
-        "mcpAddons.kubernetesRemediation.image=mcp:9.9.9",
+        "registry=my.registry",
+        "image=holmes:9.9.9",
+        "mcpAddons.auth.resources.requests.cpu=1",
     )
     job = find(docs, "Job", BOOTSTRAP_NAME)
     pod = job["spec"]["template"]["spec"]
     assert pod["nodeSelector"] == {"pool": "infra"}
     assert pod["tolerations"] == [{"key": "dedicated", "operator": "Exists"}]
-    assert pod["containers"][0]["image"] == "my.registry/mcp:9.9.9"
+    assert pod["containers"][0]["image"] == "my.registry/holmes:9.9.9"
+    assert pod["containers"][0]["resources"]["requests"]["cpu"] == 1
     env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
     assert json.loads(env["SECRET_LABELS"]) == {"team": "sre"}
     assert json.loads(env["SECRET_ANNOTATIONS"]) == {"owner": "platform"}
@@ -255,7 +411,7 @@ def deployment_annotations(deployment: dict) -> Dict[str, str]:
 def test_rotation_triggers_the_hook_without_rolling_the_pods():
     for sets, expected in (
         ((), "0"),
-        (("mcpAddons.kubernetesRemediation.auth.rotation=7",), "7"),
+        (("mcpAddons.auth.rotation=7",), "7"),
     ):
         docs = render(*sets)
         job = find(docs, "Job", BOOTSTRAP_NAME)
@@ -274,7 +430,7 @@ def test_rotation_triggers_the_hook_without_rolling_the_pods():
 
 def test_rotation_leaves_the_pod_templates_unchanged():
     before = render()
-    after = render("mcpAddons.kubernetesRemediation.auth.rotation=1")
+    after = render("mcpAddons.auth.rotation=1")
     for name in (HOLMES_DEPLOYMENT, MCP_DEPLOYMENT):
         assert (
             find(before, "Deployment", name)["spec"]["template"]
@@ -285,17 +441,17 @@ def test_rotation_leaves_the_pod_templates_unchanged():
 def test_rotation_renders_the_same_from_a_values_file_and_set(tmp_path):
     values = tmp_path / "values.yaml"
     values.write_text(
-        "mcpAddons:\n  kubernetesRemediation:\n    auth:\n      rotation: 20261008\n"
+        "mcpAddons:\n  auth:\n    rotation: 20261008\n"
     )
     from_file = render_raw(values_file=values)
-    from_set = render_raw("mcpAddons.kubernetesRemediation.auth.rotation=20261008")
+    from_set = render_raw("mcpAddons.auth.rotation=20261008")
     assert from_file == from_set
     assert f'{ROTATION_KEY}: "20261008"' in from_file
 
 
 def test_rotation_rejects_non_integer_values():
     with pytest.raises(subprocess.CalledProcessError):
-        render_raw("mcpAddons.kubernetesRemediation.auth.rotation=v2")
+        render_raw("mcpAddons.auth.rotation=v2")
 
 
 def test_rotation_annotation_keeps_common_annotations():
@@ -308,40 +464,39 @@ def test_rotation_annotation_keeps_common_annotations():
 
 
 def test_existing_secret_skips_bootstrap_and_is_wired_on_both_sides():
-    docs = render("mcpAddons.kubernetesRemediation.auth.existingSecret=my-auth")
+    docs = render("mcpAddons.auth.existingSecret=my-auth")
     assert bootstrap_docs(docs) == []
     assert [d for d in docs if d["kind"] == "Secret"] == []
     holmes = find(docs, "Deployment", HOLMES_DEPLOYMENT)
     mcp = find(docs, "Deployment", MCP_DEPLOYMENT)
-    assert env_secret_ref(holmes, "K8S_REMEDIATION_MCP_TOKEN") == "my-auth"
+    assert env_secret_ref(holmes, "MCP_AUTH_TOKEN") == "my-auth"
     assert env_secret_ref(mcp, "MCP_AUTH_TOKEN") == "my-auth"
     for d in (holmes, mcp):
         assert ROTATION_KEY not in deployment_annotations(d)
         annotations = pod_annotations(d)
         assert annotations[ROTATION_KEY] == "0"
         # lookup is empty under `helm template`, so the checksum is constant.
-        assert annotations["checksum/k8s-remediation-auth-token"] == (
+        assert annotations["checksum/mcp-auth-token"] == (
             hashlib.sha256(b"").hexdigest()
         )
 
 
 def test_auth_disabled_renders_no_token_wiring():
-    docs = render("mcpAddons.kubernetesRemediation.auth.enabled=false")
+    docs = render("mcpAddons.auth.enabled=false", *ALL_ADDON_SETS)
     assert bootstrap_docs(docs) == []
-    for name in (HOLMES_DEPLOYMENT, MCP_DEPLOYMENT):
-        deployment = find(docs, "Deployment", name)
+    holmes = find(docs, "Deployment", HOLMES_DEPLOYMENT)
+    assert ROTATION_KEY not in pod_annotations(holmes)
+    assert ROTATION_KEY not in deployment_annotations(holmes)
+    assert env_secret_ref(holmes, "MCP_AUTH_TOKEN") is None
+    for _, deployment_name, server_keys in ADDONS.values():
+        deployment = find(docs, "Deployment", deployment_name)
         assert ROTATION_KEY not in pod_annotations(deployment)
         assert ROTATION_KEY not in deployment_annotations(deployment)
-    assert (
-        env_secret_ref(
-            find(docs, "Deployment", HOLMES_DEPLOYMENT), "K8S_REMEDIATION_MCP_TOKEN"
-        )
-        is None
-    )
-    assert (
-        env_secret_ref(find(docs, "Deployment", MCP_DEPLOYMENT), "MCP_AUTH_TOKEN")
-        is None
-    )
+        for c in deployment["spec"]["template"]["spec"]["containers"]:
+            assert env_value(c, "MCP_AUTH_DISABLED") == "true", (deployment_name, c["name"])
+            assert env_value(c, "MCP_AUTH_TOKEN") is None
+        for key in server_keys:
+            assert "extra_headers" not in mcp_servers(docs)[key]["config"], key
 
 
 def test_addon_disabled_renders_no_bootstrap():
@@ -424,7 +579,7 @@ def bootstrap_job() -> dict:
 def bootstrap_job_rotation_2() -> dict:
     return find(
         render(
-            "mcpAddons.kubernetesRemediation.auth.rotation=2",
+            "mcpAddons.auth.rotation=2",
             "commonLabels.team=sre",
             "commonAnnotations.owner=platform",
         ),
@@ -598,6 +753,33 @@ def test_upgrade_from_the_rendered_secret_keeps_its_token(bootstrap_job, tmp_pat
     assert result["created"][0]["stringData"]["token"] == "legacy-token"
     assert "legacy-token" not in proc.stdout + proc.stderr
     assert restarted(result) == []
+
+
+def test_upgrade_from_the_older_rendered_secret_keeps_its_token(
+    bootstrap_job, tmp_path
+):
+    proc, result = run_bootstrap(
+        bootstrap_job,
+        tmp_path,
+        secrets={OLDER_LEGACY_SECRET_NAME: {"token": "older-token"}},
+        deployments=both_reading(OLDER_LEGACY_SECRET_NAME),
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert result["created"][0]["stringData"]["token"] == "older-token"
+
+
+def test_the_newer_legacy_secret_wins(bootstrap_job, tmp_path):
+    proc, result = run_bootstrap(
+        bootstrap_job,
+        tmp_path,
+        secrets={
+            LEGACY_SECRET_NAME: {"token": "legacy-token"},
+            OLDER_LEGACY_SECRET_NAME: {"token": "older-token"},
+        },
+        deployments=both_reading(LEGACY_SECRET_NAME),
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert result["created"][0]["stringData"]["token"] == "legacy-token"
 
 
 def test_rotation_never_reuses_the_legacy_token(bootstrap_job_rotation_2, tmp_path):

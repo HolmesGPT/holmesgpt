@@ -30,3 +30,11 @@
     {{- end }}
   {{- end }}
 {{- end }}
+
+{{- /*
+  mcpAddons.kubernetesRemediation.auth moved to mcpAddons.auth, shared by every
+  addon. A value left under the old key would be ignored silently.
+*/ -}}
+{{- if hasKey .Values.mcpAddons.kubernetesRemediation "auth" }}
+  {{- fail "mcpAddons.kubernetesRemediation.auth has moved to mcpAddons.auth, which every MCP addon shares. Move enabled, rotation and existingSecret there." }}
+{{- end }}

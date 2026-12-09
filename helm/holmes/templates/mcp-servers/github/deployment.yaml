@@ -41,7 +41,7 @@ metadata:
     app.kubernetes.io/component: mcp-server
     app.kubernetes.io/part-of: holmes
     {{- include "holmes.commonLabels" . | nindent 4 }}
-  {{- with (include "holmes.commonAnnotations" .) }}
+  {{- with (include "holmes.mcpAuth.deploymentAnnotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -66,6 +66,9 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ .Values.mcpAddons.github | toYaml | sha256sum }}
+        {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       {{- if .Values.mcpAddons.github.nodeSelector }}
       nodeSelector:
@@ -92,18 +95,8 @@ spec:
           name: http
           protocol: TCP
         {{- if .Values.mcpAddons.github.auth.githubApp.secretName }}
-        {{- /* multiOrg runs the 2.0.0 image, whose entrypoint is self-contained:
-             a token-routing proxy on 8000 in front of github-mcp-server http.
-             The stable image still needs supergateway args. */}}
-        {{- if not .Values.mcpAddons.github.auth.githubApp.multiOrg }}
-        args:
-          - "--stdio"
-          - "python3 /app/wrapper.py"
-          - "--port"
-          - "8000"
-          - "--outputTransport"
-          - "streamableHttp"
-        {{- end }}
+        {{- /* The App images' entrypoint is self-contained: a token-routing
+             proxy on 8000 in front of github-mcp-server http. */}}
         {{- else }}
         # PAT path: native HTTP mode of github-mcp-server (v1.4.0+).
         # Auth is per-request via Authorization: Bearer, set by Holmes (see toolset-config.yaml + holmes.yaml).
@@ -124,6 +117,9 @@ spec:
         }}
         env:
         {{- if .Values.mcpAddons.github.auth.githubApp.secretName }}
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
+        - name: GITHUB_READ_ONLY
+          value: {{ .Values.mcpAddons.github.config.readOnly | quote }}
         - name: GITHUB_APP_ID
           valueFrom:
             secretKeyRef:
