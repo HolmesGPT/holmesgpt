@@ -5,6 +5,7 @@ Handles current version detection, latest version fetching, and comparison logic
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -168,6 +169,11 @@ def check_version() -> VersionCheckResult:
     )
 
 
+def _parse_release_version(version: str) -> Optional[tuple[int, ...]]:
+    match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", version)
+    return tuple(map(int, match.groups())) if match else None
+
+
 def _compare_versions(
     current_version: str, latest_version: Optional[str]
 ) -> VersionCheckResult:
@@ -185,15 +191,19 @@ def _compare_versions(
             latest_version=latest_version,
         )
 
-    # Check if current version starts with latest version
-    is_latest = current_version.startswith(latest_version)
-
+    current_release = _parse_release_version(current_version)
+    latest_release = _parse_release_version(latest_version)
+    has_update = (
+        current_release is not None
+        and latest_release is not None
+        and latest_release > current_release
+    )
     update_message = None
-    if not is_latest:
+    if has_update:
         update_message = f"Update available: {latest_version} (current: {current_version})"
 
     return VersionCheckResult(
-        is_latest=is_latest,
+        is_latest=not has_update,
         current_version=current_version,
         latest_version=latest_version,
         update_message=update_message,
@@ -218,7 +228,7 @@ def _save_cached_version(cache_path: Path, latest_version: str) -> None:
 
 
 def check_version_async(callback):
-    """Report a cached version before refreshing it in the background."""
+    """Report an update from the cache if available, or from the refresh."""
 
     def _check():
         cache_path = Path(config_path_dir) / "version"
@@ -227,13 +237,14 @@ def check_version_async(callback):
         except (OSError, UnicodeError):
             cached_version = ""
 
-        if cached_version:
-            callback(_compare_versions(get_version(), cached_version))
+        cached_result = _compare_versions(get_version(), cached_version)
+        if not cached_result.is_latest:
+            callback(cached_result)
 
         result = check_version()
         if result.latest_version and result.latest_version.strip():
             _save_cached_version(cache_path, result.latest_version)
-        if not cached_version:
+        if cached_result.is_latest:
             callback(result)
 
     thread = threading.Thread(target=_check, daemon=True)

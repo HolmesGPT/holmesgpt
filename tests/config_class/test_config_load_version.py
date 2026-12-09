@@ -133,6 +133,23 @@ def test_version_check_reports_cached_version_before_refresh(version_cache, resp
     assert version_cache.read_text(encoding="utf-8") == "1.1.0\n"
 
 
+def test_version_check_ignores_older_cache_and_reports_live_update(
+    version_cache, responses, monkeypatch
+):
+    monkeypatch.setattr("holmes.version.get_version", lambda: "1.1.0")
+    version_cache.parent.mkdir()
+    version_cache.write_text("1.0.0\n", encoding="utf-8")
+    responses.add(responses.GET, HOLMES_GET_INFO_URL, json={"latest_version": "1.2.0"})
+
+    results = []
+    check_version_async(results.append).join(timeout=5)
+
+    assert [result.update_message for result in results] == [
+        "Update available: 1.2.0 (current: 1.1.0)"
+    ]
+    assert version_cache.read_text(encoding="utf-8") == "1.2.0\n"
+
+
 def test_version_check_reports_live_version_when_cache_is_unavailable(
     version_cache, responses
 ):
