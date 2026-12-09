@@ -1,4 +1,5 @@
 # type: ignore
+import locale
 import os
 import subprocess
 import sys
@@ -252,26 +253,45 @@ def test_run_prerequisite_command_kills_child_processes_on_keyboard_interrupt(tm
     assert heartbeat.read_text() == last_beat, "child process still running after interrupt"
 
 
-UNDECODABLE_OUTPUT_COMMAND = (
-    f'"{sys.executable}" -c "import sys; sys.stdout.buffer.write(bytes([0x81, 0xff])); '
-    'sys.stdout.flush()"'
-)
+def _undecodable_byte():
+    encoding = locale.getpreferredencoding(False)
+    for value in range(0x80, 0x100):
+        try:
+            bytes([value]).decode(encoding)
+        except UnicodeDecodeError:
+            return value
+    pytest.skip(f"every byte is valid in the {encoding} locale")
+
+
+def _print_bytes_command(data, sleep=0):
+    return (
+        f'"{sys.executable}" -c "import sys, time; '
+        f"sys.stdout.buffer.write(bytes({list(data)})); sys.stdout.flush(); "
+        f'time.sleep({sleep})"'
+    )
 
 
 def test_run_prerequisite_command_replaces_undecodable_output():
-    result = run_prerequisite_command(UNDECODABLE_OUTPUT_COMMAND, timeout=30)
+    result = run_prerequisite_command(
+        _print_bytes_command([_undecodable_byte()]), timeout=30
+    )
     assert result.returncode == 0
     assert "�" in result.stdout
 
 
 def test_run_prerequisite_command_timeout_with_undecodable_output_still_times_out():
-    command = (
-        f'"{sys.executable}" -c "import sys, time; '
-        "sys.stdout.buffer.write(bytes([0x81, 0xff])); sys.stdout.flush(); "
-        'time.sleep(60)"'
-    )
+    command = _print_bytes_command([_undecodable_byte()], sleep=60)
     with pytest.raises(subprocess.TimeoutExpired):
         run_prerequisite_command(command, timeout=1)
+
+
+def test_run_prerequisite_command_decodes_output_with_locale_encoding():
+    try:
+        data = "\xe9".encode(locale.getpreferredencoding(False))
+    except UnicodeEncodeError:
+        pytest.skip("\xe9 is not representable in the locale encoding")
+    result = run_prerequisite_command(_print_bytes_command(data), timeout=30)
+    assert result.stdout == "\xe9"
 
 
 @patch.dict(os.environ, {"EXISTING_VAR": "value"}, clear=True)

@@ -853,16 +853,15 @@ def run_prerequisite_command(
     shell started is killed, not only the shell itself.
     The same cleanup runs if the wait is interrupted (e.g. KeyboardInterrupt),
     because the command is in its own session and doesn't receive Ctrl+C.
-    Output is decoded as UTF-8 with errors="replace", independent of the
-    system locale, so undecodable bytes can't raise and replace the
-    TimeoutExpired being handled.
+    Output is decoded with the system locale and errors="replace", so
+    undecodable bytes can't raise and replace the TimeoutExpired being handled.
     Raises subprocess.TimeoutExpired on timeout and
     subprocess.CalledProcessError on a non-zero exit code.
     """
     process = subprocess.Popen(
         command,
         shell=True,
-        encoding="utf-8",
+        text=True,
         errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
