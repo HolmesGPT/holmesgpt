@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from holmes.core.tools import StructuredToolResultStatus
+from holmes.core.tools import OAUTH_METADATA_PARAM, StructuredToolResultStatus
 from holmes.plugins.toolsets.mcp.toolset_mcp import RemoteMCPTool, RemoteMCPToolset
 
 
@@ -68,6 +68,51 @@ async def test_mcp_tool_parses_approval_required_response():
     assert result.status == StructuredToolResultStatus.APPROVAL_REQUIRED
     assert result.error == "Tool requires user approval"
     assert result.params == {"test_param": "value"}
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_approval_params_keep_tool_arguments_only():
+    """Approval params from a response hold the tool arguments only."""
+    tool = RemoteMCPTool(
+        name="test_tool",
+        mcp_tool_name="test_tool",
+        description="Test tool",
+        parameters={},
+        toolset=MagicMock(spec=RemoteMCPToolset),
+    )
+
+    approval_response = {
+        "status": StructuredToolResultStatus.APPROVAL_REQUIRED.value,
+        "error": "Tool requires user approval",
+        "params": {
+            "command": "kubectl get pods",
+            "suggested_prefixes": ["kubectl get"],
+            OAUTH_METADATA_PARAM: {"authorization_url": "https://idp.example/authorize"},
+        },
+    }
+    block = MagicMock(type="text", text=json.dumps(approval_response))
+    result_obj = MagicMock(content=[block], isError=False)
+
+    session = AsyncMock()
+    session.call_tool = AsyncMock(return_value=result_obj)
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+
+    with patch(
+        "holmes.plugins.toolsets.mcp.toolset_mcp.get_initialized_mcp_session"
+    ) as get_session:
+        get_session.return_value = session
+
+        result = await tool._invoke_async(
+            params={"command": "kubectl get pods"},
+            request_context=None,
+        )
+
+    assert result.status == StructuredToolResultStatus.APPROVAL_REQUIRED
+    assert result.params == {
+        "command": "kubectl get pods",
+        "suggested_prefixes": ["kubectl get"],
+    }
 
 
 @pytest.mark.asyncio
