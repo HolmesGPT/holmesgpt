@@ -1,5 +1,6 @@
 import base64
 import binascii
+import dataclasses
 import functools
 import gzip
 import json
@@ -7,6 +8,7 @@ import logging
 import os
 import ssl
 import threading
+import time
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
@@ -27,8 +29,9 @@ from postgrest.base_request_builder import QueryArgs
 from postgrest.exceptions import APIError as PGAPIError
 from postgrest.types import ReturnMethod
 from pydantic import BaseModel, ValidationError
-from supabase import create_client
+from supabase import Client, create_client
 from supabase.lib.client_options import SyncClientOptions as ClientOptions
+from supabase_auth import SyncMemoryStorage
 from tenacity import (
     RetryCallState,
     retry,
@@ -171,6 +174,26 @@ def _is_missing_rpc_error(exc: Exception) -> bool:
 def _is_jwt_error(exc: PGAPIError) -> bool:
     message = (exc.message or "").lower()
     return exc.code in ("PGRST301", "PGRST303") or "jwt expired" in message
+
+
+_API_KEY_REJECTIONS = ("invalid api key", "legacy api keys are disabled")
+# How often a request rejected for its api key may make the DAL look for another key.
+API_KEY_RETRY_INTERVAL_SEC = 60
+
+
+def _is_api_key_rejected(exc: Exception) -> bool:
+    """The store's gateway refused the api key itself, before checking the user's JWT.
+
+    Its body has no PostgREST code, so postgrest reports it as code 401 with the
+    gateway's message in `details`; supabase-auth raises it as an AuthApiError.
+    """
+    status = getattr(exc, "code", None) or getattr(exc, "status", None)
+    if str(status) != "401":
+        return False
+    text = " ".join(
+        str(getattr(exc, attr, "") or "") for attr in ("message", "details")
+    ).lower()
+    return any(rejection in text for rejection in _API_KEY_REJECTIONS)
 
 
 # How long the per-account executor sizes read from AccountSettings are
@@ -341,28 +364,79 @@ class SupabaseDal:
         )
         self.lock = threading.Lock()
 
-    def __connect(self, options: ClientOptions):
+    def __connect(self, options: ClientOptions, rejected_key: Optional[str] = None):
         self.options = options
         cache_key = f"{self.account_id}:{self.cluster}"
+        current = getattr(self, "client", None)
+        current_key = current.supabase_key if current else None
+        # A fetched key in use outlives KEY_CACHE's TTL and a relay outage; the
+        # token's key is the last resort, since a store may no longer accept it.
         sources = (
-            lambda: KEY_CACHE.pop(cache_key, None),
+            lambda: current_key if current_key != self.api_key else None,
+            lambda: KEY_CACHE.get(cache_key),
             lambda: fetch_supabase_api_key(self.account_id, self.cluster, self.url),
+            lambda: self.api_key,
         )
+        tried = {None, rejected_key}
+        error: Optional[Exception] = None
         for source in sources:
             key = source()
-            if not key:
+            if not isinstance(key, str) or key in tried:
                 continue
+            tried.add(key)
             try:
                 self.__login(key, options)
-                KEY_CACHE[cache_key] = key
-                return
             except Exception as e:
-                logging.warning(f"Supabase login with the relay api key failed: {e}")
-        self.__login(self.api_key, options)
+                logging.warning(f"Supabase login with an api key failed: {e}")
+                error = e
+                continue
+            if key != self.api_key:
+                KEY_CACHE[cache_key] = key
+            return
+        raise error or ValueError("No Supabase api key left to sign in with")
 
     def __login(self, api_key: str, options: ClientOptions):
-        self.client = create_client(self.url, api_key, options)  # type: ignore
-        self.user_id = self.sign_in()
+        # Replace the client only once the new one has signed in. Its own
+        # session storage keeps a failed sign-in from clearing the current one.
+        options = dataclasses.replace(options, storage=SyncMemoryStorage())
+        client = create_client(self.url, api_key, options)  # type: ignore
+        self.user_id = self._sign_in(client)
+        self.client = client
+
+    def _replace_rejected_key(
+        self, rejected_key: Optional[str]
+    ) -> Optional[Dict[str, str]]:
+        """Headers to retry a request whose api key was rejected, or None to give up."""
+        with self._reauth_lock:
+            if self.client.supabase_key == rejected_key:
+                if not self._key_replacement_due(rejected_key):
+                    return None
+                logging.warning(
+                    "Supabase rejected the api key, connecting with another key"
+                )
+                try:
+                    self.__connect(self.options, rejected_key=rejected_key)
+                except Exception:
+                    logging.warning("No other Supabase api key works", exc_info=True)
+                    return None
+            headers = self.client.options.headers
+            return {
+                "Authorization": headers["Authorization"],
+                "apikey": headers["apiKey"],
+            }
+
+    def _key_replacement_due(self, rejected_key: Optional[str]) -> bool:
+        """Whether ``rejected_key`` may be replaced now; called under _reauth_lock."""
+        last = getattr(self, "_last_key_replacement", None)
+        now = time.monotonic()
+        if (
+            last is not None
+            and last[0] == rejected_key
+            and now - last[1] < API_KEY_RETRY_INTERVAL_SEC
+        ):
+            return False
+        self._last_key_replacement = (rejected_key, now)
+        return True
 
     def patch_postgrest_execute(self):
         logging.info("Patching postgres execute")
@@ -380,7 +454,8 @@ class SupabaseDal:
             try:
                 return original_execute(_self)
             except PGAPIError as exc:
-                if not _is_jwt_error(exc):
+                key_rejected = _is_api_key_rejected(exc)
+                if not (key_rejected or _is_jwt_error(exc)):
                     raise
                 # Every SupabaseDal patches the same class, so a request may
                 # belong to another instance with other credentials.
@@ -388,7 +463,13 @@ class SupabaseDal:
                     raise
                 # The request keeps the headers it was built with.
                 headers = _self.request.headers
-                headers.update(self._reauthorize(headers.get("Authorization")))
+                if key_rejected:
+                    retry_headers = self._replace_rejected_key(headers.get("apikey"))
+                    if retry_headers is None:
+                        raise
+                else:
+                    retry_headers = self._reauthorize(headers.get("Authorization"))
+                headers.update(retry_headers)
                 return original_execute(_self)
 
         return execute_with_retry
@@ -487,19 +568,35 @@ class SupabaseDal:
         return all([self.account_id, self.url, self.api_key, self.email, self.password])
 
     def sign_in(self) -> str:
+        """Sign in again; if the store rejects the api key, connect with another key."""
+        client = self.client
+        try:
+            return self._sign_in(client)
+        except Exception as e:
+            if not _is_api_key_rejected(e):
+                raise
+            logging.warning(
+                f"Supabase rejected the api key, connecting with another key: {e}"
+            )
+            with self._reauth_lock:
+                if self.client is client:
+                    if not self._key_replacement_due(client.supabase_key):
+                        raise
+                    self.__connect(self.options, rejected_key=client.supabase_key)
+            return self.user_id
+
+    def _sign_in(self, client: Client) -> str:
         logging.info("Supabase dal login")
         try:
-            res = self.client.auth.sign_in_with_password(
+            res = client.auth.sign_in_with_password(
                 {"email": self.email, "password": self.password}
             )
             if not res.session:
                 raise ValueError("Authentication failed: no session returned")
             if not res.user:
                 raise ValueError("Authentication failed: no user returned")
-            self.client.auth.set_session(
-                res.session.access_token, res.session.refresh_token
-            )
-            self.client.postgrest.auth(res.session.access_token)
+            client.auth.set_session(res.session.access_token, res.session.refresh_token)
+            client.postgrest.auth(res.session.access_token)
             return res.user.id
         except Exception as e:
             error_msg = str(e).lower()
@@ -1115,6 +1212,30 @@ class SupabaseDal:
             )
 
         return None
+
+    def get_holmes_status_metadata(self, cluster_name: str) -> Optional[Dict[str, Any]]:
+        """The metadata of this cluster's HolmesStatus row as last written, or
+        None when there is none or it cannot be read."""
+        if not self.enabled:
+            return None
+        try:
+            res = (
+                self.client.table(HOLMES_STATUS_TABLE)
+                .select("metadata")
+                .eq("account_id", self.account_id)
+                .eq("cluster_id", cluster_name)
+                .limit(1)
+                .execute()
+            )
+            metadata = res.data[0].get("metadata") if res.data else None
+            # Written as a JSON string, so it is stored double-encoded.
+            for _ in range(2):
+                if isinstance(metadata, str):
+                    metadata = json.loads(metadata)
+        except Exception:
+            logging.warning("Failed to read the previous holmes status", exc_info=True)
+            return None
+        return metadata if isinstance(metadata, dict) else None
 
     def sync_toolsets(self, toolsets: list[dict], cluster_name: str) -> None:
         if not toolsets:
