@@ -44,6 +44,7 @@ additionalEnvVars:
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Override metrics endpoint (if different from traces) | *(uses OTEL_EXPORTER_OTLP_ENDPOINT)* |
 | `HOLMES_LANGFUSE_ATTRIBUTES` | Emit Langfuse-specific span attributes (prompts, tool I/O, thinking, user/session, tags). See [Langfuse](#langfuse). | `false` |
 | `HOLMES_OTEL_MAX_ATTR_CHARS` | Max characters for the input/output attributes emitted when `HOLMES_LANGFUSE_ATTRIBUTES` is enabled | `100000` |
+| `HOLMES_OTEL_ERROR_OUTPUT_CHARS` | When `HOLMES_LANGFUSE_ATTRIBUTES` is off, keep up to this many characters of a **failed** tool call's output on its span as `holmesgpt.tool.error_output`, so you can see why it failed without exporting every tool result. Successful calls are unaffected. `0` disables it. | `0` |
 
 When `OTEL_EXPORTER_OTLP_ENDPOINT` is **not** set, HolmesGPT uses a no-op `DummyTracer` with zero overhead.
 
