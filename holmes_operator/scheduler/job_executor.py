@@ -1,12 +1,13 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from kubernetes import client
 
 from holmes_operator import context
-from holmes_operator.models import CheckStatus, ScheduledHealthCheckSpec
+from holmes_operator.models import CheckPhase, CheckStatus, ScheduledHealthCheckSpec
 from holmes_operator.utils import get_current_time_iso
 
 logger = logging.getLogger(__name__)
@@ -476,6 +477,110 @@ async def _remove_from_active(
 
     except Exception as e:
         logger.error(f"Failed to remove from active: {e}", exc_info=True)
+
+
+CLEANUP_PAGE_SIZE = 100
+CLEANUP_REQUEST_TIMEOUT_SECONDS = 60
+# watch_healthcheck_completion gives up 600s after a check starts, so by this age
+# the result of a scheduled check is in its ScheduledHealthCheck history
+CLEANUP_MIN_AGE = timedelta(minutes=15)
+
+
+async def cleanup_completed_checks(k8s_api: client.CustomObjectsApi, ttl_hours: int):
+    """Delete HealthChecks that finished (Completed or Failed) more than ttl_hours ago."""
+    cutoff = datetime.now(timezone.utc) - max(
+        timedelta(hours=ttl_hours), CLEANUP_MIN_AGE
+    )
+    expired = []
+    continue_token = None
+
+    while True:
+        try:
+            resources = await asyncio.to_thread(
+                k8s_api.list_cluster_custom_object,
+                group="holmesgpt.dev",
+                version="v1alpha1",
+                plural="healthchecks",
+                limit=CLEANUP_PAGE_SIZE,
+                _continue=continue_token,
+                _request_timeout=CLEANUP_REQUEST_TIMEOUT_SECONDS,
+            )
+        except Exception as e:
+            logger.error(f"Failed to list HealthChecks for cleanup: {e}", exc_info=True)
+            break
+
+        for hc in resources.get("items", []):
+            if _completed_before(hc, cutoff):
+                metadata = hc.get("metadata", {})
+                expired.append(
+                    (
+                        metadata.get("namespace"),
+                        metadata.get("name"),
+                        metadata.get("uid"),
+                        metadata.get("resourceVersion"),
+                    )
+                )
+
+        continue_token = resources.get("metadata", {}).get("continue")
+        if not continue_token:
+            break
+
+    # Delete once listing is done, so slow deletes can't expire the continue token
+    for namespace, name, uid, resource_version in expired:
+        await _delete_healthcheck(k8s_api, namespace, name, uid, resource_version)
+
+
+def _completed_before(hc: dict, cutoff: datetime) -> bool:
+    status = hc.get("status") or {}
+    if status.get("phase") not in (
+        CheckPhase.COMPLETED.value,
+        CheckPhase.FAILED.value,
+    ):
+        return False
+
+    # Before Python 3.11 fromisoformat() takes no trailing "Z" and only 3 or 6
+    # fractional digits, while RFC 3339 allows any number
+    raw = (status.get("completionTime") or "").replace("Z", "+00:00")
+    raw = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), raw)
+    try:
+        completed_at = datetime.fromisoformat(raw)
+    except ValueError:
+        return False
+    if completed_at.tzinfo is None:
+        completed_at = completed_at.replace(tzinfo=timezone.utc)
+    return completed_at <= cutoff
+
+
+async def _delete_healthcheck(
+    k8s_api: client.CustomObjectsApi,
+    namespace: str,
+    name: str,
+    uid: str,
+    resource_version: str,
+):
+    try:
+        # The preconditions skip a check that was rerun or replaced since it was listed
+        await asyncio.to_thread(
+            k8s_api.delete_namespaced_custom_object,
+            group="holmesgpt.dev",
+            version="v1alpha1",
+            namespace=namespace,
+            plural="healthchecks",
+            name=name,
+            body=client.V1DeleteOptions(
+                preconditions=client.V1Preconditions(
+                    uid=uid, resource_version=resource_version
+                )
+            ),
+            _request_timeout=CLEANUP_REQUEST_TIMEOUT_SECONDS,
+        )
+        logger.info(f"Deleted completed HealthCheck {namespace}/{name}")
+    except client.exceptions.ApiException as e:
+        # 404: already gone; 409: changed or replaced since it was listed
+        if e.status not in (404, 409):
+            logger.error(f"Failed to delete HealthCheck {namespace}/{name}: {e}")
+    except Exception as e:
+        logger.error(f"Failed to delete HealthCheck {namespace}/{name}: {e}")
 
 
 def _generate_healthcheck_name(scheduled_name: str) -> str:
