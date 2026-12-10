@@ -23,6 +23,10 @@ HolmesGPT needs read access to Crossplane CRDs. If you use Kubernetes RBAC, ensu
   verbs: ["get", "list"]
 ```
 
+## Crossplane v2 (namespaced resources)
+
+In Crossplane v2, composite resources (XRs) and managed resources can be namespaced. The XR, managed resource and event tools take an optional `namespace` parameter. Without it, listing and event tools search all namespaces (`-A`), and named lookups behave as they do for cluster-scoped resources.
+
 ## Configuration
 
 ```yaml-toolset-config

@@ -18,6 +18,12 @@ toolsets:
         4. Look at events for detailed error messages
         5. Compare spec vs status for drift detection
 
+      In Crossplane v2, composite resources (XRs) and managed resources (MRs) can be namespaced.
+      Pass `namespace` to the XR, MR and event tools whenever the resource has one; without it a
+      namespaced resource reads as "not found" and its events as empty. When listing an XR's
+      managed resources, pass the XR's namespace too: same-named XRs in other namespaces share the
+      composite label.
+
       When a managed resource fails:
         - First check if its provider is healthy
         - Then check the ProviderConfig for credential/connectivity issues
@@ -76,26 +82,72 @@ toolsets:
 
       - name: "crossplane_get_composite_resource"
         description: "Get a composite resource (XR) including its status, conditions, composed resource references, and connection details. The xr_kind is the plural form (e.g., xpostgresqlinstances, xbuckets)"
-        command: "kubectl get {{ xr_kind }} {{ xr_name }} -o yaml 2>&1"
+        command: "kubectl get {{ xr_kind }} {{ xr_name }}{% if namespace is string and namespace %} -n {{ namespace }}{% endif %} -o yaml 2>&1"
+        parameters:
+          xr_kind:
+            type: string
+            description: "Plural XR kind, e.g. xpostgresqlinstances"
+          xr_name:
+            type: string
+            description: "Name of the composite resource"
+          namespace:
+            type: string
+            required: false
+            description: "Namespace of a namespaced (Crossplane v2) XR. Leave empty for a cluster-scoped XR."
 
       - name: "crossplane_list_managed_resources"
         description: "List managed resources of a specific kind with their sync and ready status. The resource_kind is the plural form (e.g., buckets.s3.aws.upbound.io, instances.rds.aws.upbound.io)"
-        command: "kubectl get {{ resource_kind }} -o wide 2>&1"
+        command: "kubectl get {{ resource_kind }} {% if namespace is string and namespace %}-n {{ namespace }}{% else %}-A{% endif %} -o wide 2>&1"
+        parameters:
+          resource_kind:
+            type: string
+            description: "Plural managed resource kind, e.g. buckets.s3.aws.upbound.io"
+          namespace:
+            type: string
+            required: false
+            description: "Only list in this namespace. Empty lists all namespaces; cluster-scoped kinds ignore it."
 
       - name: "crossplane_get_managed_resource"
         description: "Get full details of a specific managed resource including conditions (Synced, Ready, LastAsyncOperation), external name, and provider config reference"
         script: |
           #!/bin/bash
           echo "=== Resource Status ==="
-          kubectl get {{ resource_kind }} {{ resource_name }} -o yaml 2>&1
+          kubectl get {{ resource_kind }} {{ resource_name }}{% if namespace is string and namespace %} -n {{ namespace }}{% endif %} -o yaml 2>&1
           echo ""
           echo "=== Events ==="
-          kubectl get events --field-selector involvedObject.name={{ resource_name }} --sort-by='.lastTimestamp' 2>&1
+          kubectl get events {% if namespace is string and namespace %}-n {{ namespace }}{% else %}-A{% endif %} --field-selector involvedObject.name={{ resource_name }} --sort-by='.lastTimestamp' 2>&1
+        parameters:
+          resource_kind:
+            type: string
+            description: "Plural managed resource kind"
+          resource_name:
+            type: string
+            description: "Name of the managed resource"
+          namespace:
+            type: string
+            required: false
+            description: "Namespace of a namespaced (Crossplane v2) managed resource. Leave empty for a cluster-scoped one."
 
       - name: "crossplane_get_resource_events"
         description: "Get Kubernetes events for a specific Crossplane resource to find error messages and status transitions"
-        command: "kubectl get events --field-selector involvedObject.name={{ resource_name }} --sort-by='.lastTimestamp' 2>&1"
+        command: "kubectl get events {% if namespace is string and namespace %}-n {{ namespace }}{% else %}-A{% endif %} --field-selector involvedObject.name={{ resource_name }} --sort-by='.lastTimestamp' 2>&1"
+        parameters:
+          resource_name:
+            type: string
+            description: "Name of the resource the events are about"
+          namespace:
+            type: string
+            required: false
+            description: "Namespace the resource lives in. Empty searches all namespaces."
 
       - name: "crossplane_list_managed_by_composite"
         description: "List all managed resources owned by a specific composite resource by label selector"
-        command: "kubectl get managed -l crossplane.io/composite={{ composite_name }} -o wide 2>&1"
+        command: "kubectl get managed {% if namespace is string and namespace %}-n {{ namespace }}{% else %}-A{% endif %} -l crossplane.io/composite={{ composite_name }} -o wide 2>&1"
+        parameters:
+          composite_name:
+            type: string
+            description: "Name of the composite resource (XR)"
+          namespace:
+            type: string
+            required: false
+            description: "Namespace of a namespaced (Crossplane v2) XR. Pass it: the composite label holds only the XR name, so without it same-named XRs in other namespaces are listed too."
