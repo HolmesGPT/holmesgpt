@@ -6,8 +6,7 @@ repo_name: HolmesGPT/holmesgpt
 edit_uri: edit/master/docs/
 exclude_docs: |
     _*
-    /custom_fences.py
-    /fence_checks.py
+    *.py
     /overrides/
     snippets/
     README.md
