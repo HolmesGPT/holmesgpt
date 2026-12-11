@@ -280,12 +280,14 @@ For the complete eval CLI reference (flags, env vars, model comparison, debuggin
 When adding a new toolset or integration, update all of the following pages to keep them in sync:
 
 1. `README.md` — Data Sources table (add a row with logo, link, status, and description)
-2. `docs/walkthrough/why-holmesgpt.md` — Categorized integration list under "Every Major Observability Platform"
+2. `docs/why-holmesgpt.md` — Categorized list (Metrics, Logs, Traces, Dashboards) under "Connect Any API as a Data Source", when the toolset is one of those kinds of source
 3. `docs/data-sources/builtin-toolsets/index.md` — Grid cards listing on the toolsets index page
 4. `docs/data-sources/builtin-toolsets/{name}.md` — Dedicated documentation page for the new toolset
+   - Add the page to `docs/data-sources/builtin-toolsets/.nav.yml`
    - Each of its deployment tab groups is a `yaml-toolset-config` or `yaml-helm-values` fence (the forms are in the docstring of `docs/custom_fences.py`); `tests/docs` fails on a group written by hand and checks each fence's tabs against the standard shape
    - A code block's language is one of `CODE_LANGUAGES` in `docs/custom_fences.py`; any other fails the build, naming the page and line
-5. Add a logo image to `images/integration_logos/` if one is available
+5. `docs/data-sources/multi-instance-toolsets.md` — "Toolsets that support multiple instances", when the toolset accepts `instances:`
+6. Add a logo image to `images/integration_logos/` if one is available
 
 ## Debugging CLI / Rich Live Display Issues
 
@@ -784,6 +786,8 @@ When asked about content from the HolmesGPT documentation website (https://holme
 ## MkDocs Navigation
 
 The docs site uses the `awesome-nav` plugin. Navigation is controlled by `.nav.yml` files in each `docs/` subdirectory, **not** by the `nav:` section in `mkdocs.yml`. When adding a new docs page, you must add it to the `.nav.yml` file in the corresponding directory (e.g., `docs/reference/.nav.yml` for reference pages).
+
+Every non-Markdown file under `docs/` is copied to the published site as is, except what `exclude_docs` in `mkdocs.yml` names. Python files (the fence and hook modules such as `docs/custom_fences.py`) are excluded by its `*.py` pattern; any other build-only file needs its own entry there.
 
 ## Updating References When Docs Pages Change
 
