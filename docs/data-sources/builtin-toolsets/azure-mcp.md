@@ -257,10 +257,11 @@ curl -O https://raw.githubusercontent.com/HolmesGPT/holmesgpt/master/examples/az
 
 **Step 2: Set a unique name and the namespace (required)**
 
-The manifest uses two placeholders that must be replaced before applying:
+The manifest uses three placeholders that must be replaced before applying:
 
 - `replaceme` → a **unique, DNS-safe** name for this instance (lowercase letters, digits, `-`), e.g. `prod`, `dev`, `tenant-a`. Every resource name and label is derived from it, so a unique value guarantees this instance never collides with another.
-- `NAMESPACE_REPLACE_ME` → the **same namespace the `robusta`/`holmes` release is installed in** (where the Holmes pod runs). Deploying into Holmes's own namespace keeps things simple: the Service resolves and the bundled NetworkPolicy matches the Holmes pods out of the box. It is set explicitly on every resource so nothing lands in `default` by accident.
+- `NAMESPACE_REPLACE_ME` → the **same namespace the `robusta`/`holmes` release is installed in** (where the Holmes pod runs). The server reads the token Holmes sends on every request from the chart's `<release>-mcp-auth-token` Secret in that namespace, the Service resolves, and the bundled NetworkPolicy matches the Holmes pods out of the box. It is set explicitly on every resource so nothing lands in `default` by accident.
+- `RELEASE_REPLACE_ME` → the Holmes Helm release name (`robusta` with the Robusta chart, `holmes` with the standalone chart). If you set `mcpAddons.auth.existingSecret`, put that Secret's name in the Deployment's `MCP_AUTH_TOKEN` entry instead. If you set `mcpAddons.auth.enabled: false`, the chart creates no token Secret: replace the Deployment's `MCP_AUTH_TOKEN` entry with `MCP_AUTH_DISABLED: "true"` and leave `extra_headers` out of the toolset config in Step 7.
 
 Not sure which namespace that is? Find it with:
 
@@ -268,11 +269,11 @@ Not sure which namespace that is? Find it with:
 kubectl get pods -A -l app.kubernetes.io/name=holmes
 ```
 
-For example, if Holmes runs in the `monitoring` namespace and you want to name this instance `prod`, replace both placeholders in one shot:
+For example, if the `robusta` release runs in the `monitoring` namespace and you want to name this instance `prod`, replace the placeholders in one shot:
 
 ```bash
-sed -i '' 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g' azure-mcp-additional-instance.yaml   # macOS
-# sed -i 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g' azure-mcp-additional-instance.yaml     # Linux
+sed -i '' 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g; s/RELEASE_REPLACE_ME/robusta/g' azure-mcp-additional-instance.yaml   # macOS
+# sed -i 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g; s/RELEASE_REPLACE_ME/robusta/g' azure-mcp-additional-instance.yaml     # Linux
 ```
 
 That example yields the `prod` instance in the `monitoring` namespace — i.e. `azure-prod-secret`, `azure-prod-configmap`, `azure-prod-serviceaccount`, `azure-prod-deployment`, `azure-prod-service`, and `azure-prod-networkpolicy`.
@@ -339,6 +340,20 @@ mcp_servers:
       url: "http://azure-prod-service.monitoring.svc.cluster.local:8000/mcp"
       mode: streamable-http
       icon_url: "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/microsoft-azure.svg"
+      extra_headers:
+        Authorization: "Bearer {{ env.MCP_AUTH_TOKEN }}"
+```
+
+The `extra_headers` entry sends the chart's shared MCP token (`mcpAddons.auth`), which the Holmes pod holds as `MCP_AUTH_TOKEN` whenever an addon is enabled. The same `mcp_servers` entry works in `~/.holmes/config.yaml` for the CLI, which reads the token from its own environment:
+
+```bash
+export MCP_AUTH_TOKEN=$(kubectl get secret robusta-mcp-auth-token -n monitoring -o jsonpath='{.data.token}' | base64 -d)
+```
+
+Rotating that token (`mcpAddons.auth.rotation`) restarts the chart's own Deployments only. Restart this instance afterwards so it reads the new token:
+
+```bash
+kubectl rollout restart deployment/azure-prod-deployment -n monitoring
 ```
 
 Once Holmes restarts, the account is available as the `azure_api_prod` toolset. To add another account, download a **fresh copy** of the manifest and repeat from Step 2 with a **different** unique name (e.g. `dev`) and a new `mcp_servers` key.
