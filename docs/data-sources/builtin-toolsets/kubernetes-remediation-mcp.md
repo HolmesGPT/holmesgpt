@@ -329,7 +329,10 @@ token under the remediation addon's own auth settings keeps its token; move any
 value you set there to `mcpAddons.auth`.
 
 To rotate the token, increase `mcpAddons.auth.rotation`. The hook replaces the
-token, and the pods reading it restart with it in the same upgrade or sync:
+token, and the chart's Deployments reading it (Holmes and the addons) restart
+with it in the same upgrade or sync. A server you deployed outside the chart
+from the same Secret, such as an additional Azure instance, needs a
+`kubectl rollout restart` of its own:
 
 ```yaml
 mcpAddons:
@@ -338,11 +341,11 @@ mcpAddons:
 ```
 
 If the Secret is deleted, the next upgrade or sync creates a new token and
-restarts the Deployments reading it.
+restarts the chart's Deployments reading it.
 
 To manage the token yourself instead, set `mcpAddons.auth.existingSecret` to a
 Secret holding it under the key `token`. The chart then runs no hook. After you
-change that Secret, `helm upgrade` restarts the pods; under ArgoCD, also
+change that Secret, `helm upgrade` restarts the chart's pods; under ArgoCD, also
 increase `mcpAddons.auth.rotation`.
 
 ## Diagnostic-pod target policy

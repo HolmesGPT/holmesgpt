@@ -878,3 +878,25 @@ def test_script_fails_loudly_on_api_errors(
     assert message in proc.stderr
     if error_key != "create_error":
         assert result["created"] == []
+
+
+def test_hosted_aws_in_another_namespace_needs_no_secret():
+    docs = render(
+        "mcpAddons.aws.enabled=true",
+        "mcpAddons.aws.hosted.enabled=true",
+        "mcpAddons.aws.config.namespace=other",
+    )
+    assert find(docs, "Deployment", HOLMES_DEPLOYMENT)
+
+
+def test_azure_probe_path_is_served_without_the_token():
+    azure = find(render(*ADDONS["azure"][0]), "Deployment", f"{RELEASE}-azure-mcp-server")
+    c = container(azure)
+    probe_paths = {c[p]["httpGet"]["path"] for p in ("livenessProbe", "readinessProbe")}
+    assert probe_paths == set(env_value(c, "MCP_AUTH_OPEN_PATHS").split(","))
+
+
+def test_azure_network_policy_lets_the_server_reach_azure():
+    policy = find(render(*ADDONS["azure"][0]), "NetworkPolicy", f"{RELEASE}-azure-mcp-server")
+    https = [r for r in policy["spec"]["egress"] if {"protocol": "TCP", "port": 443} in r["ports"]]
+    assert https and https[0]["to"] == [{"ipBlock": {"cidr": "0.0.0.0/0"}}]

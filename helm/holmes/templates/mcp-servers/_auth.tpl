@@ -48,7 +48,8 @@ such an addon needs existingSecret, created in both namespaces.
 {{- range $addon := list "aws" "azure" "gcp" -}}
 {{- $v := index $.Values.mcpAddons $addon -}}
 {{- $ns := $v.config.namespace | default $.Release.Namespace -}}
-{{- if and $v.enabled (ne $ns $.Release.Namespace) (not $.Values.mcpAddons.auth.existingSecret) -}}
+{{- $hosted := and (eq $addon "aws") $v.hosted.enabled -}}
+{{- if and $v.enabled (not $hosted) (ne $ns $.Release.Namespace) (not $.Values.mcpAddons.auth.existingSecret) -}}
 {{- fail (printf "mcpAddons.%s.config.namespace is %q, but the shared MCP token Secret is created in the release namespace %q only. Set mcpAddons.auth.existingSecret to a Secret you create in both namespaces, or deploy the addon in the release namespace." $addon $ns $.Release.Namespace) -}}
 {{- end -}}
 {{- end -}}

@@ -128,6 +128,9 @@ spec:
 
         env:
         {{- include "holmes.mcpAuth.env" . | nindent 8 }}
+        # The probes below call /health, which the image serves without the token.
+        - name: MCP_AUTH_OPEN_PATHS
+          value: "/health"
         - name: AZURE_TENANT_ID
           valueFrom:
             configMapKeyRef:

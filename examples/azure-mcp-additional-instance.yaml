@@ -37,7 +37,15 @@
 #                                `<release>-mcp-auth-token` Secret, so it must
 #                                run in the same namespace. With
 #                                `mcpAddons.auth.existingSecret` set, put that
-#                                Secret's name in the Deployment instead.
+#                                Secret's name in the Deployment instead. With
+#                                `mcpAddons.auth.enabled: false` there is no
+#                                Secret: replace the MCP_AUTH_TOKEN entry with
+#                                `MCP_AUTH_DISABLED: "true"` and drop the
+#                                extra_headers entry from the toolset config.
+#
+# The chart's token rotation (`mcpAddons.auth.rotation`) restarts only the
+# chart's own Deployments. After a rotation, restart this one too:
+#   kubectl rollout restart deployment/azure-replaceme-deployment -n NAMESPACE_REPLACE_ME
 #
 # Replace all three in one shot (macOS shown; drop the '' after -i on Linux):
 #   sed -i '' 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/holmes/g; s/RELEASE_REPLACE_ME/robusta/g' \
@@ -143,6 +151,9 @@ spec:
                 secretKeyRef:
                   name: RELEASE_REPLACE_ME-mcp-auth-token
                   key: token
+            # The probes below call /health, which the image serves without the token.
+            - name: MCP_AUTH_OPEN_PATHS
+              value: "/health"
             # ---- from the ConfigMap ----
             - name: AZURE_TENANT_ID
               valueFrom:
@@ -262,7 +273,8 @@ spec:
           port: 53
     # HTTPS to the Azure APIs
     - to:
-        - namespaceSelector: {}
+        - ipBlock:
+            cidr: 0.0.0.0/0
       ports:
         - protocol: TCP
           port: 443
