@@ -344,7 +344,11 @@ mcp_servers:
         Authorization: "Bearer {{ env.MCP_AUTH_TOKEN }}"
 ```
 
-The `extra_headers` entry sends the chart's shared MCP token (`mcpAddons.auth`), which the Holmes pod holds as `MCP_AUTH_TOKEN` whenever an addon is enabled.
+The `extra_headers` entry sends the chart's shared MCP token (`mcpAddons.auth`), which the Holmes pod holds as `MCP_AUTH_TOKEN` whenever an addon is enabled. The same `mcp_servers` entry works in `~/.holmes/config.yaml` for the CLI, which reads the token from its own environment:
+
+```bash
+export MCP_AUTH_TOKEN=$(kubectl get secret robusta-mcp-auth-token -n monitoring -o jsonpath='{.data.token}' | base64 -d)
+```
 
 Rotating that token (`mcpAddons.auth.rotation`) restarts the chart's own Deployments only. Restart this instance afterwards so it reads the new token:
 

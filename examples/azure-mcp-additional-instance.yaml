@@ -286,6 +286,11 @@ spec:
 # ~/.holmes/config.yaml for the CLI). Use a UNIQUE key and match the name +
 # namespace you chose above.
 #
+# The Holmes pod already holds MCP_AUTH_TOKEN. The CLI reads it from its own
+# environment, so export it before running holmes:
+#   export MCP_AUTH_TOKEN=$(kubectl get secret RELEASE_REPLACE_ME-mcp-auth-token \
+#     -n NAMESPACE_REPLACE_ME -o jsonpath='{.data.token}' | base64 -d)
+#
 # mcp_servers:
 #   azure_api_replaceme:
 #     description: "Azure API MCP Server (replaceme account) - comprehensive Azure service access. Execute any Azure CLI commands."
