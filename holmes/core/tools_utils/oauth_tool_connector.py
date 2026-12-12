@@ -86,8 +86,7 @@ class OAuthToolConnector:
     ) -> bool:
         """Exchange an OAuth authorization code for tokens. Returns True on success."""
         try:
-            _get_exchange_manager().complete_exchange(tool_call_id, oauth_code, request_context)
-            return True
+            return _get_exchange_manager().complete_exchange(tool_call_id, oauth_code, request_context)
         except Exception as e:
             logger.error("Failed to process OAuth decision: %s", e, exc_info=True)
             return False

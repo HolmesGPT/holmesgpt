@@ -956,3 +956,61 @@ class TestGlobalSkillCatalog:
         skills_dal.get_skill_content("uuid-1")
 
         assert _eq_filters(q)["enabled"] is True
+
+
+class TestGetHolmesStatusMetadata:
+    @pytest.fixture
+    def dal(self):
+        dal = SupabaseDal.__new__(SupabaseDal)
+        dal.enabled = True
+        dal.account_id = "acct"
+        dal.client = MagicMock()
+        return dal
+
+    def _rows(self, dal, rows):
+        query = dal.client.table.return_value.select.return_value
+        query.eq.return_value.eq.return_value.limit.return_value.execute.return_value = Mock(
+            data=rows
+        )
+        return query
+
+    @pytest.mark.parametrize(
+        "stored",
+        [
+            pytest.param('"{\\"supports_realtime_conversations\\": true}"', id="double-encoded"),
+            pytest.param('{"supports_realtime_conversations": true}', id="json-string"),
+            pytest.param({"supports_realtime_conversations": True}, id="object"),
+        ],
+    )
+    def test_reads_this_cluster_s_metadata(self, dal, stored):
+        query = self._rows(dal, [{"metadata": stored}])
+        assert dal.get_holmes_status_metadata("c1") == {
+            "supports_realtime_conversations": True
+        }
+        dal.client.table.assert_called_once_with("HolmesStatus")
+        query.eq.assert_called_once_with("account_id", "acct")
+        query.eq.return_value.eq.assert_called_once_with("cluster_id", "c1")
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            pytest.param([], id="no-row"),
+            pytest.param([{"metadata": None}], id="null"),
+            pytest.param([{"metadata": "[1, 2]"}], id="not-an-object"),
+            pytest.param([{"metadata": "{not json"}], id="malformed"),
+        ],
+    )
+    def test_none_without_usable_metadata(self, dal, rows):
+        self._rows(dal, rows)
+        assert dal.get_holmes_status_metadata("c1") is None
+
+    def test_none_when_the_read_fails(self, dal, caplog):
+        dal.client.table.side_effect = RuntimeError("store down")
+        with caplog.at_level(logging.WARNING):
+            assert dal.get_holmes_status_metadata("c1") is None
+        assert "Failed to read the previous holmes status" in caplog.text
+
+    def test_none_when_not_connected(self, dal):
+        dal.enabled = False
+        assert dal.get_holmes_status_metadata("c1") is None
+        dal.client.table.assert_not_called()

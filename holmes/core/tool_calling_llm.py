@@ -44,6 +44,7 @@ from holmes.core.oauth_utils import _get_token_manager
 from holmes.core.relay_refusal import RELAY_REFUSAL_ERROR_CODES, RelayRefusal
 from holmes.core.safeguards import prevent_overly_repeated_tool_call
 from holmes.core.tools import (
+    OAUTH_METADATA_PARAM,
     StructuredToolResult,
     StructuredToolResultStatus,
     ToolInvokeContext,
@@ -198,8 +199,7 @@ def extract_bash_session_prefixes_by_agent(
 def _try_process_oauth_decision(tool_call_id, oauth_code, request_context) -> bool:
     """Exchange an OAuth authorization code for tokens. Returns True on success."""
     try:
-        _get_exchange_manager().complete_exchange(tool_call_id, oauth_code, request_context)
-        return True
+        return _get_exchange_manager().complete_exchange(tool_call_id, oauth_code, request_context)
     except Exception as e:
         logging.error(f"Failed to process OAuth decision: {e}", exc_info=True)
         return False
@@ -452,7 +452,10 @@ class ToolCallingLLM:
                             tool_call_id=tool_call.id,
                             tool_name=tool_call.function.name,
                             description="",
-                            result="OAuth authentication failed. Please try again.",  # type: ignore
+                            result=StructuredToolResult(
+                                status=StructuredToolResultStatus.ERROR,
+                                error="OAuth authentication failed. Please try again.",
+                            ),
                         )
 
                 if not tool_result:
@@ -963,7 +966,7 @@ class ToolCallingLLM:
         tool_span.set_attributes(name=tool_call_result.tool_name)
         status = tool_call_result.result.status
 
-        is_oauth = "__oauth_metadata" in (tool_call_result.result.params or {})
+        is_oauth = OAUTH_METADATA_PARAM in (tool_call_result.result.params or {})
         if (
             status == StructuredToolResultStatus.APPROVAL_REQUIRED
             and not approval_possible
@@ -1584,7 +1587,7 @@ class ToolCallingLLM:
                         == StructuredToolResultStatus.APPROVAL_REQUIRED
                     ):
                         # OAuth approvals are always sent to frontend (user must authenticate)
-                        is_oauth = "__oauth_metadata" in (tool_call_result.result.params or {})
+                        is_oauth = OAUTH_METADATA_PARAM in (tool_call_result.result.params or {})
                         if enable_tool_approval or is_oauth:
                             pending_approvals.append(
                                 PendingToolApproval(
