@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_package_files.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_package_files.py"
 _spec = importlib.util.spec_from_file_location("check_package_files", SCRIPT)
 cpf = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cpf)
