@@ -116,4 +116,5 @@ jobs:
         TAG: ${{ github.ref_name }}
       run: |
         helm package helm/holmes
+        python3 scripts/check_package_files.py --root helm/holmes "holmes-$TAG.tgz"
         helm push "holmes-$TAG.tgz" oci://ghcr.io/holmesgpt/charts
