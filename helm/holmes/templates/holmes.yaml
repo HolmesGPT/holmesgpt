@@ -185,6 +185,7 @@ spec:
           {{- end }}
           - name: SENTRY_DSN
             value: {{ .Values.sentryDSN }}
+          {{- include "holmes.apiAuthEnv" . | nindent 10 }}
           {{- if $tls.enabled }}
           - name: HOLMES_SSL_CERTFILE
             value: /etc/holmes/tls/tls.crt

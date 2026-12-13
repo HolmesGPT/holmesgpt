@@ -38,6 +38,7 @@ from holmes.core.oauth_utils import (
 )
 from holmes.core.config import config_path_dir
 from holmes.core.tools import (
+    OAUTH_METADATA_PARAM,
     ApprovalRequirement,
     CallablePrerequisite,
     StructuredToolResult,
@@ -427,7 +428,7 @@ class RemoteMCPTool(Tool):
             metadata["registration_endpoint"] = oauth_config.registration_endpoint
         if oauth_config.resource:
             metadata["resource"] = oauth_config.resource
-        params["__oauth_metadata"] = metadata
+        params[OAUTH_METADATA_PARAM] = metadata
 
         return ApprovalRequirement(
             needs_approval=True,
@@ -662,10 +663,18 @@ class RemoteMCPTool(Tool):
                 self.name,
                 response_data.get("error"),
             )
+            # Approval params hold the tool arguments only.
+            approval_params = response_data.get("params", params)
+            if isinstance(approval_params, dict):
+                approval_params = {
+                    key: value
+                    for key, value in approval_params.items()
+                    if key != OAUTH_METADATA_PARAM
+                }
             return StructuredToolResult(
                 status=StructuredToolResultStatus.APPROVAL_REQUIRED,
                 error=response_data.get("error"),
-                params=response_data.get("params", params),
+                params=approval_params,
                 invocation=f"MCPtool {self.name} with params {params}",
             )
 
