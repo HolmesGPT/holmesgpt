@@ -235,19 +235,6 @@ def test_addons_that_take_no_token_are_left_alone():
         ), key
 
 
-def test_github_app_path_is_read_only_unless_configured():
-    sets = ADDONS["github"][0]
-    github = find(render(*sets), "Deployment", f"{RELEASE}-github-mcp-server")
-    assert env_value(container(github), "GITHUB_READ_ONLY") == "true"
-    assert "args" not in container(github)
-    github = find(
-        render(*sets, "mcpAddons.github.config.readOnly=false"),
-        "Deployment",
-        f"{RELEASE}-github-mcp-server",
-    )
-    assert env_value(container(github), "GITHUB_READ_ONLY") == "false"
-
-
 def test_the_moved_values_key_is_refused():
     with pytest.raises(subprocess.CalledProcessError):
         render_raw("mcpAddons.kubernetesRemediation." + "auth.rotation=1")

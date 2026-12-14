@@ -118,8 +118,6 @@ spec:
         env:
         {{- if .Values.mcpAddons.github.auth.githubApp.secretName }}
         {{- include "holmes.mcpAuth.env" . | nindent 8 }}
-        - name: GITHUB_READ_ONLY
-          value: {{ .Values.mcpAddons.github.config.readOnly | quote }}
         - name: GITHUB_APP_ID
           valueFrom:
             secretKeyRef:
