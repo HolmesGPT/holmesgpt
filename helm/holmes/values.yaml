@@ -331,7 +331,7 @@ mcpAddons:
       name: "aws-api-mcp-sa"
       annotations: {}  # Add EKS IRSA annotations here, e.g., eks.amazonaws.com/role-arn
 
-    image: "aws-api-mcp-server:2.2.1"
+    image: "aws-api-mcp-server:2.2.0"
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
 
     resources:
@@ -354,7 +354,7 @@ mcpAddons:
     # from other credentials instead of the projected token.
     multiAccount:
       enabled: false  # Set to true to enable multi-account access
-      image: "multi-aws-api-mcp-server:2.2.1"
+      image: "multi-aws-api-mcp-server:2.2.0"
       # See docs/data-sources/builtin-toolsets/aws.md for configuration examples
       profiles: {}
       llm_account_descriptions: ""
@@ -571,13 +571,13 @@ mcpAddons:
       #     -n <NAMESPACE>
       githubApp:
         secretName: ""                                          # Name of K8s secret containing GitHub App credentials
-        image: "github-app-mcp:2.1.1"                          # Image with GitHub App token management
+        image: "github-app-mcp:2.1.0"                          # Image with GitHub App token management
         registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
         # ALPHA. Serve every organization the App is installed on, routing each
         # tool call to that organization's installation token. Runs multiOrgImage
         # instead of image, and makes GITHUB_APP_INSTALLATION_ID optional.
         multiOrg: false
-        multiOrgImage: "github-app-mcp:2.1.1"
+        multiOrgImage: "github-app-mcp:2.1.0"
 
     config:
       # GitHub Enterprise hostname (leave empty for github.com)
