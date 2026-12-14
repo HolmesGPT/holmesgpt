@@ -138,6 +138,12 @@ serviceAccount:
   imagePullSecrets: []
   annotations: {}
 
+# Ingress NetworkPolicy: only the Robusta runner and the Holmes operator can reach the Holmes API.
+networkPolicy:
+  enabled: true
+  # Extra NetworkPolicy peers allowed to reach the API.
+  additionalIngressRules: []
+
 toolsets:
   kubernetes/core:
     enabled: true
