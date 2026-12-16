@@ -1,5 +1,13 @@
 # Kubernetes Remediation (MCP)
 
+!!! warning "Upgrading: the token settings moved to `mcpAddons.auth`"
+
+    The MCP token settings that lived under `mcpAddons.kubernetesRemediation.auth`
+    are now `mcpAddons.auth`, shared by every MCP addon. A values file that still
+    sets the old key fails to render. Move `enabled`, `rotation` and
+    `existingSecret` to `mcpAddons.auth` before upgrading; the token already in
+    your cluster is kept. See [Authentication token](#authentication-token).
+
 The Kubernetes Remediation MCP server is what lets Holmes **act on your cluster** — restart pods, scale deployments, drain nodes, patch and edit resources, and more — plus run **deeper diagnostics** than read-only access allows: reading files and processes *inside* running containers and launching short-lived troubleshooting pods (netshoot/busybox/curl).
 
 It runs **alongside** your existing [built-in Kubernetes toolset](kubernetes.md) (which already covers `get`/`describe`/`logs`), extending Holmes from read-only investigation to investigation **and** remediation — with every mutating action gated behind human approval.
