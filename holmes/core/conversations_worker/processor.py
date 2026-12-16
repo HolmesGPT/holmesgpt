@@ -155,10 +155,7 @@ class ConversationProcessor:
             batch_interval_seconds=CONVERSATION_WORKER_EVENT_BATCH_INTERVAL_SECONDS,
         )
 
-        # If tool_decisions are present, auto-enable tool approval.
         enable_tool_approval = bool(data.get("enable_tool_approval"))
-        if data.get("tool_decisions"):
-            enable_tool_approval = True
 
         # Identity comes from the RLS-bound Conversations row only. The event's
         # data is client-controlled; a user_id there that disagrees with the
