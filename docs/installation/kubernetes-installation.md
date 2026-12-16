@@ -210,6 +210,8 @@ helm repo update
 helm upgrade holmes robusta/holmes -f values.yaml
 ```
 
+> **Note**: The chart's [NetworkPolicy](../reference/helm-configuration.md#network-policy) limits the Holmes API to the Robusta runner and the Holmes operator, so add any other caller to `networkPolicy.additionalIngressRules` before upgrading.
+
 ## Uninstalling
 
 ```bash
