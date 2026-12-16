@@ -14,7 +14,8 @@ from server import app
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr("server.ENABLE_CHAT_API_TOOL_APPROVAL", True)
     return TestClient(app)
 
 
@@ -624,3 +625,48 @@ def test_chat_with_empty_ask_and_tool_decisions_does_not_append_empty_user_messa
         m.get("role") == "user" and not m.get("content")
         for m in msgs
     ), "An empty user message was appended to messages on resume_only path"
+
+
+@patch("holmes.core.supabase_dal.SupabaseDal._SupabaseDal__load_robusta_config")
+@patch("holmes.config.Config.create_toolcalling_llm")
+@patch("holmes.core.supabase_dal.SupabaseDal.get_global_instructions_for_account")
+def test_chat_tool_approval_setting_off(
+    mock_get_global_instructions,
+    mock_create_toolcalling_llm,
+    mock_load_robusta_config,
+    monkeypatch,
+):
+    monkeypatch.setattr("server.ENABLE_CHAT_API_TOOL_APPROVAL", False)
+    mock_load_robusta_config.return_value = None
+    mock_get_global_instructions.return_value = []
+
+    captured: Dict[str, Any] = {}
+
+    def fake_call_stream(msgs, **kwargs):
+        captured.update(kwargs)
+        return iter([])
+
+    ai = MagicMock()
+    ai.call_stream = MagicMock(side_effect=fake_call_stream)
+    ai.with_executor = MagicMock(return_value=ai)
+    mock_create_toolcalling_llm.return_value = ai
+
+    payload: Dict[str, Any] = {
+        "ask": "List the pods",
+        "conversation_history": [
+            {"role": "system", "content": "You are a helpful assistant."}
+        ],
+        "stream": True,
+        "enable_tool_approval": True,
+        "tool_decisions": [{"tool_call_id": "tool_call_123", "approved": True}],
+        "user_id": "user-1",
+    }
+
+    with patch("holmes.config.Config.get_skill_catalog") as mock_get_skill_catalog:
+        response = TestClient(app).post("/api/chat", json=payload)
+        _ = response.text
+
+    assert response.status_code == 200
+    assert captured["enable_tool_approval"] is False
+    assert captured["tool_decisions"] is None
+    mock_get_skill_catalog.assert_called_once_with(user_id=None)
