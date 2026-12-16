@@ -6020,6 +6020,14 @@
 
 
 <h1 id="kubernetes-remediation-mcp">Kubernetes Remediation (MCP)<a class="headerlink" href="#kubernetes-remediation-mcp" title="Permanent link">&para;</a></h1>
+<div class="admonition warning">
+<p class="admonition-title">Upgrading: the token settings moved to <code>mcpAddons.auth</code></p>
+<p>The MCP token settings that lived under <code>mcpAddons.kubernetesRemediation.auth</code>
+are now <code>mcpAddons.auth</code>, shared by every MCP addon. A values file that still
+sets the old key fails to render. Move <code>enabled</code>, <code>rotation</code> and
+<code>existingSecret</code> to <code>mcpAddons.auth</code> before upgrading; the token already in
+your cluster is kept. See <a href="#authentication-token">Authentication token</a>.</p>
+</div>
 <p>The Kubernetes Remediation MCP server is what lets Holmes <strong>act on your cluster</strong> — restart pods, scale deployments, drain nodes, patch and edit resources, and more — plus run <strong>deeper diagnostics</strong> than read-only access allows: reading files and processes <em>inside</em> running containers and launching short-lived troubleshooting pods (netshoot/busybox/curl).</p>
 <p>It runs <strong>alongside</strong> your existing <a href="../kubernetes/">built-in Kubernetes toolset</a> (which already covers <code>get</code>/<code>describe</code>/<code>logs</code>), extending Holmes from read-only investigation to investigation <strong>and</strong> remediation — with every mutating action gated behind human approval.</p>
 <div class="admonition info">
@@ -6455,7 +6463,7 @@
 </tr>
 <tr>
 <td><strong>Bearer-token auth</strong></td>
-<td>With <code>auth.enabled: true</code> (the default), every HTTP request needs a token shared by Holmes and the server — see <a href="#authentication-token">Authentication token</a></td>
+<td>With <code>mcpAddons.auth.enabled: true</code> (the default), every HTTP request needs a token shared by Holmes and the server — see <a href="#authentication-token">Authentication token</a></td>
 </tr>
 <tr>
 <td><strong>Command timeout</strong></td>
@@ -6464,28 +6472,33 @@
 </tbody>
 </table>
 <h3 id="authentication-token">Authentication token<a class="headerlink" href="#authentication-token" title="Permanent link">&para;</a></h3>
-<p>With <code>auth.enabled: true</code> (the default), a Helm hook Job creates the Secret
-<code>&lt;release&gt;-k8s-remediation-mcp-token</code> with a random token the first time the
-chart is deployed, and both Holmes and the server read it. The token is never
-part of the rendered manifests, so <code>helm template</code> and ArgoCD renders are
-identical on every sync and do not restart Holmes. ArgoCD runs the hook as a
-<code>PreSync</code> hook. The Secret is not part of the Helm release, so <code>helm uninstall</code>
-leaves it in place and a reinstall reuses it. The hook needs a deploy tool that
-runs Helm hooks (Helm, ArgoCD, Flux); if you disable hooks, use <code>existingSecret</code>.</p>
-<p>To rotate the token, increase <code>auth.rotation</code>. The hook replaces the token and
-both pods restart with it in the same upgrade or sync:</p>
+<p>The token is shared by every MCP addon of the chart and configured once under
+<code>mcpAddons.auth</code>. With <code>mcpAddons.auth.enabled: true</code> (the default), a Helm
+hook Job creates the Secret <code>&lt;release&gt;-mcp-auth-token</code> with a random token the
+first time the chart is deployed, and Holmes and every addon server read it.
+The token is never part of the rendered manifests, so <code>helm template</code> and
+ArgoCD renders are identical on every sync and do not restart Holmes. ArgoCD
+runs the hook as a <code>PreSync</code> hook. The Secret is not part of the Helm release,
+so <code>helm uninstall</code> leaves it in place and a reinstall reuses it. The hook
+needs a deploy tool that runs Helm hooks (Helm, ArgoCD, Flux); if you disable
+hooks, use <code>existingSecret</code>. A release upgraded from a chart that kept the
+token under the remediation addon's own auth settings keeps its token; move any
+value you set there to <code>mcpAddons.auth</code>.</p>
+<p>To rotate the token, increase <code>mcpAddons.auth.rotation</code>. The hook replaces the
+token, and the chart's Deployments reading it (Holmes and the addons) restart
+with it in the same upgrade or sync. A server you deployed outside the chart
+from the same Secret, such as an additional Azure instance, needs a
+<code>kubectl rollout restart</code> of its own:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="nt">mcpAddons</span><span class="p">:</span>
-</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="w">  </span><span class="nt">kubernetesRemediation</span><span class="p">:</span>
-</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="w">    </span><span class="nt">auth</span><span class="p">:</span>
-</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="w">      </span><span class="nt">rotation</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="w">  </span><span class="nt">auth</span><span class="p">:</span>
+</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="w">    </span><span class="nt">rotation</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
 </span></code></pre></div>
 <p>If the Secret is deleted, the next upgrade or sync creates a new token and
-restarts both Deployments.</p>
-<p>To manage the token yourself instead, set
-<code>mcpAddons.kubernetesRemediation.auth.existingSecret</code> to a Secret holding it
-under the key <code>token</code>. The chart then runs no hook. After you change that
-Secret, <code>helm upgrade</code> restarts both pods; under ArgoCD, also increase
-<code>auth.rotation</code>.</p>
+restarts the chart's Deployments reading it.</p>
+<p>To manage the token yourself instead, set <code>mcpAddons.auth.existingSecret</code> to a
+Secret holding it under the key <code>token</code>. The chart then runs no hook. After you
+change that Secret, <code>helm upgrade</code> restarts the chart's pods; under ArgoCD, also
+increase <code>mcpAddons.auth.rotation</code>.</p>
 <h2 id="diagnostic-pod-target-policy">Diagnostic-pod target policy<a class="headerlink" href="#diagnostic-pod-target-policy" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
 <p class="admonition-title">Requires MCP server image 1.2.0 or newer</p>
