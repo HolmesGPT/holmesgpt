@@ -11,6 +11,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_package_files.py"
 _spec = importlib.util.spec_from_file_location("check_package_files", SCRIPT)
+assert _spec and _spec.loader
 cpf = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cpf)
 
@@ -66,7 +67,9 @@ def run(*args):
 
 
 def run_cli(*args):
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args], capture_output=True, text=True
+    )
 
 
 @pytest.fixture
@@ -88,9 +91,7 @@ def test_chart_with_only_tracked_files_passes(tmp_path, chart):
 
 
 def test_chart_with_untracked_file_fails(tmp_path, chart):
-    tgz = make_tar(
-        tmp_path / "c.tgz", ["chart/Chart.yaml", "chart/my-values.yaml"]
-    )
+    tgz = make_tar(tmp_path / "c.tgz", ["chart/Chart.yaml", "chart/my-values.yaml"])
     r = run("--root", str(chart / "chart"), tgz)
     assert r.returncode == 1
     assert "chart/my-values.yaml" in r.stderr
@@ -103,7 +104,9 @@ def test_untracked_file_inside_tracked_folder_fails(tmp_path, chart):
 
 
 def test_allow_glob_accepts_downloaded_dependency(tmp_path, chart):
-    tgz = make_tar(tmp_path / "c.tgz", ["chart/Chart.yaml", "chart/charts/dep-1.0.0.tgz"])
+    tgz = make_tar(
+        tmp_path / "c.tgz", ["chart/Chart.yaml", "chart/charts/dep-1.0.0.tgz"]
+    )
     assert run("--root", str(chart / "chart"), tgz).returncode == 1
     r = run("--root", str(chart / "chart"), "--allow", "charts/*.tgz", tgz)
     assert r.returncode == 0, r.stderr
@@ -111,14 +114,23 @@ def test_allow_glob_accepts_downloaded_dependency(tmp_path, chart):
 
 def test_allow_glob_does_not_match_other_folders(tmp_path, chart):
     tgz = make_tar(tmp_path / "c.tgz", ["chart/charts/sub/x.yaml"])
-    assert run("--root", str(chart / "chart"), "--allow", "charts/*.tgz", tgz).returncode == 1
+    assert (
+        run("--root", str(chart / "chart"), "--allow", "charts/*.tgz", tgz).returncode
+        == 1
+    )
 
 
 def test_dependency_archive_members_accepted_under_charts(tmp_path, chart):
-    dep = make_tar(tmp_path / "dep-1.0.0.tgz", ["dep/Chart.yaml", "dep/templates/a.yaml"])
+    dep = make_tar(
+        tmp_path / "dep-1.0.0.tgz", ["dep/Chart.yaml", "dep/templates/a.yaml"]
+    )
     tgz = make_tar(
         tmp_path / "c.tgz",
-        ["chart/Chart.yaml", "chart/charts/dep/Chart.yaml", "chart/charts/dep/templates/a.yaml"],
+        [
+            "chart/Chart.yaml",
+            "chart/charts/dep/Chart.yaml",
+            "chart/charts/dep/templates/a.yaml",
+        ],
     )
     assert run("--root", str(chart / "chart"), tgz).returncode == 1
     r = run("--root", str(chart / "chart"), "--dependency", dep, tgz)
@@ -128,12 +140,50 @@ def test_dependency_archive_members_accepted_under_charts(tmp_path, chart):
 def test_file_missing_from_dependency_archive_fails(tmp_path, chart):
     dep = make_tar(tmp_path / "dep-1.0.0.tgz", ["dep/Chart.yaml"])
     tgz = make_tar(
-        tmp_path / "c.tgz", ["chart/charts/dep/Chart.yaml", "chart/charts/dep/notes.txt"]
+        tmp_path / "c.tgz",
+        ["chart/charts/dep/Chart.yaml", "chart/charts/dep/notes.txt"],
     )
     r = run("--root", str(chart / "chart"), "--dependency", dep, tgz)
     assert r.returncode == 1
     assert "chart/charts/dep/notes.txt" in r.stderr
     assert "chart/charts/dep/Chart.yaml" not in r.stderr
+
+
+def test_archive_with_repeated_file_fails(tmp_path, chart):
+    names = ["chart/Chart.yaml", "chart/values.yaml", "chart/values.yaml"]
+    r = run("--root", str(chart / "chart"), make_tar(tmp_path / "c.tgz", names))
+    assert r.returncode == 1
+    assert "holds files more than once" in r.stderr
+    assert "chart/values.yaml" in r.stderr
+    assert "chart/Chart.yaml" not in r.stderr
+    assert "does not track" not in r.stderr
+
+
+def test_repeated_file_is_found_after_normalising_names(tmp_path, chart):
+    names = ["chart/values.yaml", "chart/./values.yaml", "chart/notes.txt"]
+    r = run("--root", str(chart / "chart"), make_tar(tmp_path / "c.tgz", names))
+    assert r.returncode == 1
+    assert "holds files more than once" in r.stderr
+    assert "does not track" in r.stderr and "chart/notes.txt" in r.stderr
+
+
+def test_dependency_folder_next_to_its_archive_fails(tmp_path, chart):
+    dep = make_tar(tmp_path / "dep-1.0.0.tgz", ["dep/Chart.yaml"])
+    names = [
+        "chart/Chart.yaml",
+        "chart/charts/dep/Chart.yaml",
+        "chart/charts/dep/Chart.yaml",
+    ]
+    r = run(
+        "--root",
+        str(chart / "chart"),
+        "--dependency",
+        dep,
+        make_tar(tmp_path / "c.tgz", names),
+    )
+    assert r.returncode == 1
+    assert "chart/charts/dep/Chart.yaml" in r.stderr
+    assert "every file is tracked" not in r.stdout
 
 
 def test_unreadable_dependency_archive_is_an_error(tmp_path, chart):
@@ -149,7 +199,12 @@ def test_wheel_from_src_layout_needs_strip(tmp_path):
     repo = git_repo(tmp_path, ["src/pkg/__init__.py", "src/pkg/a.py"])
     whl = make_zip(
         tmp_path / "pkg-1.0-py3-none-any.whl",
-        ["pkg/__init__.py", "pkg/a.py", "pkg-1.0.dist-info/METADATA", "pkg-1.0.dist-info/RECORD"],
+        [
+            "pkg/__init__.py",
+            "pkg/a.py",
+            "pkg-1.0.dist-info/METADATA",
+            "pkg-1.0.dist-info/RECORD",
+        ],
         dirs=["pkg/"],
     )
     assert run("--root", str(repo), whl).returncode == 1
@@ -187,8 +242,13 @@ def test_sdist_generated_files_accepted(tmp_path):
     repo = git_repo(tmp_path, ["pyproject.toml", "README.md", "pkg/__init__.py"])
     sdist = make_tar(
         tmp_path / "pkg-1.0.tar.gz",
-        ["pkg-1.0/pyproject.toml", "pkg-1.0/README.md", "pkg-1.0/pkg/__init__.py",
-         "pkg-1.0/PKG-INFO", "pkg-1.0/setup.py"],
+        [
+            "pkg-1.0/pyproject.toml",
+            "pkg-1.0/README.md",
+            "pkg-1.0/pkg/__init__.py",
+            "pkg-1.0/PKG-INFO",
+            "pkg-1.0/setup.py",
+        ],
     )
     r = run("--root", str(repo), sdist)
     assert r.returncode == 0, r.stderr
@@ -280,7 +340,9 @@ def test_main_in_process(tmp_path, chart, capsys, monkeypatch):
     assert "chart/x.local.yaml" in capsys.readouterr().err
     tgz2 = make_tar(tmp_path / "d.tgz", ["chart/Chart.yaml"])
     assert cpf.main(["--root", str(chart / "chart"), tgz2]) == 0
-    monkeypatch.setattr(cpf.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no git")))
+    monkeypatch.setattr(
+        cpf.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no git"))
+    )
     assert cpf.main(["--root", str(chart), tgz2]) == 2
 
 
