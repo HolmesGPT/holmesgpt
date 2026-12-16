@@ -19,6 +19,7 @@ NOT_CHART_PATHS = {
     "tls.crt": "a key of a Kubernetes TLS secret",
     "tls.key": "a key of a Kubernetes TLS secret",
     "mcpAddons.mariadb": "an add-on the chart no longer has, which a page tells readers to delete from their values",
+    "mcpAddons.kubernetesRemediation.auth": "the former place of the token settings, which a page tells readers to move to mcpAddons.auth",
 }
 
 
