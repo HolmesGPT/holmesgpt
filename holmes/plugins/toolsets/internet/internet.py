@@ -113,7 +113,7 @@ def scrape(
     Every hop (including redirects) is validated against the SSRF policy and the
     connection is pinned to the exact IP that was validated, defeating DNS
     rebinding. Credential headers are stripped when a redirect crosses to a
-    different host.
+    different origin (scheme, host or port).
     """
     content = None
     mime_type = None
@@ -160,7 +160,10 @@ def scrape(
                 location = response.headers.get("location")
                 if not location:
                     break
-                current_url = urljoin(current_url, location)
+                next_url = urljoin(current_url, location)
+                if urlparse(next_url)[:2] != urlparse(current_url)[:2]:
+                    current_headers = _strip_sensitive_headers(current_headers)
+                current_url = next_url
                 next_host = (urlparse(current_url).hostname or "").lower()
                 if next_host != current_host:
                     # www.<host> is the same site the user approved.
@@ -173,7 +176,6 @@ def scrape(
                         )
                         logging.warning(error_message)
                         return error_message, None
-                    current_headers = _strip_sensitive_headers(current_headers)
                     current_host = next_host
                 continue
 
