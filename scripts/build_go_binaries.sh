@@ -38,8 +38,11 @@
 #   HTTP/2 DATA-frame heap exhaustion fixed 1.83.1 and CVE-2026-84445 xDS
 #   server panic fixed 1.83.2), oras-go -> v2.6.2 (CVE-2026-50151/50163),
 #   mongo-driver -> v1.17.7 (CVE-2026-2303, Medium, >60d), klauspost/compress
-#   -> v1.18.7 (CVE-2026-63209, High: integer overflow in dictionary processing).
+#   -> v1.20.2 (CVE-2026-116591, High; v1.18.7 fixed CVE-2026-63209, High:
+#   integer overflow in dictionary processing).
 #   go-jose/v4 -> v4.1.6 (CVE-2026-116587; v3.3.15 ships v4.1.4).
+#   go-openapi/swag/yamlutils -> v0.27.1 (CVE-2026-85280, High; v3.3.15 ships
+#   v0.25.1. Helm and kubectl already ship v0.27.1).
 #   Revert to plain upstream binary when ArgoCD ships go-git >= 5.19.2 and
 #   go-billy >= 5.9.0 (blocked on go-git/go-git#1551 upstream).
 #
@@ -148,7 +151,8 @@ KUBECTL_VERSION=v1.37.1
 X_CRYPTO_PATCHED_VERSION=v0.56.0
 ORAS_GO_PATCHED_VERSION=v2.6.2
 MONGO_DRIVER_PATCHED_VERSION=v1.17.7
-KLAUSPOST_COMPRESS_PATCHED_VERSION=v1.18.7
+KLAUSPOST_COMPRESS_PATCHED_VERSION=v1.20.2
+SWAG_YAMLUTILS_PATCHED_VERSION=v0.27.1
 GO_JOSE_PATCHED_VERSION=v4.1.6
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
@@ -174,10 +178,13 @@ go mod edit -replace="google.golang.org/grpc=google.golang.org/grpc@$GRPC_PATCHE
 go mod edit -replace="oras.land/oras-go/v2=oras.land/oras-go/v2@$ORAS_GO_PATCHED_VERSION"
 # mongo-driver v1.17.6 has CVE-2026-2303 (Medium, published 2026-02-10); fixed in v1.17.7
 go mod edit -replace="go.mongodb.org/mongo-driver=go.mongodb.org/mongo-driver@$MONGO_DRIVER_PATCHED_VERSION"
-# klauspost/compress v1.18.0 has CVE-2026-63209 (High); fixed in v1.18.7
+# klauspost/compress v1.18.0 has CVE-2026-63209 (High), fixed in v1.18.7, and
+# CVE-2026-116591 (High), fixed in v1.20.2
 go mod edit -replace="github.com/klauspost/compress=github.com/klauspost/compress@$KLAUSPOST_COMPRESS_PATCHED_VERSION"
 # go-jose/v4 v4.1.4 has CVE-2026-116587; fixed in v4.1.6
 go mod edit -replace="github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@$GO_JOSE_PATCHED_VERSION"
+# go-openapi/swag/yamlutils v0.25.1 has CVE-2026-85280 (High); fixed in v0.27.1
+go mod edit -replace="github.com/go-openapi/swag/yamlutils=github.com/go-openapi/swag/yamlutils@$SWAG_YAMLUTILS_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "github.com/go-git/go-git/v5" "$GO_GIT_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "github.com/go-jose/go-jose/v4" "$GO_JOSE_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "github.com/go-git/go-billy/v5" "$GO_BILLY_PATCHED_VERSION"
@@ -187,6 +194,7 @@ GOFLAGS=-mod=mod assert_module_version "google.golang.org/grpc" "$GRPC_PATCHED_V
 GOFLAGS=-mod=mod assert_module_version "oras.land/oras-go/v2" "$ORAS_GO_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "go.mongodb.org/mongo-driver" "$MONGO_DRIVER_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "github.com/klauspost/compress" "$KLAUSPOST_COMPRESS_PATCHED_VERSION"
+GOFLAGS=-mod=mod assert_module_version "github.com/go-openapi/swag/yamlutils" "$SWAG_YAMLUTILS_PATCHED_VERSION"
 
 ARGOCD_LDFLAGS="-X github.com/argoproj/argo-cd/v3/common.version=$ARGOCD_VERSION_NO_V"
 

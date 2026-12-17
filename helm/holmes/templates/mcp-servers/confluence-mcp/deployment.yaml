@@ -38,7 +38,7 @@ metadata:
     app.kubernetes.io/component: mcp-server
     app.kubernetes.io/part-of: holmes
     {{- include "holmes.commonLabels" . | nindent 4 }}
-  {{- with (include "holmes.commonAnnotations" .) }}
+  {{- with (include "holmes.mcpAuth.deploymentAnnotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -63,6 +63,9 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ .Values.mcpAddons.confluenceMcp | toYaml | sha256sum }}
+        {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       {{- if .Values.mcpAddons.confluenceMcp.nodeSelector }}
       nodeSelector:
@@ -111,6 +114,7 @@ spec:
           name: http
           protocol: TCP
         env:
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
         - name: TRANSPORT
           valueFrom:
             configMapKeyRef:
