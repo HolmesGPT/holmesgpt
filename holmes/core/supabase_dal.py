@@ -17,7 +17,6 @@ from urllib.request import getproxies, proxy_bypass
 from uuid import uuid4
 
 import httpx
-import sentry_sdk
 import yaml  # type: ignore
 from cachetools import TTLCache  # type: ignore
 from postgrest._sync import request_builder as supabase_request_builder
@@ -338,7 +337,6 @@ class SupabaseDal:
             postgrest_client_timeout=SUPABASE_TIMEOUT_SECONDS,
             httpx_client=httpx_client,
         )
-        sentry_sdk.set_tag("db_url", self.url)
         self.__connect(options)
         ttl = int(os.environ.get("SAAS_SESSION_TOKEN_TTL_SEC", "82800"))  # 23 hours
         self.patch_postgrest_execute()
