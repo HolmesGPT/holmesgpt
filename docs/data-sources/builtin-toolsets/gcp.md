@@ -215,6 +215,62 @@ gcloud projects get-iam-policy PROJECT_ID --flatten="bindings[].members" --filte
 kubectl logs -n YOUR_NAMESPACE -l app.kubernetes.io/name=gcp-mcp-server,app.kubernetes.io/instance=YOUR_RELEASE_NAME --all-containers --tail=-1
 ```
 
+## GCP SRE Skills (Optional)
+
+Pair the GCP MCP servers with Google Cloud's open-source [SRE Plugin](https://github.com/GoogleCloudPlatform/sre-plugin) (`GoogleCloudPlatform/sre-plugin`), a collection of 16 `SKILL.md` playbooks for GKE and Cloud Run incident triage, Cloud Logging and Monitoring analysis, SLO management, architecture discovery, safe read-only investigations, and postmortem generation.
+
+!!! note "Playbook prerequisites (`cloud-monitoring` and companion files)"
+    - The `cloud-monitoring` playbook requires Google Cloud's remote Cloud Monitoring MCP server (`https://monitoring.googleapis.com/mcp`), which provides `query_range`, `list_timeseries`, and `get_alert_policy`; it is unavailable with `@google-cloud/observability-mcp` alone. See the setup details below to enable it.
+    - Playbooks that read companion `references/` or `scripts/` files from disk (such as `gcp-playbooks` and `monitoring-graphs`) require filesystem access to a local clone (`custom_skill_paths`) or the synced checkout directory (`SKILL_REPOS_DIR`, `/var/holmes/skill-repos` on Helm), since `fetch_skill` returns only the `SKILL.md` body. Self-contained `SKILL.md` playbooks (such as `investigation-entrypoint`, `generic-mitigations`, and `postmortem-generator`) work directly via `fetch_skill`.
+
+??? info "Remote Cloud Monitoring MCP setup (for the `cloud-monitoring` playbook)"
+    **1. Enable the remote MCP server and grant IAM roles.** Google Cloud's remote MCP server requires `mcp.tools.call` (`roles/mcp.toolUser`) in addition to the Cloud Monitoring role (`roles/monitoring.viewer` for read-only queries — see [Use the Cloud Monitoring MCP server](https://docs.cloud.google.com/monitoring/docs/use-monitoring-mcp)):
+
+    ```bash
+    gcloud beta services mcp enable monitoring.googleapis.com --project ${PROJECT_ID}
+
+    for role in mcp.toolUser monitoring.viewer; do
+      gcloud projects add-iam-policy-binding ${PROJECT_ID} \
+        --member="serviceAccount:${SA_EMAIL}" \
+        --role="roles/${role}"
+    done
+    ```
+
+    **2. Configure Holmes to send Google OAuth 2.0 credentials.** Holmes connects via `streamable-http` using an `Authorization: Bearer ...` header and `x-goog-user-project` (see [MCP Servers](../remote-mcp-servers.md#streamable-http-recommended) and [Set up authentication for MCP servers](https://docs.cloud.google.com/mcp/set-up-authentication-mcp-servers); Google's remote MCP servers do not support Dynamic Client Registration, so pass an `Authorization` header rather than `oauth.enabled: true`):
+
+    ```yaml
+    mcp_servers:
+      google_monitoring:
+        description: "Google Cloud Monitoring remote MCP server"
+        config:
+          url: "https://monitoring.googleapis.com/mcp"
+          mode: streamable-http
+          headers:
+            Authorization: "Bearer {{ env.GCP_ACCESS_TOKEN }}"
+            x-goog-user-project: "your-project-id"
+    ```
+
+    Generate a short-lived token with `export GCP_ACCESS_TOKEN="$(gcloud auth print-access-token)"` (tokens expire after 1 hour; for server deployments, forward per-request tokens via `extra_headers` using [HTTP Header Propagation](../header-propagation.md)).
+
+Because the repository is public, Holmes syncs it directly with no credentials required (see [Skills — From a GitHub Repository](../../reference/skills.md#from-a-github-repository)):
+
+```yaml-toolset-config
+skillRepos:
+  - url: https://github.com/GoogleCloudPlatform/sre-plugin.git
+    branch: main
+    subPath: skills
+---
+cli: |
+  Add to `~/.holmes/config.yaml`:
+
+  ```yaml
+  skill_repos:
+    - url: https://github.com/GoogleCloudPlatform/sre-plugin.git
+      branch: main
+      sub_path: skills
+  ```
+```
+
 ## Common Use Cases
 
 ```

@@ -467,6 +467,14 @@ Correlate the outputs from each step to identify the root cause.
 
 Holmes ships with built-in skills at `holmes/plugins/skills/builtin/`. They are loaded automatically — no configuration needed. Custom skills with the same name override built-ins.
 
+## Community & Vendor Skill Packs
+
+Public `SKILL.md` repositories maintained by cloud providers and the community can be loaded directly via [From a GitHub Repository](#from-a-github-repository) (`skillRepos` in Helm or `skill_repos` in `~/.holmes/config.yaml`) with no credentials required:
+
+| Skill Pack | Focus | Repository (`url` / `subPath`) |
+| --- | --- | --- |
+| **[Google Cloud SRE Plugin](https://github.com/GoogleCloudPlatform/sre-plugin)** | 16 SRE playbooks for GKE & Cloud Run outage triage, Cloud Logging/Monitoring analysis, SLO management, architecture discovery, and postmortems (pairs with [GCP MCP](../data-sources/builtin-toolsets/gcp.md)) | `https://github.com/GoogleCloudPlatform/sre-plugin.git` (`subPath: skills`) |
+
 ## Migrating from Runbooks
 
 If you are upgrading from Holmes 0.25.x or older, existing runbooks need to be converted to the `SKILL.md` format.
