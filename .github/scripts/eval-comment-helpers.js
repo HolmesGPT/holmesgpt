@@ -77,13 +77,15 @@ function extractCurrentRun(body) {
     return null;
   }
 
-  // Find where footer starts - look for any footer section (Legend, Re-run, or Valid markers)
+  // Find where footer starts - look for any footer section, including ones from earlier comment layouts
   const footerMarkers = [
     '<details>\n<summary>📖 <b>Legend</b>',
     '<details>\n<summary>🔄 <b>Re-run evals manually</b>',
+    '<details>\n<summary>🏷️ <b>PR labels</b>',
     '<details>\n<summary>🏷️ <b>Valid tags</b>',
     '<details>\n<summary>🏷️ <b>Valid markers</b>',
-    '\n---\n**Commands:**'
+    '\n---\n**Commands:**',
+    '\n---\n**CLI:**'
   ];
 
   // Find the earliest footer marker
@@ -157,7 +159,7 @@ const MAX_COMMENT_SIZE = 60000;
  * Automatically truncates history if approaching GitHub's 64KB comment limit
  * @param {string} currentContent - Current run's full content (before footer)
  * @param {Array<{summary: string, content: string}>} previousRuns - Previous runs to collapse
- * @param {string} footer - Footer content (legend, rerun instructions)
+ * @param {string} footer - Footer content (legend, PR labels, valid tags and models)
  * @param {number} maxHistory - Maximum number of historical runs to keep (default 5)
  * @returns {string} Complete comment body with identifier
  */
@@ -312,26 +314,18 @@ function formatAsCodes(items) {
 }
 
 /**
- * Build re-run instructions footer for automatic runs
- * @param {Object} p - Parameters object with validMarkers
+ * Build the footer shown under eval comments (legend, PR labels, valid tags and models)
+ * @param {Object} p - Parameters object with validMarkers and validModels
  * @param {Object} context - GitHub context object
  * @param {Object} options - Options (includeLegend: boolean)
  * @returns {string} Markdown footer
  */
 function buildRerunFooter(p, context, options = {}) {
   const { includeLegend = false } = options;
-  const repoFullName = `${context.repo.owner}/${context.repo.repo}`;
-  const baseWorkflowUrl = `https://github.com/${repoFullName}/actions/workflows/eval-regression.yaml`;
-  const workflowUrl = p.displayBranch ? `${baseWorkflowUrl}?ref=${encodeURIComponent(p.displayBranch)}` : baseWorkflowUrl;
 
   // Format markers and models as comma-separated code-styled names
   const markersFormatted = formatAsCodes(p.validMarkers);
   const modelsFormatted = formatAsCodes(p.validModels);
-
-  // gh CLI command to run workflow from PR branch (include empty filter= for easy copy-paste)
-  const ghCommand = p.displayBranch
-    ? `gh workflow run eval-regression.yaml --repo ${repoFullName} --ref ${p.displayBranch} -f markers=regression -f filter=`
-    : `gh workflow run eval-regression.yaml --repo ${repoFullName} -f markers=regression -f filter=`;
 
   let footer = '';
 
@@ -349,15 +343,8 @@ function buildRerunFooter(p, context, options = {}) {
       '</details>\n';
   }
 
-  footer += '\n<details>\n<summary>🔄 <b>Re-run evals manually</b></summary>\n\n' +
-    `**Option 1: [Trigger via GitHub Actions UI](${workflowUrl})** → "Run workflow", or use the GitHub CLI:\n\n` +
-    '```\n' + ghCommand + '\n```\n\n' +
-    '| Input | Description |\n|-------|-------------|\n' +
-    '| `model` | Model(s) to test (default: same as automatic runs) |\n' +
-    '| `markers` | Pytest tags / markers (**no default - runs all tests!**) |\n' +
-    '| `filter` | Eval ID / pytest -k filter |\n' +
-    '| `iterations` | Number of runs, max 10 |\n\n' +
-    '**Option 2: Add PR labels** to include extra evals:\n\n' +
+  footer += '\n<details>\n<summary>🏷️ <b>PR labels</b></summary>\n\n' +
+    'Labels on the PR select the evals for runs started by adding a label:\n\n' +
     '| Label | Effect |\n|-------|--------|\n' +
     '| `evals-tag-<name>` | Run tests with tag `<name>` alongside regression |\n' +
     '| `evals-id-<name>` | Run a specific eval by test ID |\n' +
@@ -369,8 +356,7 @@ function buildRerunFooter(p, context, options = {}) {
     '\n</details>\n' +
     '\n<details>\n<summary>🤖 <b>Valid models</b></summary>\n\n' +
     modelsFormatted +
-    '\n</details>\n' +
-    '\n---\n**CLI:** `' + ghCommand + '`\n';
+    '\n</details>\n';
 
   return footer;
 }
