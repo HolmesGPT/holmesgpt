@@ -628,6 +628,7 @@ def test_chat_with_empty_ask_and_tool_decisions_does_not_append_empty_user_messa
 
 
 @patch("holmes.core.supabase_dal.SupabaseDal.get_global_instructions_for_account", return_value=[])
+@patch("server.ENABLE_CHAT_API_TOOL_APPROVAL", False)
 @patch("holmes.config.Config.get_skill_catalog")
 @patch("holmes.config.Config.create_toolcalling_llm")
 def test_chat_tool_approval_setting_off(mock_create_toolcalling_llm, mock_get_skill_catalog, _instructions):
