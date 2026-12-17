@@ -329,7 +329,6 @@ function buildRerunFooter(p, context, options = {}) {
   const modelsFormatted = formatAsCodes(p.validModels);
 
   // gh CLI command to run workflow from PR branch (include empty filter= for easy copy-paste)
-  // Note: workflow_dispatch uses 'filter' parameter name (maps to 'id' in /eval comments)
   const ghCommand = p.displayBranch
     ? `gh workflow run eval-regression.yaml --repo ${repoFullName} --ref ${p.displayBranch} -f markers=regression -f filter=`
     : `gh workflow run eval-regression.yaml --repo ${repoFullName} -f markers=regression -f filter=`;
@@ -351,26 +350,14 @@ function buildRerunFooter(p, context, options = {}) {
   }
 
   footer += '\n<details>\n<summary>🔄 <b>Re-run evals manually</b></summary>\n\n' +
-    '> ⚠️ **Warning:** `/eval` comments always run using the **workflow from master**, not from this PR branch. ' +
-    'If you modified the GitHub Action (e.g., added secrets or env vars), those changes won\'t take effect.\n>\n' +
-    '> **To test workflow changes**, use the GitHub CLI or [Actions UI](' + workflowUrl + ') instead:\n>\n' +
-    '> ```\n> ' + ghCommand + '\n> ```\n\n' +
-    '---\n\n' +
-    '**Option 1: Comment on this PR** with `/eval`:\n\n' +
-    '```\n/eval\ntags: regression\n```\n\n' +
-    'Or with more options (one per line):\n\n' +
-    '```\n/eval\nmodel: gpt-4o\ntags: regression\nid: 09_crashpod\niterations: 5\n```\n\n' +
-    'Run evals on a different branch (e.g., master) for comparison:\n\n' +
-    '```\n/eval\nbranch: master\ntags: regression\n```\n\n' +
-    '| Option | Description |\n|--------|-------------|\n' +
+    `**Option 1: [Trigger via GitHub Actions UI](${workflowUrl})** → "Run workflow", or use the GitHub CLI:\n\n` +
+    '```\n' + ghCommand + '\n```\n\n' +
+    '| Input | Description |\n|-------|-------------|\n' +
     '| `model` | Model(s) to test (default: same as automatic runs) |\n' +
-    '| `tags` | Pytest tags / markers (**no default - runs all tests!**) |\n' +
-    '| `id` | Eval ID / pytest -k filter (use `/list` to see valid eval names) |\n' +
-    '| `iterations` | Number of runs, max 10 |\n' +
-    '| `branch` | Run evals on a different branch (for cross-branch comparison) |\n\n' +
-    '**Quick re-run:** Use `/rerun` to re-run the most recent `/eval` on this PR with the same parameters.\n\n' +
-    `**Option 2: [Trigger via GitHub Actions UI](${workflowUrl})** → "Run workflow"\n\n` +
-    '**Option 3: Add PR labels** to include extra evals (applies to both automatic runs and `/eval` comments):\n\n' +
+    '| `markers` | Pytest tags / markers (**no default - runs all tests!**) |\n' +
+    '| `filter` | Eval ID / pytest -k filter |\n' +
+    '| `iterations` | Number of runs, max 10 |\n\n' +
+    '**Option 2: Add PR labels** to include extra evals:\n\n' +
     '| Label | Effect |\n|-------|--------|\n' +
     '| `evals-tag-<name>` | Run tests with tag `<name>` alongside regression |\n' +
     '| `evals-id-<name>` | Run a specific eval by test ID |\n' +
@@ -383,8 +370,7 @@ function buildRerunFooter(p, context, options = {}) {
     '\n<details>\n<summary>🤖 <b>Valid models</b></summary>\n\n' +
     modelsFormatted +
     '\n</details>\n' +
-    '\n---\n**Commands:** `/eval` · `/rerun` · `/list`\n\n' +
-    '**CLI:** `' + ghCommand + '`\n';
+    '\n---\n**CLI:** `' + ghCommand + '`\n';
 
   return footer;
 }
