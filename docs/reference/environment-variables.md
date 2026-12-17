@@ -180,6 +180,11 @@ docker run -d \
   ...
 ```
 
+### ENABLE_CHAT_API_TOOL_APPROVAL
+**Default:** `false`
+
+Whether `/api/chat` accepts `enable_tool_approval`, `tool_decisions` and `user_id` from the request. When `false`, the three fields are ignored. See [Tool Approval Behavior](http-api.md#tool-approval-behavior).
+
 ### HOLMES_APPROVAL_SIGNING_KEY
 **Default:** not set (an ephemeral key is generated per process at startup)
 

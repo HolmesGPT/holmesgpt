@@ -61,7 +61,7 @@ jobs:
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/list')
     steps:
       - name: Check permissions and fork status
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // author_association is a relationship label, not permission:
@@ -98,10 +98,10 @@ jobs:
             }
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Post eval list
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const fs = require('fs');
@@ -152,7 +152,7 @@ jobs:
       - name: Handle /eval comment
         id: eval-comment
         if: github.event_name == 'issue_comment'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // author_association is a relationship label, not permission:
@@ -276,7 +276,7 @@ jobs:
       # PR code goes to ./code/, trusted helpers go to ./.trusted/
       - name: Checkout PR code
         if: github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Always checkout PR code first (includes eval fixtures in tests/)
           ref: ${{ steps.eval-comment.outputs.pr_sha || github.ref }}
@@ -297,7 +297,7 @@ jobs:
 
       - name: Checkout trusted helpers from base branch
         if: github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.ref || 'master' }}
           sparse-checkout: .github/scripts
@@ -306,7 +306,7 @@ jobs:
       - name: Determine eval parameters
         if: github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success'
         id: eval-params
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // SECURITY: These whitelist regexes protect against shell injection by only
@@ -634,7 +634,7 @@ jobs:
       - name: Post initial comment
         id: initial-comment
         if: steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // SECURITY: Load helpers from trusted checkout (base branch) to prevent code injection from PRs
@@ -724,7 +724,7 @@ jobs:
       # Cache KIND infrastructure: binaries, Docker images, Helm charts, manifests
       - name: Cache KIND infrastructure
         if: steps.check-tests.outputs.should-run == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: kind-cache
         with:
           path: ~/kind-cache
@@ -972,7 +972,7 @@ jobs:
 
       - name: Update progress - HolmesGPT setup done
         if: steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != '' && steps.initial-comment.outputs.comment_id != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // SECURITY: Load helpers from trusted checkout (base branch) to prevent code injection from PRs
@@ -1122,7 +1122,7 @@ jobs:
 
       - name: Update progress - evals collected
         if: steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != '' && steps.initial-comment.outputs.comment_id != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // SECURITY: Load helpers from trusted checkout (base branch) to prevent code injection from PRs
@@ -1197,7 +1197,7 @@ jobs:
 
       - name: Update progress - KIND ready, starting evals
         if: steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != '' && steps.initial-comment.outputs.comment_id != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // SECURITY: Load helpers from trusted checkout (base branch) to prevent code injection from PRs
@@ -1415,7 +1415,7 @@ jobs:
 
       - name: Post evaluation results
         if: always() && steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const fs = require('fs');
@@ -1511,7 +1511,7 @@ jobs:
 
       - name: Add completion reaction
         if: always() && github.event_name == 'issue_comment' && steps.eval-comment.outcome == 'success'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // Remove eyes reaction (was added to indicate processing started)

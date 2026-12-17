@@ -18,6 +18,9 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from pydantic import ConfigDict
 
+import holmes.utils.approval_tokens as approval_tokens
+from holmes.core.models import ToolApprovalDecision, ToolCallResult
+from holmes.core.tool_calling_llm import ToolCallingLLM
 from holmes.core.tools import (
     StructuredToolResult,
     StructuredToolResultStatus,
@@ -48,6 +51,7 @@ from holmes.plugins.toolsets.mcp.oauth_token_manager import OAuthTokenManager
 from holmes.plugins.toolsets.mcp.oauth_token_manager import _get_user_id
 from holmes.plugins.toolsets.mcp.oauth_token_store import _CachedToken
 from holmes.plugins.toolsets.mcp.oauth_token_store import DiskTokenStore, OAuthTokenCache
+from holmes.utils.stream import StreamEvents
 from holmes.plugins.toolsets.mcp.toolset_mcp import (
     MCPConfig,
     MCPMode,
@@ -371,8 +375,36 @@ class TestExchangeCodeForToken:
     def test_missing_exchange_does_not_crash(self):
         """Gracefully handle missing pending exchange."""
         oauth_code = OAuthDecisionCode(toolset_name="x", code="x", redirect_uri="x")
-        _get_exchange_manager().complete_exchange("nonexistent-id", oauth_code, None)
+        result = _get_exchange_manager().complete_exchange("nonexistent-id", oauth_code, None)
         # Should log error but not raise
+        assert result is False
+
+    def test_complete_exchange_result(self):
+        """complete_exchange reports whether a token was stored."""
+        oauth = MCPOAuthConfig(
+            enabled=True,
+            authorization_url="http://idp/authorize",
+            token_url="http://idp/token",
+            client_id="result-test-client",
+        )
+        oauth_code = OAuthDecisionCode(toolset_name="t", code="c", redirect_uri="http://frontend/callback")
+        request_context = {"user_id": "result-test-user"}
+        manager = _get_exchange_manager()
+
+        ok = MagicMock()
+        ok.status_code = 200
+        ok.is_success = True
+        ok.json.return_value = {"access_token": "tok", "expires_in": 300}
+        manager.register_pending("tc-result-ok", "verifier", oauth)
+        with patch("holmes.core.oauth_config.httpx.post", return_value=ok):
+            assert manager.complete_exchange("tc-result-ok", oauth_code, request_context) is True
+        # The pending exchange is consumed by the first decision.
+        with patch("holmes.core.oauth_config.httpx.post", return_value=ok):
+            assert manager.complete_exchange("tc-result-ok", oauth_code, request_context) is False
+
+        manager.register_pending("tc-result-error", "verifier", oauth)
+        with patch("holmes.core.oauth_config.httpx.post", side_effect=httpx.ConnectError("down")):
+            assert manager.complete_exchange("tc-result-error", oauth_code, request_context) is False
 
     def test_client_secret_post_falls_back_when_idp_returns_200_on_error(self):
         """Regression: Slack (and other client_secret_post-only IdPs) return HTTP 200
@@ -924,6 +956,81 @@ class TestResourceIndicator:
         )
         assert decision is not None
         assert decision.resource == "http://mcp-server:8000/mcp"
+
+
+class TestOAuthDecisionFlow:
+    """A tool approval decision that carries an authorization code."""
+
+    TOOL_NAME = "test_tool"
+
+    @pytest.fixture(autouse=True)
+    def _signing_key(self, monkeypatch):
+        monkeypatch.setattr(approval_tokens, "SIGNING_KEY", b"\x42" * 32)
+
+    def _run(self, tool_call_id):
+        ai = ToolCallingLLM(tool_executor=MagicMock(), max_steps=5, llm=MagicMock(), tool_results_dir=None)
+        ai._invoke_llm_tool_call = MagicMock(
+            return_value=ToolCallResult(
+                tool_call_id=tool_call_id,
+                tool_name=self.TOOL_NAME,
+                description="",
+                result=StructuredToolResult(status=StructuredToolResultStatus.SUCCESS, data="ok"),
+            )
+        )
+        arguments = json.dumps({"a": 1})
+        messages = [
+            {"role": "user", "content": "q"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": tool_call_id,
+                        "type": "function",
+                        "function": {"name": self.TOOL_NAME, "arguments": arguments},
+                        "pending_approval": True,
+                        "approval_token": approval_tokens.mint_token(tool_call_id, self.TOOL_NAME, arguments),
+                    }
+                ],
+            },
+        ]
+        decision = ToolApprovalDecision(
+            tool_call_id=tool_call_id,
+            approved=True,
+            decision={"toolset_name": "t", "code": "c", "redirect_uri": "http://frontend/callback"},
+        )
+        _, events = ai._execute_tool_decisions(
+            messages=messages, tool_decisions=[decision], request_context={"user_id": "decision-flow-user"}
+        )
+        return ai, events
+
+    def test_decision_with_pending_exchange_runs_tool(self):
+        oauth = MCPOAuthConfig(
+            enabled=True,
+            authorization_url="http://idp/authorize",
+            token_url="http://idp/token",
+            client_id="decision-flow-client",
+        )
+        _get_exchange_manager().register_pending("tc-decision-pending", "verifier", oauth)
+        ok = MagicMock()
+        ok.status_code = 200
+        ok.is_success = True
+        ok.json.return_value = {"access_token": "tok", "expires_in": 300}
+
+        with patch("holmes.core.oauth_config.httpx.post", return_value=ok):
+            ai, _ = self._run("tc-decision-pending")
+
+        ai._invoke_llm_tool_call.assert_called_once()
+        assert ai._invoke_llm_tool_call.call_args.kwargs["user_approved"] is True
+
+    def test_decision_without_pending_exchange_returns_error(self):
+        ai, events = self._run("tc-decision-none")
+
+        ai._invoke_llm_tool_call.assert_not_called()
+        results = [e for e in events if e.event == StreamEvents.TOOL_RESULT]
+        assert len(results) == 1
+        assert results[0].data["result"]["status"] == StructuredToolResultStatus.ERROR.value
+        assert "OAuth authentication failed" in json.dumps(results[0].data)
 
 
 class TestParseOAuthDecision:
