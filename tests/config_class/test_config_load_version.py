@@ -133,12 +133,16 @@ def test_version_check_reports_cached_version_before_refresh(version_cache, resp
     assert version_cache.read_text(encoding="utf-8") == "1.1.0\n"
 
 
-def test_version_check_ignores_older_cache_and_reports_live_update(
-    version_cache, responses, monkeypatch
+@pytest.mark.parametrize(
+    "cached",
+    ["1.0.0", pytest.param("0" * 5000 + ".0.0", id="oversized-component")],
+)
+def test_version_check_ignores_stale_or_corrupt_cache_and_reports_live_update(
+    version_cache, responses, monkeypatch, cached
 ):
     monkeypatch.setattr("holmes.version.get_version", lambda: "1.1.0")
     version_cache.parent.mkdir()
-    version_cache.write_text("1.0.0\n", encoding="utf-8")
+    version_cache.write_text(f"{cached}\n", encoding="utf-8")
     responses.add(responses.GET, HOLMES_GET_INFO_URL, json={"latest_version": "1.2.0"})
 
     results = []
@@ -148,6 +152,52 @@ def test_version_check_ignores_older_cache_and_reports_live_update(
         "Update available: 1.2.0 (current: 1.1.0)"
     ]
     assert version_cache.read_text(encoding="utf-8") == "1.2.0\n"
+
+
+@pytest.mark.parametrize(
+    ("installed", "cached", "live", "expected"),
+    [
+        ("0.48.0-alpha", "0.47.0", "0.49.0", "0.49.0"),
+        ("0.47.0-alpha.1", "0.47.0", "0.49.0", "0.47.0"),
+        ("0.36.0-alpha2", "0.35.0", "0.36.0", "0.36.0"),
+        ("0.48.0-alpha", "0.47.0", "0.47.1", None),
+        ("0.48.0", "0.49.0-alpha", "0.48.0", None),
+        ("0.48.0-dev.1+abc", "0.49.0", "0.49.0", None),
+    ],
+)
+def test_version_check_with_prereleases(
+    version_cache, responses, monkeypatch, installed, cached, live, expected
+):
+    monkeypatch.setattr("holmes.version.get_version", lambda: installed)
+    version_cache.parent.mkdir()
+    version_cache.write_text(cached, encoding="utf-8")
+    responses.add(responses.GET, HOLMES_GET_INFO_URL, json={"latest_version": live})
+
+    results = []
+    check_version_async(results.append).join(timeout=5)
+
+    (result,) = results
+    assert result.is_latest == (expected is None)
+    assert result.update_message == (
+        f"Update available: {expected} (current: {installed})" if expected else None
+    )
+    assert version_cache.read_text(encoding="utf-8") == f"{live}\n"
+
+
+@pytest.mark.parametrize("latest", ["unavailable", "0.50.0-alpha"])
+def test_version_check_keeps_last_stable_cache_on_unusable_refresh(
+    version_cache, responses, latest
+):
+    version_cache.parent.mkdir()
+    version_cache.write_text("0.49.0\n", encoding="utf-8")
+    responses.add(responses.GET, HOLMES_GET_INFO_URL, json={"latest_version": latest})
+
+    results = []
+    check_version_async(results.append).join(timeout=5)
+
+    assert [result.latest_version for result in results] == ["0.49.0"]
+    assert len(responses.calls) == 1
+    assert version_cache.read_text(encoding="utf-8") == "0.49.0\n"
 
 
 def test_version_check_reports_live_version_when_cache_is_unavailable(

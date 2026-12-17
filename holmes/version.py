@@ -171,14 +171,21 @@ def check_version() -> VersionCheckResult:
 
 def _parse_release_version(version: str) -> Optional[tuple[int, ...]]:
     match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", version)
-    return tuple(map(int, match.groups())) if match else None
+    if not match:
+        return None
+    try:
+        return tuple(map(int, match.groups()))
+    except ValueError:
+        # A corrupt cache entry can exceed Python's integer conversion limit.
+        return None
 
 
 def _compare_versions(
     current_version: str, latest_version: Optional[str]
 ) -> VersionCheckResult:
-    # Default to latest if we can't determine
-    if not latest_version or not current_version:
+    # Only stable releases are usable for notifications and the next session.
+    latest_release = _parse_release_version(latest_version) if latest_version else None
+    if latest_release is None or not current_version:
         return VersionCheckResult(
             is_latest=True, current_version=current_version or "unknown"
         )
@@ -191,12 +198,12 @@ def _compare_versions(
             latest_version=latest_version,
         )
 
-    current_release = _parse_release_version(current_version)
-    latest_release = _parse_release_version(latest_version)
-    has_update = (
-        current_release is not None
-        and latest_release is not None
-        and latest_release > current_release
+    # Installed alpha builds precede the corresponding stable release.
+    current_base = re.sub(r"-alpha(?:\.?[0-9]+)?\Z", "", current_version)
+    current_release = _parse_release_version(current_base)
+    has_update = current_release is not None and (
+        latest_release > current_release
+        or (latest_release == current_release and current_base != current_version)
     )
     update_message = None
     if has_update:
@@ -242,7 +249,7 @@ def check_version_async(callback):
             callback(cached_result)
 
         result = check_version()
-        if result.latest_version and result.latest_version.strip():
+        if result.latest_version:
             _save_cached_version(cache_path, result.latest_version)
         if cached_result.is_latest:
             callback(result)
