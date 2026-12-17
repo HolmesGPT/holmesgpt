@@ -220,7 +220,6 @@ function buildParams(raw) {
     markers: raw.markers,
     filter: raw.filter,
     iterations: raw.iterations,
-    branch: raw.branch || '',
     displayBranch: raw.display_branch || '',
     runUrl: raw.run_url,
     prNumber: raw.pr_number ? parseInt(raw.pr_number, 10) : null,

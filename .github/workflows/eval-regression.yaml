@@ -33,11 +33,6 @@ on:
         description: 'Number of iterations (1-10)'
         required: false
         default: '1'
-      is_pr_trusted:
-        description: 'Allow running on fork PRs (use with caution - grants fork code access to secrets)'
-        required: false
-        default: 'false'
-        type: boolean
 
 permissions:
   pull-requests: write
@@ -96,8 +91,7 @@ jobs:
               markers: /^[a-zA-Z0-9_\- ()]*$/,
               filter: /^[a-zA-Z0-9_\- ]*$/,
               iterations: /^[0-9]+$/,
-              pr_number: /^[0-9]*$/,
-              branch: /^[a-zA-Z0-9_.\/-]*$/
+              pr_number: /^[0-9]*$/
             };
 
             function validate(value, name) {
@@ -109,7 +103,7 @@ jobs:
               return value;
             }
 
-            let model, markers, filter, iterations, isManual, triggerSource, prNumber, triggeredBy, branch, displayBranch;
+            let model, markers, filter, iterations, isManual, triggerSource, prNumber, triggeredBy, displayBranch;
             let skipEval = false;
             const event = context.eventName;
 
@@ -119,8 +113,6 @@ jobs:
               filter = validate(${{ toJSON(github.event.inputs.filter) }} || '', 'filter');
               iterations = validate(${{ toJSON(github.event.inputs.iterations) }} || '', 'iterations');
               const prNum = validate(${{ toJSON(github.event.inputs.pr_number) }} || '', 'pr_number');
-              const isPrTrusted = ${{ toJSON(github.event.inputs.is_pr_trusted) }} === 'true';
-              branch = ''; // workflow_dispatch doesn't support branch override yet
               if ([model, markers, filter, iterations, prNum].includes(null)) return;
               isManual = true;
               triggerSource = 'workflow_dispatch';
@@ -150,7 +142,7 @@ jobs:
                 }
               }
 
-              // SECURITY: Check if this is a fork PR and block unless explicitly trusted
+              // Manual runs comment only on PRs whose head branch is in this repository
               if (prNumber) {
                 const pr = await github.rest.pulls.get({
                   owner: context.repo.owner,
@@ -159,15 +151,11 @@ jobs:
                 });
                 // Treat orphaned PRs (deleted head repo) as forks
                 const isFork = !pr.data.head.repo || pr.data.head.repo.full_name !== pr.data.base.repo.full_name;
-                if (isFork && !isPrTrusted) {
+                if (isFork) {
                   core.setFailed(
-                    `Fork PR #${prNumber} detected. Manual workflow_dispatch on fork PRs requires ` +
-                    `is_pr_trusted=true (grants fork code access to secrets).`
+                    `PR #${prNumber} is from a fork. Manual runs support PRs from branches in this repository.`
                   );
                   return;
-                }
-                if (isFork && isPrTrusted) {
-                  core.warning(`Running on trusted fork PR #${prNumber} - fork code will have access to secrets`);
                 }
               }
             } else {
@@ -175,7 +163,6 @@ jobs:
               markers = null;
               filter = '';
               iterations = '1';
-              branch = '';
               isManual = false;
               prNumber = event === 'pull_request' ? context.payload.pull_request.number : null;
               triggeredBy = '';
@@ -262,11 +249,6 @@ jobs:
                   });
                 const labelSuffix = evalLabels.length > 0 ? ` (labels: ${evalLabels.map(l => '\`' + l + '\`').join(', ')})` : '';
                 triggerSource = `commit ${sha} on branch \`${prBranch}\`` + labelSuffix;
-              } else if (event === 'push') {
-                const sha = context.sha.substring(0, 7);
-                const pushBranch = context.ref.replace('refs/heads/', '');
-                displayBranch = pushBranch;
-                triggerSource = `push to \`${pushBranch}\` (${sha})`;
               } else {
                 displayBranch = '';
                 triggerSource = 'automatic';
@@ -288,7 +270,6 @@ jobs:
             core.setOutput('trigger_source', triggerSource);
             core.setOutput('pr_number', prNumber ? prNumber.toString() : '');
             core.setOutput('triggered_by', triggeredBy);
-            core.setOutput('branch', branch);
             core.setOutput('display_branch', displayBranch || '');
             core.setOutput('marker_expr', markers ? `llm and (${markers})` : 'llm');
             core.setOutput('skip_eval', skipEval.toString());
@@ -305,7 +286,6 @@ jobs:
               markers,
               filter,
               iterations: iterNum.toString(),
-              branch,
               display_branch: displayBranch || '',
               run_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               pr_number: prNumber ? prNumber.toString() : ''
@@ -314,15 +294,17 @@ jobs:
       - name: Check if tests should run
         id: check-tests
         shell: bash
+        env:
+          AZURE_API_KEY: ${{ secrets.AZURE_API_KEY }}
         run: |
-          # Skip eval if evals-skip-default label is the only eval label (no tags/ids specified)
+          # Skip eval when the PR has no evals-tag-*, evals-id-* or evals-model-* label
           if [[ "${{ steps.eval-params.outputs.skip_eval }}" == "true" ]]; then
             echo "should-run=false" >> $GITHUB_OUTPUT
-            echo "Skipping eval: evals-skip-default label is set with no additional evals-tag-* or evals-id-* labels"
+            echo "Skipping eval: the PR has no evals-tag-*, evals-id-* or evals-model-* label"
             exit 0
           fi
           # Check one secret as proxy for secrets access (repo has all or none)
-          if [[ -n "${{ secrets.AZURE_API_KEY }}" ]]; then
+          if [[ -n "$AZURE_API_KEY" ]]; then
             echo "should-run=true" >> $GITHUB_OUTPUT
           else
             echo "should-run=false" >> $GITHUB_OUTPUT
@@ -714,10 +696,10 @@ jobs:
 
       - name: Create model list file
         if: steps.check-tests.outputs.should-run == 'true'
+        env:
+          MODEL_LIST_YAML: ${{ secrets.MODEL_LIST_YAML }}
         run: |
-          cat > /tmp/model_list.yaml << 'EOF'
-          ${{ secrets.MODEL_LIST_YAML }}
-          EOF
+          printf '%s\n' "$MODEL_LIST_YAML" > /tmp/model_list.yaml
 
       - name: Verify models
         if: steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.model != ''
@@ -987,7 +969,6 @@ jobs:
           GENERATE_REGRESSIONS_FILE: "true"
           EVAL_MARKER_EXPR: ${{ steps.eval-params.outputs.marker_expr }}
           EVAL_FILTER: ${{ steps.eval-params.outputs.filter }}
-          EVAL_BRANCH: ${{ steps.eval-params.outputs.branch }}
           # Keeps the log streaming live while stdout is a pipe into tee.
           PYTHONUNBUFFERED: "1"
         run: |
