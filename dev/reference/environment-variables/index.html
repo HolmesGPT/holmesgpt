@@ -5544,6 +5544,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#enable_chat_api_tool_approval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ENABLE_CHAT_API_TOOL_APPROVAL
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#holmes_approval_signing_key" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6691,6 +6702,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#enable_chat_api_tool_approval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ENABLE_CHAT_API_TOOL_APPROVAL
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#holmes_approval_signing_key" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7603,6 +7625,9 @@
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">HOLMES_API_KEY</span><span class="o">=</span>your-generated-key<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span>...
 </span></code></pre></div></p>
+<h3 id="enable_chat_api_tool_approval">ENABLE_CHAT_API_TOOL_APPROVAL<a class="headerlink" href="#enable_chat_api_tool_approval" title="Permanent link">&para;</a></h3>
+<p><strong>Default:</strong> <code>false</code></p>
+<p>Whether <code>/api/chat</code> accepts <code>enable_tool_approval</code>, <code>tool_decisions</code> and <code>user_id</code> from the request. When <code>false</code>, the three fields are ignored. See <a href="../http-api/#tool-approval-behavior">Tool Approval Behavior</a>.</p>
 <h3 id="holmes_approval_signing_key">HOLMES_APPROVAL_SIGNING_KEY<a class="headerlink" href="#holmes_approval_signing_key" title="Permanent link">&para;</a></h3>
 <p><strong>Default:</strong> not set (an ephemeral key is generated per process at startup)</p>
 <p>HMAC signing key for tool-approval tokens. Holmes mints a short-lived JWT
