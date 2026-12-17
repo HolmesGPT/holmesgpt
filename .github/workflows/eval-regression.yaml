@@ -3,7 +3,7 @@ name: Run eval regression tests
 on:
   # Evals no longer run automatically on every commit (this was the main CI eval
   # cost driver). They run on-demand only: add an evals-* label to a PR (handled
-  # by the `labeled` event below), comment `/eval`, or trigger workflow_dispatch.
+  # by the `labeled` event below), or trigger workflow_dispatch.
   pull_request:
     branches: ["*"]
     types: [labeled]
@@ -26,25 +26,17 @@ on:
         required: false
         default: ''
       filter:
-        description: 'Eval ID / pytest -k filter (e.g., 09_crashpod, checkout). Use "id:" in /eval comments.'
+        description: 'Eval ID / pytest -k filter (e.g., 09_crashpod, checkout).'
         required: false
         default: ''
       iterations:
         description: 'Number of iterations (1-10)'
         required: false
         default: '1'
-      is_pr_trusted:
-        description: 'Allow running on fork PRs (use with caution - grants fork code access to secrets)'
-        required: false
-        default: 'false'
-        type: boolean
-  issue_comment:
-    types: [created]
 
 permissions:
   pull-requests: write
   contents: read
-  issues: write
 
 env:
   # Tool commands run under `ulimit -v`, which caps virtual address space,
@@ -55,248 +47,29 @@ env:
   TOOL_MEMORY_LIMIT_MB: "1536"
 
 jobs:
-  # Handle /list command - outputs available eval names
-  list_evals:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/list')
-    steps:
-      - name: Check permissions and fork status
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            // author_association is a relationship label, not permission:
-            // COLLABORATOR includes read/triage outside collaborators
-            // and MEMBER is public org membership. Query the real level.
-            const actor = context.payload.comment.user.login;
-            const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              username: actor
-            });
-            if (!['admin', 'write'].includes(permission.permission)) {
-              core.setFailed(`Permission denied: ${actor} has ${permission.permission} access (requires write or admin)`);
-              return;
-            }
-
-            // SECURITY: Block /list on fork PRs (although tbh it should be safe)
-            const pr = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
-            });
-            // Treat orphaned PRs (deleted head repo) as forks
-            const isFork = !pr.data.head.repo || pr.data.head.repo.full_name !== pr.data.base.repo.full_name;
-            if (isFork) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body: '❌ `/list` command is not available on fork PRs for security reasons.'
-              });
-              core.setFailed('Fork PRs cannot use /list command');
-              return;
-            }
-
-      - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Post eval list
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-
-            // Collect eval names from fixture directories
-            const askHolmesPath = 'tests/llm/fixtures/test_ask_holmes';
-
-            const getEvalNames = (dir) => {
-              try {
-                return fs.readdirSync(dir)
-                  .filter(f => !f.startsWith('.'))
-                  .sort()
-                  .map(f => `\`${f}\``)
-                  .join(', ');
-              } catch (e) {
-                return '_(none found)_';
-              }
-            };
-
-            const askHolmesEvals = getEvalNames(askHolmesPath);
-
-            const body = `## 📋 Available Eval Names\n\n` +
-              `Use these with \`id:\` in your \`/eval\` command.\n\n` +
-              `**test_ask_holmes:**\n${askHolmesEvals}`;
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: body
-            });
-
   llm_evals:
     runs-on: ubuntu-latest
     if: |
       github.event_name == 'pull_request' ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request && (startsWith(github.event.comment.body, '/eval') || startsWith(github.event.comment.body, '/rerun')))
+      github.event_name == 'workflow_dispatch'
 
     # Serialize automated regression runs per PR to avoid race conditions on persistent comment
-    # Manual runs (/eval, workflow_dispatch) get unique groups so they can run in parallel
+    # Manual runs (workflow_dispatch) get unique groups so they can run in parallel
     concurrency:
       group: ${{ github.event_name == 'pull_request' && format('eval-auto-pr-{0}', github.event.pull_request.number) || format('eval-{0}', github.run_id) }}
       cancel-in-progress: false
 
     steps:
-      - name: Handle /eval comment
-        id: eval-comment
-        if: github.event_name == 'issue_comment'
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            // author_association is a relationship label, not permission:
-            // COLLABORATOR includes read/triage outside collaborators
-            // and MEMBER is public org membership. Query the real level.
-            const actor = context.payload.comment.user.login;
-            const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              username: actor
-            });
-            if (!['admin', 'write'].includes(permission.permission)) {
-              core.setFailed(`Permission denied: ${actor} has ${permission.permission} access (requires write or admin)`);
-              return;
-            }
-
-            // Get PR info for fork detection
-            const pr = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
-            });
-
-            let body = context.payload.comment.body;
-
-            // SECURITY: Check for trusted flag on fork PRs
-            // Treat orphaned PRs (deleted head repo) as forks
-            const isFork = !pr.data.head.repo || pr.data.head.repo.full_name !== pr.data.base.repo.full_name;
-            if (isFork) {
-              // Check if trusted: true is in the comment (parsed early, before checkout)
-              const trustedMatch = body.match(/^trusted\s*:\s*true\s*$/im);
-              const isTrusted = trustedMatch !== null;
-
-              if (!isTrusted) {
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: context.issue.number,
-                  body: '⚠️ `/eval` and `/rerun` on fork PRs require explicit trust confirmation.\n\n' +
-                        'Running evals grants the fork code access to secrets. If you\'ve reviewed the code, add `trusted: true`:\n\n' +
-                        '```\n/eval\ntrusted: true\ntags: regression\n```\n\n' +
-                        'Or use `workflow_dispatch` with `is_pr_trusted: true` from the Actions UI.'
-                });
-                core.setFailed('Fork PRs require trusted: true to run /eval or /rerun');
-                return;
-              }
-              // Whoever releases secrets to fork code must not be its author
-              if (actor === pr.data.user.login) {
-                core.setFailed('The PR author cannot mark their own fork PR trusted - another maintainer must run /eval');
-                return;
-              }
-              core.warning(`Running /eval on trusted fork PR #${context.issue.number} - fork code will have access to secrets`);
-            }
-            let lastEvalCommentId = null;
-            const isRerunCommand = body.trim().toLowerCase().startsWith('/rerun');
-
-            // Handle /rerun command: find the last /eval comment on this PR
-            if (isRerunCommand) {
-              // Fetch all comments (paginate to handle PRs with 100+ comments)
-              let allComments = [];
-              let page = 1;
-              while (true) {
-                const response = await github.rest.issues.listComments({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: context.issue.number,
-                  per_page: 100,
-                  page: page
-                });
-                allComments = allComments.concat(response.data);
-                if (response.data.length < 100) break;
-                page++;
-              }
-
-              // Find the last /eval comment before this /rerun comment
-              const evalComments = allComments
-                .filter(c => c.id !== context.payload.comment.id && c.body.trim().toLowerCase().startsWith('/eval'))
-                .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-
-              if (evalComments.length === 0) {
-                core.setFailed('No previous /eval comment found on this PR. Use /eval instead.');
-                return;
-              }
-
-              body = evalComments[0].body;
-              lastEvalCommentId = evalComments[0].id;
-              core.info(`Found last /eval comment: ${lastEvalCommentId}`);
-            }
-
-            core.setOutput('is_rerun_command', isRerunCommand.toString());
-            core.setOutput('last_eval_comment_id', lastEvalCommentId ? lastEvalCommentId.toString() : '');
-            core.setOutput('resolved_body', body);
-
-            // Parse branch parameter: runs Holmes code from that branch with eval fixtures from the PR
-            let targetBranch = '';
-            for (const line of body.split('\n').slice(1)) {
-              const colonIdx = line.indexOf(':');
-              if (colonIdx === -1) continue;
-              const key = line.slice(0, colonIdx).trim().toLowerCase();
-              const value = line.slice(colonIdx + 1).trim();
-              if (key === 'branch' && value && /^[a-zA-Z0-9_.\/-]*$/.test(value)) {
-                targetBranch = value;
-                break;
-              }
-            }
-            core.setOutput('branch', targetBranch);
-
-            core.setOutput('pr_sha', pr.data.head.sha);
-            core.setOutput('pr_branch', pr.data.head.ref);
-            core.setOutput('pr_labels', JSON.stringify((pr.data.labels || []).map(l => l.name)));
-
-            // Add eyes reaction to indicate the comment was seen and is being processed
-            await github.rest.reactions.createForIssueComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              comment_id: context.payload.comment.id,
-              content: 'eyes'
-            });
-
       # SECURITY: Checkout to sibling directories so neither can overwrite the other.
       # PR code goes to ./code/, trusted helpers go to ./.trusted/
       - name: Checkout PR code
-        if: github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Always checkout PR code first (includes eval fixtures in tests/)
-          ref: ${{ steps.eval-comment.outputs.pr_sha || github.ref }}
+          ref: ${{ github.ref }}
           path: code
 
-      # When branch: is specified in /eval, overlay Holmes source code from that branch
-      # while keeping tests/ (eval fixtures + framework) from the PR branch.
-      # This allows running master's Holmes code against a PR's new eval tests.
-      - name: Overlay Holmes code from target branch
-        if: (github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success') && steps.eval-comment.outputs.branch != ''
-        working-directory: code
-        run: |
-          git fetch origin "$TARGET_BRANCH"
-          # Replace all files except tests/ with versions from the target branch
-          git checkout "origin/$TARGET_BRANCH" -- . ':!tests/'
-        env:
-          TARGET_BRANCH: ${{ steps.eval-comment.outputs.branch }}
-
       - name: Checkout trusted helpers from base branch
-        if: github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.ref || 'master' }}
@@ -304,7 +77,6 @@ jobs:
           path: .trusted
 
       - name: Determine eval parameters
-        if: github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success'
         id: eval-params
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
@@ -319,8 +91,7 @@ jobs:
               markers: /^[a-zA-Z0-9_\- ()]*$/,
               filter: /^[a-zA-Z0-9_\- ]*$/,
               iterations: /^[0-9]+$/,
-              pr_number: /^[0-9]*$/,
-              branch: /^[a-zA-Z0-9_.\/-]*$/
+              pr_number: /^[0-9]*$/
             };
 
             function validate(value, name) {
@@ -332,97 +103,16 @@ jobs:
               return value;
             }
 
-            function parseComment(body) {
-              const params = { model: '', markers: '', filter: '', iterations: '1', branch: '' };
-              const validKeys = new Set(Object.keys(params));
-              // Aliases: tag/tags -> markers (preferred), marker -> markers (legacy), filters/filter -> filter (legacy), id -> filter (preferred)
-              const keyAliases = { tag: 'markers', tags: 'markers', marker: 'markers', filters: 'filter', filter: 'filter', id: 'filter' };
-              for (const line of body.split('\n').slice(1)) {
-                const colonIdx = line.indexOf(':');
-                if (colonIdx === -1) continue;
-                let key = line.slice(0, colonIdx).trim().toLowerCase();
-                // Normalize aliases
-                if (keyAliases[key]) key = keyAliases[key];
-                // Strip leading/trailing quotes (users sometimes add them unnecessarily)
-                const value = line.slice(colonIdx + 1).trim().replace(/^['"]|['"]$/g, '');
-                if (validKeys.has(key) && value) params[key] = value;
-              }
-              return params;
-            }
-
-            let model, markers, filter, iterations, isManual, triggerSource, prNumber, triggeredBy, branch, displayBranch;
+            let model, markers, filter, iterations, isManual, triggerSource, prNumber, triggeredBy, displayBranch;
             let skipEval = false;
             const event = context.eventName;
 
-            if (event === 'issue_comment') {
-              // Use resolved body (handles /rerun command by using the last /eval comment's body)
-              const resolvedBody = ${{ toJSON(steps.eval-comment.outputs.resolved_body) }} || context.payload.comment.body;
-              const isRerunCommand = ${{ toJSON(steps.eval-comment.outputs.is_rerun_command) }} === 'true';
-              const lastEvalCommentId = ${{ toJSON(steps.eval-comment.outputs.last_eval_comment_id) }} || '';
-
-              const parsed = parseComment(resolvedBody);
-              model = validate(parsed.model, 'model');
-              markers = validate(parsed.markers, 'markers');
-              filter = validate(parsed.filter, 'filter');
-              iterations = validate(parsed.iterations, 'iterations');
-              branch = validate(parsed.branch, 'branch');
-              if ([model, markers, filter, iterations, branch].includes(null)) return;
-              // displayBranch shows what branch we're testing: override branch or PR branch
-              const prBranch = ${{ toJSON(steps.eval-comment.outputs.pr_branch) }} || '';
-              displayBranch = branch || prBranch;
-              isManual = true;
-
-              // Build trigger source with links to both commands
-              const currentCommentUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/pull/${context.issue.number}#issuecomment-${context.payload.comment.id}`;
-              if (isRerunCommand && lastEvalCommentId) {
-                const evalCommentUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/pull/${context.issue.number}#issuecomment-${lastEvalCommentId}`;
-                triggerSource = `[/rerun](${currentCommentUrl}) → [/eval](${evalCommentUrl})`;
-              } else {
-                triggerSource = branch ? `[/eval on branch \`${branch}\`](${currentCommentUrl})` : `[/eval comment](${currentCommentUrl})`;
-              }
-
-              // Apply PR labels as defaults (comment params override labels)
-              const prLabelsJson = ${{ toJSON(steps.eval-comment.outputs.pr_labels) }} || '[]';
-              const prLabels = JSON.parse(prLabelsJson);
-              if (prLabels.length > 0) {
-                const labelSafe = /^[a-zA-Z0-9_\-]+$/;
-                const modelSafe = /^[a-zA-Z0-9_.,:\/-]+$/;
-                const labels = prLabels;
-                const tagLabels = labels
-                  .filter(n => n.startsWith('evals-tag-'))
-                  .map(n => n.replace('evals-tag-', ''))
-                  .filter(n => labelSafe.test(n));
-                const idLabels = labels
-                  .filter(n => n.startsWith('evals-id-'))
-                  .map(n => n.replace('evals-id-', ''))
-                  .filter(n => labelSafe.test(n));
-                const modelLabels = labels
-                  .filter(n => n.startsWith('evals-model-'))
-                  .map(n => n.replace('evals-model-', ''))
-                  .filter(n => modelSafe.test(n));
-
-                // Only apply label defaults when the corresponding comment param was not specified
-                if (!markers && tagLabels.length > 0) {
-                  markers = tagLabels.join(' or ');
-                }
-                if (!filter && idLabels.length > 0) {
-                  filter = idLabels.join(' or ');
-                }
-                if (!model && modelLabels.length > 0) {
-                  model = modelLabels.join(',');
-                }
-              }
-
-              prNumber = context.issue.number;
-              triggeredBy = context.payload.comment.user.login;
-            } else if (event === 'workflow_dispatch') {
+            if (event === 'workflow_dispatch') {
               model = validate(${{ toJSON(github.event.inputs.model) }} || '', 'model');
               markers = validate(${{ toJSON(github.event.inputs.markers) }} || '', 'markers');
               filter = validate(${{ toJSON(github.event.inputs.filter) }} || '', 'filter');
               iterations = validate(${{ toJSON(github.event.inputs.iterations) }} || '', 'iterations');
               const prNum = validate(${{ toJSON(github.event.inputs.pr_number) }} || '', 'pr_number');
-              const isPrTrusted = ${{ toJSON(github.event.inputs.is_pr_trusted) }} === 'true';
-              branch = ''; // workflow_dispatch doesn't support branch override yet
               if ([model, markers, filter, iterations, prNum].includes(null)) return;
               isManual = true;
               triggerSource = 'workflow_dispatch';
@@ -452,7 +142,7 @@ jobs:
                 }
               }
 
-              // SECURITY: Check if this is a fork PR and block unless explicitly trusted
+              // Manual runs comment only on PRs whose head branch is in this repository
               if (prNumber) {
                 const pr = await github.rest.pulls.get({
                   owner: context.repo.owner,
@@ -461,15 +151,11 @@ jobs:
                 });
                 // Treat orphaned PRs (deleted head repo) as forks
                 const isFork = !pr.data.head.repo || pr.data.head.repo.full_name !== pr.data.base.repo.full_name;
-                if (isFork && !isPrTrusted) {
+                if (isFork) {
                   core.setFailed(
-                    `Fork PR #${prNumber} detected. Manual workflow_dispatch on fork PRs requires ` +
-                    `is_pr_trusted=true (grants fork code access to secrets).`
+                    `PR #${prNumber} is from a fork. Manual runs support PRs from branches in this repository.`
                   );
                   return;
-                }
-                if (isFork && isPrTrusted) {
-                  core.warning(`Running on trusted fork PR #${prNumber} - fork code will have access to secrets`);
                 }
               }
             } else {
@@ -477,7 +163,6 @@ jobs:
               markers = null;
               filter = '';
               iterations = '1';
-              branch = '';
               isManual = false;
               prNumber = event === 'pull_request' ? context.payload.pull_request.number : null;
               triggeredBy = '';
@@ -485,7 +170,7 @@ jobs:
               // Evals do not run automatically on every commit anymore. For automatic
               // (pull_request) triggers we skip by default and only run when the PR has
               // at least one evals-* label opting it in (evals-tag-*, evals-id-*, or
-              // evals-model-*). /eval comments and workflow_dispatch are unaffected.
+              // evals-model-*). workflow_dispatch is unaffected.
               skipEval = true;
 
               // Parse PR labels for evals-tag-*, evals-id-*, and evals-model-* to augment the regression run
@@ -564,11 +249,6 @@ jobs:
                   });
                 const labelSuffix = evalLabels.length > 0 ? ` (labels: ${evalLabels.map(l => '\`' + l + '\`').join(', ')})` : '';
                 triggerSource = `commit ${sha} on branch \`${prBranch}\`` + labelSuffix;
-              } else if (event === 'push') {
-                const sha = context.sha.substring(0, 7);
-                const pushBranch = context.ref.replace('refs/heads/', '');
-                displayBranch = pushBranch;
-                triggerSource = `push to \`${pushBranch}\` (${sha})`;
               } else {
                 displayBranch = '';
                 triggerSource = 'automatic';
@@ -577,7 +257,7 @@ jobs:
 
             // Apply defaults
             if (!model) model = ${{ toJSON(vars.MODEL) }} || '';
-            // Only apply regression default for automatic triggers, not for manual /eval or workflow_dispatch
+            // Only apply regression default for automatic triggers, not for manual workflow_dispatch
             // Note: markers may be '' (explicitly cleared by evals-id-* label parsing to broaden to all LLM tests)
             if (markers == null && !isManual) markers = 'regression';
             let iterNum = Math.min(Math.max(parseInt(iterations, 10) || 1, 1), 10);
@@ -590,7 +270,6 @@ jobs:
             core.setOutput('trigger_source', triggerSource);
             core.setOutput('pr_number', prNumber ? prNumber.toString() : '');
             core.setOutput('triggered_by', triggeredBy);
-            core.setOutput('branch', branch);
             core.setOutput('display_branch', displayBranch || '');
             core.setOutput('marker_expr', markers ? `llm and (${markers})` : 'llm');
             core.setOutput('skip_eval', skipEval.toString());
@@ -607,7 +286,6 @@ jobs:
               markers,
               filter,
               iterations: iterNum.toString(),
-              branch,
               display_branch: displayBranch || '',
               run_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               pr_number: prNumber ? prNumber.toString() : ''
@@ -615,17 +293,18 @@ jobs:
 
       - name: Check if tests should run
         id: check-tests
-        if: github.event_name != 'issue_comment' || steps.eval-comment.outcome == 'success'
         shell: bash
+        env:
+          AZURE_API_KEY: ${{ secrets.AZURE_API_KEY }}
         run: |
-          # Skip eval if evals-skip-default label is the only eval label (no tags/ids specified)
+          # Skip eval when the PR has no evals-tag-*, evals-id-* or evals-model-* label
           if [[ "${{ steps.eval-params.outputs.skip_eval }}" == "true" ]]; then
             echo "should-run=false" >> $GITHUB_OUTPUT
-            echo "Skipping eval: evals-skip-default label is set with no additional evals-tag-* or evals-id-* labels"
+            echo "Skipping eval: the PR has no evals-tag-*, evals-id-* or evals-model-* label"
             exit 0
           fi
           # Check one secret as proxy for secrets access (repo has all or none)
-          if [[ -n "${{ secrets.AZURE_API_KEY }}" ]]; then
+          if [[ -n "$AZURE_API_KEY" ]]; then
             echo "should-run=true" >> $GITHUB_OUTPUT
           else
             echo "should-run=false" >> $GITHUB_OUTPUT
@@ -656,7 +335,7 @@ jobs:
               [false, 'Run evals']
             ];
 
-            // For automated runs (not /eval or workflow_dispatch), use persistent comment
+            // For automated runs (not workflow_dispatch), use persistent comment
             if (!p.isManual) {
               // Find existing persistent comment
               let existingComment = null;
@@ -1017,10 +696,10 @@ jobs:
 
       - name: Create model list file
         if: steps.check-tests.outputs.should-run == 'true'
+        env:
+          MODEL_LIST_YAML: ${{ secrets.MODEL_LIST_YAML }}
         run: |
-          cat > /tmp/model_list.yaml << 'EOF'
-          ${{ secrets.MODEL_LIST_YAML }}
-          EOF
+          printf '%s\n' "$MODEL_LIST_YAML" > /tmp/model_list.yaml
 
       - name: Verify models
         if: steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.model != ''
@@ -1290,7 +969,6 @@ jobs:
           GENERATE_REGRESSIONS_FILE: "true"
           EVAL_MARKER_EXPR: ${{ steps.eval-params.outputs.marker_expr }}
           EVAL_FILTER: ${{ steps.eval-params.outputs.filter }}
-          EVAL_BRANCH: ${{ steps.eval-params.outputs.branch }}
           # Keeps the log streaming live while stdout is a pipe into tee.
           PYTHONUNBUFFERED: "1"
         run: |
@@ -1508,29 +1186,6 @@ jobs:
                 issue_number: p.prNumber, body
               });
             }
-
-      - name: Add completion reaction
-        if: always() && github.event_name == 'issue_comment' && steps.eval-comment.outcome == 'success'
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            // Remove eyes reaction (was added to indicate processing started)
-            const reactions = await github.rest.reactions.listForIssueComment({
-              owner: context.repo.owner, repo: context.repo.repo,
-              comment_id: context.payload.comment.id
-            });
-            const eyesReaction = reactions.data.find(r => r.content === 'eyes' && r.user.login === 'github-actions[bot]');
-            if (eyesReaction) {
-              await github.rest.reactions.deleteForIssueComment({
-                owner: context.repo.owner, repo: context.repo.repo,
-                comment_id: context.payload.comment.id, reaction_id: eyesReaction.id
-              });
-            }
-            // Add hooray reaction to indicate completion
-            await github.rest.reactions.createForIssueComment({
-              owner: context.repo.owner, repo: context.repo.repo,
-              comment_id: context.payload.comment.id, content: 'hooray'
-            });
 
       - name: Check test results
         if: always() && steps.check-tests.outputs.should-run == 'true'
