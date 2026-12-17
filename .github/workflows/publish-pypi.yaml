@@ -31,5 +31,11 @@ jobs:
     - name: Install dependencies
       run: poetry install --no-root
 
+    - name: Build package
+      run: poetry build
+
+    - name: Check package files
+      run: python3 scripts/check_package_files.py dist/*
+
     - name: Publish to PyPI
-      run: poetry publish --build -u __token__ -p ${{ secrets.PYPI_TOKEN }}
+      run: poetry publish -u __token__ -p ${{ secrets.PYPI_TOKEN }}
