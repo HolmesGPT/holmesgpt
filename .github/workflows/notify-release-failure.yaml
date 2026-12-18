@@ -17,7 +17,8 @@ jobs:
           RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
-          curl -sS -o /dev/null -X POST https://slack.com/api/chat.postMessage \
+          RESPONSE=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"channel\": \"#backend-oncall\", \"text\": \"HolmesGPT release ${RELEASE_TAG} failed in ${WORKFLOW_NAME}! See the run: ${RUN_URL}\"}"
+            -d "{\"channel\": \"#backend-oncall\", \"text\": \"HolmesGPT release ${RELEASE_TAG} failed in ${WORKFLOW_NAME}! See the run: ${RUN_URL}\"}")
+          jq -e '.ok' <<< "$RESPONSE" > /dev/null 2>&1 || echo "::warning title=Notification not accepted::$(jq -r '.error // "unknown"' <<< "$RESPONSE" 2>/dev/null)"
