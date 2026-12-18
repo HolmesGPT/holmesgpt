@@ -285,7 +285,7 @@ jobs:
           else
             TEXT="Eval benchmarks finished! No PR was created for this run."
           fi
-          curl -X POST https://slack.com/api/chat.postMessage \
+          curl -sS -o /dev/null -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json" \
             -d "{\"channel\": \"#backend\", \"text\": \"${TEXT}\"}"
@@ -304,7 +304,7 @@ jobs:
           else
             STATUS="failed"
           fi
-          curl -X POST https://slack.com/api/chat.postMessage \
+          curl -sS -o /dev/null -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json" \
             -d "{\"channel\": \"#backend-oncall\", \"text\": \"Weekly eval benchmarks ${STATUS}! See the run: ${RUN_URL}\"}"
