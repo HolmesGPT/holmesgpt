@@ -54,6 +54,8 @@ jobs:
 
     - name: Check if PR is from fork
       id: fork_check
+      env:
+        PR_AUTHOR: ${{ github.event.pull_request.user.login }}
       run: |
         HEAD_REPO="${{ github.event.pull_request.head.repo.full_name }}"
         BASE_REPO="${{ github.repository }}"
@@ -65,6 +67,10 @@ jobs:
           echo "is_fork=true" >> $GITHUB_OUTPUT
         elif [ "$HEAD_REPO" != "$BASE_REPO" ]; then
           echo "📌 PR is from a fork ($HEAD_REPO != $BASE_REPO) - will build but not push"
+          echo "is_fork=true" >> $GITHUB_OUTPUT
+        elif [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+          # Dependabot PRs take the same build-only path as fork PRs
+          echo "📌 PR was opened by Dependabot - will build but not push"
           echo "is_fork=true" >> $GITHUB_OUTPUT
         else
           echo "✅ PR is from the same repo ($HEAD_REPO)"
