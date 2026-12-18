@@ -96,6 +96,9 @@ KNOWN_CAPABILITY_FLAGS = {
     "supports_sampling_params",
     "supports_system_messages",
     "supports_tool_choice",
+    # litellm registry flag for $defs/$ref in tool JSON schemas; nothing in
+    # the harness consumes it
+    "supports_tool_schema_defs",
     "supports_tool_search",
     "supports_url_context",
     "supports_video_input",
