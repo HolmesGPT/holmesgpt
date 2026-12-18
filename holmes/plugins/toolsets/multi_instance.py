@@ -34,7 +34,7 @@ mTLS-as-a-pair global fall-through (see `_ATOMIC_GROUPS`).
 import logging
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type
 
-from pydantic import ConfigDict, TypeAdapter, ValidationError
+from pydantic import ConfigDict, PrivateAttr, TypeAdapter, ValidationError
 
 from holmes.core.tools import (
     CallablePrerequisite,
@@ -242,6 +242,7 @@ class MultiInstanceToolset(Toolset):
     """Wraps a single-instance toolset class and routes calls across N instances."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
+    _llm_instructions_overridden: bool = PrivateAttr(default=False)
 
     def __init__(self, child_cls: Type[Toolset]):
         template = child_cls()
@@ -269,6 +270,12 @@ class MultiInstanceToolset(Toolset):
         self._instance_configs: Dict[str, Dict[str, Any]] = {}
         self._instance_exposure: Dict[str, Optional[bool]] = {}
         self._offline_instances: Dict[str, str] = {}
+
+    def override_with(self, override: Toolset) -> None:
+        super().override_with(override)
+        # Match Toolset's merge semantics: omitted and empty values preserve prior overrides.
+        if "llm_instructions" in override.model_fields_set and override.llm_instructions:
+            self._llm_instructions_overridden = True
 
     # Config schema/example come from the child's config classes (the wrapper's own
     # `config_classes` ClassVar stays empty). The `instances:` shape is documented;
@@ -385,6 +392,9 @@ class MultiInstanceToolset(Toolset):
         system prompt renders no usage instructions for the toolset and the
         LLM has to guess request URLs.
         """
+        if self._llm_instructions_overridden:
+            return
+
         sections: List[str] = []
         multi = (len(self._children) + len(self._offline_instances)) > 1
         for name, child in self._children.items():
