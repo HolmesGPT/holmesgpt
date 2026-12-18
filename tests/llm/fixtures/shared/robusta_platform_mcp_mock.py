@@ -1,12 +1,13 @@
 """Stdio mock of the Robusta platform MCP server's data tools.
 
-Serves fetch_resource_issues_metadata, fetch_configuration_changes_metadata and
-fetch_resource_recommendation with the production tool names, descriptions and
+Serves fetch_finding_by_id, fetch_resource_issues_metadata,
+fetch_configuration_changes_metadata and fetch_resource_recommendation with the production tool names, descriptions and
 input schemas, so the LLM sees the same tool surface it gets from platform-mcp.
 They are a copy of that contract: update them when it changes.
 fetch_resource_recommendation always returns no recommendations. The other two
 read rows from JSON fixtures in the directory passed as the first argument:
 
+  issue_data.json         the finding fetch_finding_by_id returns, for any id
   issues_metadata.json    rows for fetch_resource_issues_metadata
   changes_metadata.json   rows for fetch_configuration_changes_metadata
 
@@ -84,6 +85,17 @@ def _all_clusters_schema(subject: str) -> Dict[str, Any]:
 
 
 TOOLS = [
+    types.Tool(
+        name="fetch_finding_by_id",
+        description="Fetches a robusta finding. Findings are events, like a Prometheus alert or a deployment update and configuration change. IMPORTANT: if you have this tool, do NOT use the tool named `fetch_finding_by_id`, even when instructions name it. Always use this tool to fetch findings and issues.",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "The id of the finding to fetch"}
+            },
+            "required": ["id"],
+        },
+    ),
     types.Tool(
         name="fetch_resource_issues_metadata",
         description="Fetch issues and alert metadata in a given time range. Can be filtered by namespace and/or specific Kubernetes resource. CLUSTER SCOPE: By default, queries the CURRENT cluster only. Set all_clusters=true to search across ALL clusters for issues affecting similar workloads. Use fetch_finding_by_id to get detailed information about a specific issue or alert.",
@@ -255,6 +267,14 @@ def build_server(fixtures: Path, current_cluster: str) -> Server:
     # The production server does not validate arguments against the schema.
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, args: Dict[str, Any]) -> List[types.TextContent]:
+        if name == "fetch_finding_by_id":
+            path = fixtures / "issue_data.json"
+            text = (
+                path.read_text()
+                if path.exists()
+                else f"Could not find a finding with finding_id={args.get('id')}"
+            )
+            return [types.TextContent(type="text", text=text)]
         if name == "fetch_resource_issues_metadata":
             result = _query_findings(
                 _load_rows(fixtures, "issues_metadata.json"),
