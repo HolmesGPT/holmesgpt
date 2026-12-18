@@ -1,4 +1,6 @@
 import base64
+import json
+from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
@@ -9,6 +11,9 @@ from holmes.core.llm import (
     _get_image_dimensions,
     is_anthropic_model,
 )
+from holmes.core.truncation import input_context_window_limiter
+from holmes.core.truncation.compaction import CompactionResult
+from holmes.utils.stream import StreamEvents
 
 
 IMG_WIDTH = 100
@@ -143,6 +148,8 @@ def test_count_tokens_image_handling(
 
     with patch("litellm.token_counter", return_value=text_tokens) as mock_counter:
         result = llm.count_tokens(messages)
+        calls_after_first_count = mock_counter.call_count
+        repeated_result = llm.count_tokens(messages)
 
     # Verify image blocks are stripped before passing to litellm for Anthropic
     if is_anthropic_model(model) and has_image:
@@ -158,6 +165,8 @@ def test_count_tokens_image_handling(
     # total_tokens includes the image correction delta for Anthropic
     expected_total = text_tokens + expected_image_tokens if is_anthropic_model(model) else text_tokens
     assert result.total_tokens == expected_total
+    assert repeated_result == result
+    assert mock_counter.call_count == calls_after_first_count + 2
 
 
 # ---------- count_tokens: multiple images of different sizes ----------
@@ -203,3 +212,106 @@ def test_count_tokens_multi_image_conversation(
     # total_tokens = litellm bulk (on stripped msgs) + image tokens
     expected_total = text_tokens + expected_total_image_tokens if is_anthropic_model(model) else text_tokens
     assert result.total_tokens == expected_total
+
+
+def test_count_tokens_with_cached_and_new_images():
+    llm = _make_llm("anthropic/claude-sonnet-4-5-20250929")
+    history = [_make_message([DATA_URI])]
+    text_tokens = 50
+
+    with (
+        patch("litellm.token_counter", return_value=text_tokens),
+        patch(
+            "holmes.core.llm._get_image_dimensions", wraps=_get_image_dimensions
+        ) as dimensions,
+    ):
+        llm.count_tokens(history)
+        dimensions.assert_called_once_with(DATA_URI)
+        dimensions.reset_mock()
+        history.append(_make_message([DATA_URI_300x400, DATA_URI_800x600]))
+        result = llm.count_tokens(history)
+
+    assert [call.args[0] for call in dimensions.call_args_list] == [
+        DATA_URI_300x400,
+        DATA_URI_800x600,
+    ]
+    image_tokens = sum(_MULTI_IMAGE_TOKENS)
+    assert result.total_tokens == text_tokens + image_tokens
+    assert result.user_tokens == 2 * text_tokens + image_tokens
+
+
+def test_count_tokens_with_copied_and_serialized_history():
+    llm = _make_llm("anthropic/claude-sonnet-4-5-20250929")
+    message = _make_message([DATA_URI])
+
+    with (
+        patch("litellm.token_counter", return_value=50),
+        patch(
+            "holmes.core.llm._get_image_dimensions", wraps=_get_image_dimensions
+        ) as dimensions,
+    ):
+        expected = llm.count_tokens([message])
+        dimensions.reset_mock()
+
+        assert llm.count_tokens(deepcopy([message])) == expected
+        dimensions.assert_not_called()
+
+        # A history round trip preserves the existing integer token_count format.
+        history = json.loads(json.dumps([message]))
+        assert type(history[0]["token_count"]) is int
+        assert llm.count_tokens(history) == expected
+        assert llm.count_tokens(history) == expected
+        dimensions.assert_called_once_with(DATA_URI)
+
+
+def test_count_tokens_recounts_image_when_message_cache_is_invalidated():
+    llm = _make_llm("anthropic/claude-sonnet-4-5-20250929")
+    message = _make_message([DATA_URI])
+    replacement = _make_message([DATA_URI_800x600])
+    text_tokens = 50
+
+    with patch("litellm.token_counter", return_value=text_tokens):
+        llm.count_tokens([message])
+        message["content"] = replacement["content"]
+        del message["token_count"]
+        result = llm.count_tokens([message])
+
+    expected = text_tokens + _MULTI_IMAGE_TOKENS[-1]
+    assert result.total_tokens == result.user_tokens == expected
+
+
+def test_cached_image_history_compacts_after_start_event(monkeypatch):
+    llm = _make_llm("anthropic/claude-sonnet-4-5-20250929")
+    history = [_make_message([DATA_URI])]
+    compacted_history = [_make_message()]
+    monkeypatch.setattr(
+        input_context_window_limiter, "ENABLE_CONVERSATION_HISTORY_COMPACTION", True
+    )
+    monkeypatch.setattr(
+        input_context_window_limiter,
+        "get_context_window_compaction_threshold_pct",
+        lambda: 95,
+    )
+    monkeypatch.setattr(llm, "get_context_window_size", lambda: 75)
+    monkeypatch.setattr(llm, "get_maximum_output_token", lambda: 5)
+
+    with (
+        patch("litellm.token_counter", return_value=50),
+        patch.object(
+            input_context_window_limiter,
+            "compact_conversation_history",
+            return_value=CompactionResult(messages_after_compaction=compacted_history),
+        ) as compactor,
+    ):
+        start = input_context_window_limiter.check_compaction_needed(llm, history, None)
+        assert start is not None
+        assert start.event == StreamEvents.CONVERSATION_HISTORY_COMPACTION_START
+        result = input_context_window_limiter.compact_if_necessary(llm, history, None)
+
+    compactor.assert_called_once_with(
+        original_conversation_history=history, llm=llm, tools=None
+    )
+    assert result.conversation_history_compacted
+    assert [message["content"] for message in result.messages] == ["hello"]
+    assert result.tokens.total_tokens == 50
+    assert result.events[0].event == StreamEvents.CONVERSATION_HISTORY_COMPACTED
