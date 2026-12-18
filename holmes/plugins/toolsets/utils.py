@@ -87,6 +87,29 @@ def process_timestamps_to_rfc3339(
     return (parsed_start_timestamp, parsed_end_timestamp)
 
 
+_RELATIVE_DURATION_PATTERN = re.compile(r"^-(\d+[wdhms])+$")
+
+
+def normalize_relative_time(
+    value: Optional[Union[int, str]],
+) -> Optional[Union[int, str]]:
+    """
+    Convert "now" and relative durations such as "-7d" or "-1h30m" to integers.
+
+    LLMs often send these forms even though tool params ask for RFC3339 or
+    integers. "now" becomes the current Unix time and "-<duration>" becomes a
+    negative number of seconds. Any other value is returned unchanged.
+    """
+    if not isinstance(value, str):
+        return value
+    stripped = value.strip()
+    if stripped.lower() == "now":
+        return int(time.time())
+    if _RELATIVE_DURATION_PATTERN.match(stripped):
+        return -duration_string_to_seconds(stripped[1:])
+    return value
+
+
 def process_timestamps_to_int(
     start: Optional[Union[int, str]],
     end: Optional[Union[int, str]],
@@ -99,11 +122,15 @@ def process_timestamps_to_int(
     - Integer timestamps (Unix time)
     - RFC3339 formatted timestamps
     - Negative integers as relative time from the other timestamp
+    - "now" and relative durations such as "-7d" (see normalize_relative_time)
     - Auto-inversion if start is after end
 
     Returns:
     Tuple of (start_timestamp, end_timestamp)
     """
+    start = normalize_relative_time(start)
+    end = normalize_relative_time(end)
+
     # If no end_timestamp provided, use current time
     if not end or end == "0" or end == 0:
         end = int(time.time())

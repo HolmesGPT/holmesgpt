@@ -3,6 +3,7 @@ from dateutil import parser  # type: ignore
 from freezegun import freeze_time
 
 from holmes.plugins.toolsets.utils import (
+    normalize_relative_time,
     process_timestamps_to_rfc3339,
     to_unix_ms,
     toolset_name_for_one_liner,
@@ -94,6 +95,34 @@ from holmes.plugins.toolsets.utils import (
             "2020-09-13T12:26:40Z",
             "2020-09-13T13:26:40Z",
         ),
+        # "now" as end
+        (
+            -3600,
+            "now",
+            "2020-09-14T12:50:40Z",
+            "2020-09-14T13:50:40Z",
+        ),
+        # Relative duration as start, relative to end
+        (
+            "-7d",
+            "now",
+            "2020-09-07T13:50:40Z",
+            "2020-09-14T13:50:40Z",
+        ),
+        # Compound relative duration as start
+        (
+            "-1h30m",
+            "2020-09-13T13:26:40Z",
+            "2020-09-13T11:56:40Z",
+            "2020-09-13T13:26:40Z",
+        ),
+        # Relative durations for both, end relative to now()
+        (
+            "-2h",
+            "-30m",
+            "2020-09-14T11:20:40Z",
+            "2020-09-14T13:20:40Z",
+        ),
     ],
 )
 def test_process_timestamps_to_rfc3339(
@@ -119,6 +148,27 @@ def test_process_timestamps_to_rfc3339(
     else:
         assert result_start == expected_start
         assert result_end == expected_end
+
+
+@freeze_time("2020-09-14T13:50:40Z")
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("now", 1600091440),
+        (" NOW ", 1600091440),
+        ("-7d", -604800),
+        ("-1h30m", -5400),
+        ("-45s", -45),
+        (-3600, -3600),
+        (None, None),
+        ("2020-09-13T12:26:40Z", "2020-09-13T12:26:40Z"),
+        ("1600000000", "1600000000"),
+        ("7d", "7d"),
+        ("-7x", "-7x"),
+    ],
+)
+def test_normalize_relative_time(value, expected):
+    assert normalize_relative_time(value) == expected
 
 
 @pytest.mark.parametrize(
