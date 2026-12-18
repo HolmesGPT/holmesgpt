@@ -39,7 +39,10 @@ from holmes.plugins.toolsets.json_filter_mixin import JsonFilterMixin
 from holmes.plugins.toolsets.logging_utils.logging_api import (
     DEFAULT_GRAPH_TIME_SPAN_SECONDS,
 )
-from holmes.plugins.toolsets.prometheus.utils import parse_duration_to_seconds
+from holmes.plugins.toolsets.prometheus.utils import (
+    step_to_milliseconds,
+    parse_duration_to_seconds,
+)
 from holmes.plugins.toolsets.service_discovery import PrometheusDiscovery
 from holmes.plugins.toolsets.utils import (
     get_param_or_raise,
@@ -1849,6 +1852,12 @@ class ExecuteRangeQuery(BasePrometheusTool):
                 default_time_span_seconds=DEFAULT_GRAPH_TIME_SPAN_SECONDS,
             )
             step = parse_duration_to_seconds(params.get("step"))
+            if step is not None and step <= 0:
+                return StructuredToolResult(
+                    status=StructuredToolResultStatus.ERROR,
+                    error=f"Invalid step {params.get('step')!r}: step must be positive",
+                    params=params,
+                )
             max_points = params.get(
                 "max_points"
             )  # Get the optional max_points parameter
@@ -1861,13 +1870,16 @@ class ExecuteRangeQuery(BasePrometheusTool):
                 max_points_override=max_points,
             )
 
+            step_ms = step_to_milliseconds(step)
+            step = step_ms / 1000  # report the step actually sent
+
             description = params.get("description", "")
             output_type = params.get("output_type", "Plain")
             payload = {
                 "query": query,
                 "start": start,
                 "end": end,
-                "step": step,
+                "step": f"{step_ms}ms",
             }
 
             timeout = self._query_timeout(params)
