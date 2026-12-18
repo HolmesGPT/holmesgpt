@@ -59,16 +59,8 @@ DISABLED_MESSAGE = (
 )
 
 
-def _execute(client):
-    return client.post(
-        "/api/checks/execute",
-        json={"query": "Are all pods running?", "timeout": 30, "mode": "monitor"},
-        headers={"X-Check-Name": "test-pod-check"},
-    )
-
-
 @patch("holmes.config.Config.create_toolcalling_llm")
-def test_a_relay_refusal_is_reported_as_a_check_error(
+def test_a_relay_refusal_is_reported_as_a_check_error_without_notification(
     mock_create_toolcalling_llm, client
 ):
     """A check's LLM call runs inside execute_check, which turns any failure
@@ -80,12 +72,28 @@ def test_a_relay_refusal_is_reported_as_a_check_error(
     mock_ai.call.side_effect = RelayRefusal(DISABLED_MESSAGE, 403)
     mock_create_toolcalling_llm.return_value = mock_ai
 
-    response = _execute(client)
+    webhook_url = "https://hooks.example.com/holmes/checks"
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        rsps.add(responses.POST, webhook_url, json={"ok": True}, status=200)
+
+        response = client.post(
+            "/api/checks/execute",
+            json={
+                "query": "Are all pods running?",
+                "mode": "alert",
+                "destinations": [
+                    {"type": "webhook", "config": {"webhook_url": webhook_url}}
+                ],
+            },
+        )
+
+        assert not rsps.calls
 
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "error"
     assert DISABLED_MESSAGE in data["error"]
+    assert data["notifications"] is None
 
 
 @patch("holmes.config.Config.create_toolcalling_llm")
