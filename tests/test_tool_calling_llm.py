@@ -643,6 +643,41 @@ class TestMaxSteps:
         with pytest.raises(Exception, match="Too many LLM calls"):
             ai.call([{"role": "user", "content": "check"}])
 
+    @patch(LIMIT_PATCH, side_effect=_make_context_limiter_passthrough)
+    def test_final_step_instruction_sent_only_on_last_step(
+        self, _mock_limit, make_ai, mock_llm
+    ):
+        """On the last iteration the tools are removed, so a final user message is
+        appended telling the model to answer now. Earlier iterations must not see it."""
+        from holmes.core.tool_calling_llm import FINAL_STEP_INSTRUCTION
+
+        tc = _make_mock_tool_call()
+        resp1 = _make_llm_response(content="step 1", tool_calls=[tc])
+        resp2 = _make_llm_response(content="step 2", tool_calls=[tc])
+        resp3 = _make_llm_response(content="forced final answer", tool_calls=None)
+        mock_llm.completion.side_effect = [resp1, resp2, resp3]
+
+        ai = make_ai(max_steps=3)
+        ai._invoke_llm_tool_call = MagicMock(return_value=_make_tool_call_result())
+
+        result = ai.call([{"role": "user", "content": "check"}])
+
+        assert result.result == "forced final answer"
+        assert result.num_llm_calls == 3
+
+        calls = mock_llm.completion.call_args_list
+        assert len(calls) == 3
+        # Tools removed only on the last call.
+        assert calls[0].kwargs.get("tools") is not None
+        assert calls[1].kwargs.get("tools") is not None
+        assert calls[2].kwargs.get("tools") is None
+        # The instruction is the last user message only on the last call.
+        for call in calls[:2]:
+            last_user = [m for m in call.kwargs["messages"] if m.get("role") == "user"][-1]
+            assert last_user["content"] != FINAL_STEP_INSTRUCTION
+        last_user = [m for m in calls[2].kwargs["messages"] if m.get("role") == "user"][-1]
+        assert last_user["content"] == FINAL_STEP_INSTRUCTION
+
 
 # ---------------------------------------------------------------------------
 # Test 9: response_format passthrough
