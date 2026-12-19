@@ -1073,6 +1073,7 @@ class ToolCallingLLM:
                     tool_name=tool_name,
                     tool_params=tool_params,
                     tool_calls=previous_tool_calls,
+                    schema=tool.parameters if tool else None,
                 )
 
             scope = _bash_prefix_scope(

@@ -37,7 +37,12 @@ from holmes.core.tool_calling_llm import (
     LLMInterruptedError,
     ToolCallingLLM,
 )
-from holmes.core.tools import StructuredToolResult, StructuredToolResultStatus
+from holmes.core.tools import (
+    StructuredToolResult,
+    StructuredToolResultStatus,
+    Tool,
+    ToolParameter,
+)
 from holmes.core.tools_utils.tool_executor import ToolExecutor
 from holmes.core.truncation.input_context_window_limiter import (
     CompactionInsufficientError,
@@ -2178,6 +2183,69 @@ class TestRepeatedCallsAfterOverflowingCompaction:
             compaction_usage=RequestStats(),
             compaction_overflowing_tool_call_ids=overflowing_tool_call_ids,
         )
+
+    @pytest.mark.parametrize(
+        "limits, overflow_ids, safeguards, expected_limits",
+        [
+            (["50", "50"], None, True, [50]),
+            ([50, "50"], None, True, [50]),
+            (["50", 50], None, True, [50]),
+            (["50", "51"], None, True, [50, 51]),
+            (["50", "50"], ["tc_1"], True, [50]),
+            (["50", "50"], [], True, [50, 50]),
+            (["50", "50"], None, False, [50, 50]),
+        ],
+    )
+    def test_repeated_calls_with_coerced_params(
+        self,
+        make_ai,
+        mock_llm,
+        mock_tool_executor,
+        monkeypatch,
+        limits,
+        overflow_ids,
+        safeguards,
+        expected_limits,
+    ):
+        monkeypatch.setattr(
+            "holmes.core.safeguards.TOOL_CALL_SAFEGUARDS_ENABLED", safeguards
+        )
+        executed = []
+
+        class Search(Tool):
+            def get_parameterized_one_liner(self, params):
+                return "Search"
+
+            def _invoke(self, params, context):
+                executed.append(params["limit"])
+                return StructuredToolResult(
+                    status=StructuredToolResultStatus.SUCCESS, params=params, data="ok"
+                )
+
+        mock_tool_executor.get_tool_by_name.return_value = Search(
+            name="search",
+            description="Search",
+            parameters={"limit": ToolParameter(type="integer")},
+        )
+        mock_llm.completion.side_effect = [
+            _make_llm_response(
+                content="",
+                tool_calls=[_make_mock_tool_call(f"tc_{i}", "search", {"limit": limit})],
+            )
+            for i, limit in enumerate(limits, 1)
+        ] + [_make_llm_response()]
+        messages = [{"role": "user", "content": "search"}]
+        passthrough = _make_context_limiter_passthrough(messages)
+        second = passthrough if overflow_ids is None else self._compacted(overflow_ids)
+        with patch(LIMIT_PATCH, side_effect=[passthrough, second, passthrough]):
+            events = list(make_ai().call_stream(msgs=messages))
+
+        assert executed == expected_limits
+        results = _events_of_type(events, StreamEvents.TOOL_RESULT)
+        assert len(results) == 2
+        if len(expected_limits) == 1:
+            assert "already been called" in results[-1].data["result"]["error"]
+            assert results[-1].data["result"]["params"] == {"limit": limits[-1]}
 
     def _run(self, make_ai, mock_llm, overflowing_tool_call_ids):
         same_call = {"command": "cat /tmp/huge.log"}
