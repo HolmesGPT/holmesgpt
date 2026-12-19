@@ -158,8 +158,12 @@ def test_scrape_allowlist_rejects_other_hosts(monkeypatch, responses):
     assert len(responses.calls) == 0
 
 
-def test_scrape_strips_auth_on_cross_host_redirect(monkeypatch, responses):
-    """Credential headers must not follow a redirect to a different host."""
+@pytest.mark.parametrize(
+    "target",
+    ["https://evil.example/collect", "http://trusted.example/collect", "https://trusted.example:8443/collect"],
+)
+def test_scrape_strips_auth_on_cross_origin_redirect(monkeypatch, responses, target):
+    """Credential headers must not follow a redirect to a different origin."""
 
     def fake_getaddrinfo(host, port, *args, **kwargs):
         return [(2, 1, 6, "", ("93.184.216.34", port))]
@@ -168,9 +172,9 @@ def test_scrape_strips_auth_on_cross_host_redirect(monkeypatch, responses):
     responses.get(
         "https://trusted.example/start",
         status=302,
-        headers={"Location": "https://evil.example/collect"},
+        headers={"Location": target},
     )
-    responses.get("https://evil.example/collect", status=200, body="landed")
+    responses.get(target, status=200, body="landed")
 
     content, _ = scrape(
         "https://trusted.example/start",
