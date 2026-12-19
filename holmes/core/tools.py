@@ -27,7 +27,7 @@ from typing import (
     Union,
 )
 
-from jinja2 import Template
+from jinja2 import Template, meta
 from jinja2.exceptions import SecurityError
 from jinja2.sandbox import SandboxedEnvironment
 
@@ -226,6 +226,7 @@ class _ShellSafeOnReadDict(Mapping[str, Any]):
 
 # Blocks `_`-prefixed attributes, so a template can't read `_data` unchecked.
 _TEMPLATE_SANDBOX = SandboxedEnvironment()
+_YAML_RUNTIME_VARIABLES = frozenset({"env", "request_context"})
 
 
 class PrerequisiteCacheMode(str, Enum):
@@ -637,17 +638,18 @@ class YAMLTool(Tool, BaseModel):
         #    if param not in self.parameters:
         #        self.parameters[param] = ToolParameter()
         for param in inferred_params:
-            if param not in self.parameters:
+            if param not in _YAML_RUNTIME_VARIABLES and param not in self.parameters:
                 self.parameters[param] = ToolParameter()
 
     def get_parameterized_one_liner(self, params) -> str:
-        params = sanitize_params(params)
-        if self.user_description:
-            template = Template(self.user_description)
-        else:
-            cmd_or_script = self.command or self.script
-            template = Template(cmd_or_script)  # type: ignore
-        return template.render(params)
+        source = self.user_description or self.command or self.script or ""
+        # Only _build_context supplies these values. Keep them out of display
+        # text, even when a model sends arguments from an older tool schema.
+        if any(name in source for name in _YAML_RUNTIME_VARIABLES):
+            variables = meta.find_undeclared_variables(_TEMPLATE_SANDBOX.parse(source))
+            if _YAML_RUNTIME_VARIABLES.intersection(variables):
+                return self.name
+        return Template(source).render(sanitize_params(params))
 
     def _build_context(
         self, params: dict, request_context: Optional[Dict[str, Any]] = None
