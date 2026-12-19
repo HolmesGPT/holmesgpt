@@ -1,7 +1,9 @@
+CHECK_PACKAGE_FILES="$(cd "$(dirname "$0")/.." && pwd)/scripts/check_package_files.py"
 rm -rf ./tmp
 mkdir ./tmp
 cd ./tmp
 helm package ../holmes
+python3 "$CHECK_PACKAGE_FILES" --root ../holmes ./*.tgz || exit 1
 mkdir holmes
 mv *.tgz ./holmes
 curl https://robusta-charts.storage.googleapis.com/index.yaml > index.yaml

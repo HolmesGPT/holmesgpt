@@ -150,7 +150,7 @@ export LLM_RATE_LIMIT_MAX_WAIT_SECONDS=180
 ## Server Security
 
 ### HOLMES_API_KEY
-**Default:** not set (authentication disabled)
+**Default:** not set (authentication disabled). The Helm chart sets it from the `<release>-holmes-api-auth` Secret, see [Authentication](http-api.md#authentication).
 
 When set, all API requests must include this key via either:
 
@@ -179,6 +179,11 @@ docker run -d \
   -e HOLMES_API_KEY=your-generated-key \
   ...
 ```
+
+### ENABLE_CHAT_API_TOOL_APPROVAL
+**Default:** `false`
+
+Whether `/api/chat` accepts `enable_tool_approval`, `tool_decisions` and `user_id` from the request. When `false`, the three fields are ignored. See [Tool Approval Behavior](http-api.md#tool-approval-behavior).
 
 ### HOLMES_APPROVAL_SIGNING_KEY
 **Default:** not set (an ephemeral key is generated per process at startup)
