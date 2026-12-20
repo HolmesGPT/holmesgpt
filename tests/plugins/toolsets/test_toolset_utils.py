@@ -4,6 +4,7 @@ from freezegun import freeze_time
 
 from holmes.plugins.toolsets.utils import (
     normalize_relative_time,
+    process_timestamps_to_int,
     process_timestamps_to_rfc3339,
     to_unix_ms,
     toolset_name_for_one_liner,
@@ -196,6 +197,13 @@ def test_process_timestamps_to_rfc3339(
 )
 def test_normalize_relative_time(value, expected):
     assert normalize_relative_time(value) == expected
+
+
+@freeze_time("2020-09-14T13:50:40Z")
+@pytest.mark.parametrize("start", [None, -3600, "2020-09-14T12:00:00Z"])
+def test_relative_end_before_epoch_is_rejected(start):
+    with pytest.raises(ValueError):
+        process_timestamps_to_int(start, "-20000d", 3600)
 
 
 @pytest.mark.parametrize(

@@ -143,7 +143,9 @@ def process_timestamps_to_int(
     # A relative string end such as "-1h" means "1h ago", unlike a negative
     # integer end, which is an inversion relative to start (see below)
     if isinstance(end, str) and isinstance(normalized_end, int) and normalized_end < 0:
-        normalized_end = int(time.time()) + normalized_end
+        resolved_end = int(time.time()) + normalized_end
+        # Before the epoch: keep the string so the parser rejects it
+        normalized_end = resolved_end if resolved_end > 0 else end
     end = normalized_end
 
     # If no end_timestamp provided, use current time
