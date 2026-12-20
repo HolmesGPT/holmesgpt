@@ -111,7 +111,9 @@ def normalize_relative_time(
         return int(time.time())
     now_minus = _NOW_MINUS_DURATION_PATTERN.match(stripped)
     if now_minus:
-        return int(time.time()) - duration_string_to_seconds(now_minus.group(1))
+        absolute = int(time.time()) - duration_string_to_seconds(now_minus.group(1))
+        # A value before the epoch would be read as a relative offset downstream
+        return absolute if absolute > 0 else value
     if _RELATIVE_DURATION_PATTERN.match(stripped):
         return -duration_string_to_seconds(stripped[1:])
     return value

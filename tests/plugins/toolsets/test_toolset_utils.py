@@ -184,6 +184,7 @@ def test_process_timestamps_to_rfc3339(
         ("now-7D", "now-7D"),
         ("now+1h", "now+1h"),
         ("now-", "now-"),
+        ("now-20000d", "now-20000d"),
     ],
 )
 def test_normalize_relative_time(value, expected):
