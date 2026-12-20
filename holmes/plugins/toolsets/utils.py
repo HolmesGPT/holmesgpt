@@ -92,6 +92,13 @@ _RELATIVE_DURATION_PATTERN = re.compile(r"^-(\d+[wdhms])+$")
 _NOW_MINUS_DURATION_PATTERN = re.compile(r"^(?i:now)-((?:\d+[wdhms])+)$")
 
 
+def _before_epoch_error(value: str) -> ValueError:
+    return ValueError(
+        f'Time value "{value}" resolves to a time before the Unix epoch '
+        "(1970-01-01T00:00:00Z). Use a shorter duration or an RFC3339 timestamp."
+    )
+
+
 def normalize_relative_time(
     value: Optional[Union[int, str]],
 ) -> Optional[Union[int, str]]:
@@ -103,6 +110,9 @@ def normalize_relative_time(
     integers. "now" becomes the current Unix time, "now-<duration>" becomes
     the absolute Unix time that long ago, and "-<duration>" becomes a negative
     number of seconds. Any other value is returned unchanged.
+
+    Raises ValueError when "now-<duration>" resolves before the Unix epoch:
+    falling back to the date parser could read it as an unrelated date.
     """
     if not isinstance(value, str):
         return value
@@ -113,7 +123,9 @@ def normalize_relative_time(
     if now_minus:
         absolute = int(time.time()) - duration_string_to_seconds(now_minus.group(1))
         # A value before the epoch would be read as a relative offset downstream
-        return absolute if absolute > 0 else value
+        if absolute <= 0:
+            raise _before_epoch_error(value)
+        return absolute
     if _RELATIVE_DURATION_PATTERN.match(stripped):
         return -duration_string_to_seconds(stripped[1:])
     return value
@@ -144,8 +156,9 @@ def process_timestamps_to_int(
     # integer end, which is an inversion relative to start (see below)
     if isinstance(end, str) and isinstance(normalized_end, int) and normalized_end < 0:
         resolved_end = int(time.time()) + normalized_end
-        # Before the epoch: keep the string so the parser rejects it
-        normalized_end = resolved_end if resolved_end > 0 else end
+        if resolved_end <= 0:
+            raise _before_epoch_error(end)
+        normalized_end = resolved_end
     end = normalized_end
 
     # If no end_timestamp provided, use current time

@@ -192,18 +192,26 @@ def test_process_timestamps_to_rfc3339(
         ("now-7D", "now-7D"),
         ("now+1h", "now+1h"),
         ("now-", "now-"),
-        ("now-20000d", "now-20000d"),
     ],
 )
 def test_normalize_relative_time(value, expected):
     assert normalize_relative_time(value) == expected
 
 
+# "-30000101m" would otherwise be parsed by dateutil as 3000-01-01
 @freeze_time("2020-09-14T13:50:40Z")
+@pytest.mark.parametrize("value", ["now-20000d", "now-30000101m"])
+def test_now_minus_duration_before_epoch_is_rejected(value):
+    with pytest.raises(ValueError, match="before the Unix epoch"):
+        normalize_relative_time(value)
+
+
+@freeze_time("2020-09-14T13:50:40Z")
+@pytest.mark.parametrize("end", ["-20000d", "-30000101m"])
 @pytest.mark.parametrize("start", [None, -3600, "2020-09-14T12:00:00Z"])
-def test_relative_end_before_epoch_is_rejected(start):
-    with pytest.raises(ValueError):
-        process_timestamps_to_int(start, "-20000d", 3600)
+def test_relative_end_before_epoch_is_rejected(start, end):
+    with pytest.raises(ValueError, match="before the Unix epoch"):
+        process_timestamps_to_int(start, end, 3600)
 
 
 @pytest.mark.parametrize(
