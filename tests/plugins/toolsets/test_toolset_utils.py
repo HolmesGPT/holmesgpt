@@ -123,6 +123,20 @@ from holmes.plugins.toolsets.utils import (
             "2020-09-14T11:20:40Z",
             "2020-09-14T13:20:40Z",
         ),
+        # "now-<duration>" as start is absolute, not relative to end
+        (
+            "now-7d",
+            "2020-09-13T13:26:40Z",
+            "2020-09-07T13:50:40Z",
+            "2020-09-13T13:26:40Z",
+        ),
+        # "now-<duration>" for both
+        (
+            "now-2h",
+            "now-1h",
+            "2020-09-14T11:50:40Z",
+            "2020-09-14T12:50:40Z",
+        ),
     ],
 )
 def test_process_timestamps_to_rfc3339(
@@ -165,6 +179,11 @@ def test_process_timestamps_to_rfc3339(
         ("1600000000", "1600000000"),
         ("7d", "7d"),
         ("-7x", "-7x"),
+        ("now-7d", 1599486640),
+        (" NOW-1h30m ", 1600086040),
+        ("now-7D", "now-7D"),
+        ("now+1h", "now+1h"),
+        ("now-", "now-"),
     ],
 )
 def test_normalize_relative_time(value, expected):

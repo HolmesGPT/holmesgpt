@@ -88,23 +88,30 @@ def process_timestamps_to_rfc3339(
 
 
 _RELATIVE_DURATION_PATTERN = re.compile(r"^-(\d+[wdhms])+$")
+# Grafana-style "now-7d": only "now" is case-insensitive, units stay lowercase
+_NOW_MINUS_DURATION_PATTERN = re.compile(r"^(?i:now)-((?:\d+[wdhms])+)$")
 
 
 def normalize_relative_time(
     value: Optional[Union[int, str]],
 ) -> Optional[Union[int, str]]:
     """
-    Convert "now" and relative durations such as "-7d" or "-1h30m" to integers.
+    Convert "now", "now-7d" and relative durations such as "-7d" or "-1h30m"
+    to integers.
 
     LLMs often send these forms even though tool params ask for RFC3339 or
-    integers. "now" becomes the current Unix time and "-<duration>" becomes a
-    negative number of seconds. Any other value is returned unchanged.
+    integers. "now" becomes the current Unix time, "now-<duration>" becomes
+    the absolute Unix time that long ago, and "-<duration>" becomes a negative
+    number of seconds. Any other value is returned unchanged.
     """
     if not isinstance(value, str):
         return value
     stripped = value.strip()
     if stripped.lower() == "now":
         return int(time.time())
+    now_minus = _NOW_MINUS_DURATION_PATTERN.match(stripped)
+    if now_minus:
+        return int(time.time()) - duration_string_to_seconds(now_minus.group(1))
     if _RELATIVE_DURATION_PATTERN.match(stripped):
         return -duration_string_to_seconds(stripped[1:])
     return value
@@ -122,7 +129,8 @@ def process_timestamps_to_int(
     - Integer timestamps (Unix time)
     - RFC3339 formatted timestamps
     - Negative integers as relative time from the other timestamp
-    - "now" and relative durations such as "-7d" (see normalize_relative_time)
+    - "now", "now-7d" and relative durations such as "-7d"
+      (see normalize_relative_time)
     - Auto-inversion if start is after end
 
     Returns:
