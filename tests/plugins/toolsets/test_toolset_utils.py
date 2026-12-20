@@ -130,6 +130,13 @@ from holmes.plugins.toolsets.utils import (
             "2020-09-07T13:50:40Z",
             "2020-09-13T13:26:40Z",
         ),
+        # Relative duration as end with an absolute start is relative to now
+        (
+            "2020-09-14T11:50:40Z",
+            "-1h",
+            "2020-09-14T11:50:40Z",
+            "2020-09-14T12:50:40Z",
+        ),
         # "now-<duration>" for both
         (
             "now-2h",

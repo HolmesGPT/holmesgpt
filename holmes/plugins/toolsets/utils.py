@@ -132,14 +132,19 @@ def process_timestamps_to_int(
     - RFC3339 formatted timestamps
     - Negative integers as relative time from the other timestamp
     - "now", "now-7d" and relative durations such as "-7d"
-      (see normalize_relative_time)
+      (see normalize_relative_time); a relative duration end is relative to now
     - Auto-inversion if start is after end
 
     Returns:
     Tuple of (start_timestamp, end_timestamp)
     """
     start = normalize_relative_time(start)
-    end = normalize_relative_time(end)
+    normalized_end = normalize_relative_time(end)
+    # A relative string end such as "-1h" means "1h ago", unlike a negative
+    # integer end, which is an inversion relative to start (see below)
+    if isinstance(end, str) and isinstance(normalized_end, int) and normalized_end < 0:
+        normalized_end = int(time.time()) + normalized_end
+    end = normalized_end
 
     # If no end_timestamp provided, use current time
     if not end or end == "0" or end == 0:
