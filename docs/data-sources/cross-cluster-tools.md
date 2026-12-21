@@ -33,7 +33,7 @@ By default, only the toolsets that are **useful exclusively inside a cluster** a
 
 Only a toolset that Holmes runs in the cluster can be exposed. Holmes in a cluster never loads a toolset meant for the Holmes CLI only, such as `cilium/core` or `inspektor-gadget/node`. A toolset whose prerequisite needs a program the Holmes image doesn't include, such as `oc` for the `openshift/*` toolsets or `vela` for `kubevela/core`, never becomes healthy with the standard image.
 
-`helm/core` is a useful toolset to opt in: it reads the Helm releases of the executor's cluster. It needs the permission in the example below; the [Helm toolset page](builtin-toolsets/helm.md#configuration) says what that grants and how to narrow it. Exposing `helm/core` lets other clusters read release values through it.
+`helm/core` is a useful toolset to opt in: it reads the Helm releases of the executor's cluster. It needs the permission in the example below; the [Helm toolset page](builtin-toolsets/helm.md#configuration) says what that grants and how to narrow it. Exposing `helm/core` lets other clusters read release values, which can include credentials, through it.
 
 Location-agnostic toolsets (a Grafana Cloud or Datadog endpoint reachable from anywhere) are **not** exposed by default: the caller can query those directly, so proxying them through another cluster only adds latency. You can still opt one in.
 
@@ -140,7 +140,7 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 ## Requirements and limits
 
 - **Robusta platform required.** Each executor cluster runs a Holmes instance connected to the Robusta platform; the platform routes the calls. This is not available for standalone / CLI-only Holmes.
-- **Which clusters are targets.** The **Eligible Agents** list on **Settings → MCP Server** and on **Settings → Multi-Agent** (admins only) shows which clusters are targets and, for the others, what to change, such as the Holmes version to upgrade to.
+- **Which clusters are targets.** The **Eligible Agents** list on **Settings → MCP Server** and **Settings → Multi-Agent**, both for admins only, shows which clusters are targets and, for the others, what to change, such as the Holmes version to upgrade to.
 - **Permissions.** On accounts with RBAC enabled, a user must hold **`MA_HOLMES_CHAT`** on the target cluster; clusters the user can't access never appear as targets.
 - **No approval prompt.** Tools listed in a toolset's `approval_required_tools` are never offered to other clusters, and `bash` runs **pre-approved** commands only; any other command is denied. Holmes doesn't otherwise check what a tool does, so only expose toolsets whose tools you're willing to let every cluster in the account run — and, with Robusta MCP Server on, any API key with `Robusta AI:Write`.
 - **Result size.** Remote tool results are returned inline and capped at **1&nbsp;MB**. Oversized results fail with a "narrow the query" error — reduce the time range, tighten filters, or lower the limit.
@@ -150,7 +150,7 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 A cluster or tool you expect is missing from the caller's `remote_*` tools, or from `list_available_clusters`:
 
 - **The toolset isn't healthy on the executor.** Only enabled toolsets whose prerequisites pass are exposed — for example, `kubernetes/live-metrics` needs metrics-server. Check the executor's toolset status in the Robusta UI or its Holmes logs.
-- **The executor isn't a target.** Find it in the **Eligible Agents** list (see [Requirements and limits](#requirements-and-limits)) and do what the list says, such as upgrading it to the Holmes version it names.
+- **The executor doesn't serve the tool.** Find it in the **Eligible Agents** list (see [Requirements and limits](#requirements-and-limits)) and do what the list says, such as upgrading it to the Holmes version it names.
 - **The account setting is off** for the way you're calling (see [Two ways to use it](#two-ways-to-use-it)), or the user lacks `MA_HOLMES_CHAT` on the executor cluster.
 - **The tool is in `approval_required_tools`**, or the instance isn't exposed (see [Prometheus and other multi-instance toolsets](#prometheus-and-other-multi-instance-toolsets)).
 - **The change hasn't propagated yet.** Allow about 6 minutes after the executor restarts.
