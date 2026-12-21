@@ -3,7 +3,7 @@
 By enabling this toolset, HolmesGPT will be able to troubleshoot Crossplane-managed infrastructure by inspecting providers, compositions, claims, composite resources, and managed resources across the full resource hierarchy.
 
 !!! note "This cluster only"
-    This toolset reads only the cluster the Holmes agent runs in. To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+    This toolset reads only the cluster the Holmes agent runs in (the CLI uses your current kubeconfig context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
 
 ## Prerequisites
 

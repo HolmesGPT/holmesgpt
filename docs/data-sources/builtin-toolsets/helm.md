@@ -6,7 +6,7 @@
 By enabling this toolset, HolmesGPT will be able to provide read access to a cluster's Helm charts and releases.
 
 !!! note "This cluster only"
-    This toolset reads only the cluster the Holmes agent runs in. To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+    This toolset reads only the cluster the Holmes agent runs in (the CLI uses your current kubeconfig context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
 
 ## Configuration
 

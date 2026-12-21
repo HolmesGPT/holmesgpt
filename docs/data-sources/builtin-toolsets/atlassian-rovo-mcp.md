@@ -170,7 +170,7 @@ If Holmes reports that it has no tool for this, or you see `Tool getVisibleJiraP
 
 ## When Holmes searches Jira
 
-Holmes's own prompts add no step that searches Jira for past tickets, and the MCP toolset adds no instructions of its own. Without `llm_instructions`, the Jira tools are available during an investigation and Holmes searches Jira only when your question, your other instructions or runbooks, or the tools' own descriptions lead it to. The `llm_instructions` in the [configuration](#configuration) above are what make Holmes search for tickets with the same symptoms before it concludes. Holmes adds them to its prompt whenever the toolset is enabled. Edit them to change when Holmes looks at Jira.
+Holmes's own prompts add no step that searches Jira for past tickets, and the MCP toolset adds no instructions of its own. Without `llm_instructions`, the Jira tools are available during an investigation and Holmes searches Jira only when your question, your other instructions or runbooks, or the tools' own descriptions lead it to. The `llm_instructions` in the [configuration](#configuration) above are what make Holmes search for tickets with the same symptoms before it concludes. Holmes adds them to its investigation prompt whenever the toolset is enabled. Edit them to change when Holmes looks at Jira.
 
 ## Common Use Cases
 

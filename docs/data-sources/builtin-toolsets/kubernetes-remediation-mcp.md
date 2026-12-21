@@ -13,7 +13,7 @@ The Kubernetes Remediation MCP server is what lets Holmes **act on your cluster*
 It runs **alongside** your existing [built-in Kubernetes toolset](kubernetes.md) (which already covers `get`/`describe`/`logs`), extending Holmes from read-only investigation to investigation **and** remediation — with every mutating action gated behind human approval.
 
 !!! note "This cluster only"
-    The server runs in the cluster where the Holmes agent is deployed and reads and acts on only that cluster. To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+    The server runs in the cluster where the Holmes agent is deployed and reads and acts on only that cluster. Through [Cross-Cluster Tools](../cross-cluster-tools.md), other clusters can call its read-only tools. `run_kubectl_command` needs approval, so it is never offered to them.
 
 !!! info "What this adds over the built-in Kubernetes toolset"
 
