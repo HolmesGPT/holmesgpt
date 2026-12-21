@@ -18,7 +18,7 @@ HTTP connectors are configured using `type: http` in your toolsets configuration
 
 ### Basic Structure
 
-```yaml-toolset-config {secret-qualifier=basic}
+```yaml-toolset-config
 toolsets:
   confluence-api:
     type: http
@@ -129,7 +129,9 @@ password: "{{ env.CONFLUENCE_API_KEY }}"
 
 This example shows how to use an HTTP connector with Atlassian Confluence to search pages and retrieve content.
 
-```yaml-toolset-config
+In Kubernetes, this reuses the `holmes-api-toolsets` secret created in the [Basic Structure](#basic-structure) section above.
+
+```yaml-toolset-config {reuse}
 toolsets:
   confluence-api:
     type: http
@@ -157,10 +159,6 @@ toolsets:
       To get parent page information, use the expand parameter: `?expand=ancestors`
       The ancestors array will contain the parent page details.
 ---
-secret:
-  - --from-literal=CONFLUENCE_USER="your-email@example.com"
-  - --from-literal=CONFLUENCE_API_KEY="your-api-token"
-  - --from-literal=CONFLUENCE_BASE_URL="https://yourcompany.atlassian.net"
 cli: |
   **Create toolsets.yaml:**
 
