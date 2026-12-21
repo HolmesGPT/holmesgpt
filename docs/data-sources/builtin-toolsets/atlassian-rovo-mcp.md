@@ -168,6 +168,10 @@ holmes ask "List the Jira projects I have access to"
 
 If Holmes reports that it has no tool for this, or you see `Tool getVisibleJiraProjects not found`, your token is missing the scope — or is a classic token. Recheck the [prerequisites](#prerequisites).
 
+## When Holmes searches Jira
+
+Holmes has no built-in step that searches Jira for past tickets: none of its prompts mentions it, and the MCP toolset adds no instructions of its own. Without `llm_instructions`, the Jira tools are available during an investigation, but nothing directs Holmes to search for related tickets. The `llm_instructions` in the [configuration](#configuration) above are what make Holmes search for tickets with the same symptoms before it concludes. Holmes adds them to its prompt whenever the toolset is enabled. Edit them to change when Holmes looks at Jira.
+
 ## Common Use Cases
 
 ```bash

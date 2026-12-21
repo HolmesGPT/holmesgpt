@@ -5,6 +5,9 @@
 !!! info "Enabled by Default"
     This toolset is enabled by default and should typically remain enabled.
 
+!!! note "This cluster only"
+    These toolsets read only the cluster the Holmes agent runs in. To use them in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+
 By enabling this toolset, HolmesGPT will be able to describe and find OpenShift resources like projects, routes, deployment configs, build configs, and other OpenShift-specific resources using the `oc` command.
 
 ### Prerequisites

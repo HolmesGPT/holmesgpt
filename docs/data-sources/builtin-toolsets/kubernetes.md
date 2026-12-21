@@ -2,6 +2,9 @@
 
 --8<-- "snippets/kubernetes_toolset_picker.md"
 
+!!! note "Covers only the cluster Holmes runs in"
+    The built-in Kubernetes toolsets read the cluster the Holmes agent runs in (the CLI uses your current kubeconfig context). To investigate another cluster, run a Holmes agent in it and let the agents work together through [Cross-Cluster Tools](../cross-cluster-tools.md) (requires the Robusta platform), or use the [Kubernetes MCP server](kubernetes-mcp.md#multiple-clusters-mounted-kubeconfig) with a kubeconfig that lists the clusters. Amazon ECS is not part of this toolset: query it through the [AWS MCP server](aws.md).
+
 ## Toolsets
 
 ### Core
