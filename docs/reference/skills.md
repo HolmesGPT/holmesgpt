@@ -35,10 +35,10 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
 The Secret commands below read the token from a file, which keeps it out of shell history. Write the file without a trailing newline, since `kubectl create secret --from-file` keeps it in the value and Holmes sends the value as is, which fails authentication:
 
 ```bash
-printf 'Token: '; IFS= read -rs TOKEN && (umask 077; rm -f pat-file && printf '%s' "$TOKEN" > pat-file); unset TOKEN
+printf 'Token: '; rm -f pat-file; IFS= read -rs TOKEN && (umask 077; printf '%s' "$TOKEN" > pat-file); unset TOKEN
 ```
 
-Then pass it as `--from-file=token=pat-file`. Delete the file once the Secret exists.
+Then pass it as `--from-file=token=pat-file`. In the chart tabs, delete the file once the Secret exists.
 
 === "Holmes Helm Chart"
 
@@ -271,6 +271,8 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
         username: x-token-auth
         token_env: BITBUCKET_SKILLS_TOKEN   # env var holding the token; omit for public repos
     ```
+
+    Write the token to `pat-file` as shown under [Using a Personal Access Token](#using-a-personal-access-token), then:
 
     ```bash
     export BITBUCKET_SKILLS_TOKEN="$(cat pat-file)"

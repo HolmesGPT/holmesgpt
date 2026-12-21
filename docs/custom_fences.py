@@ -85,7 +85,7 @@ Above a yaml-helm-values fence, which has no CLI tab, it reads "Reuses the ...".
 Fields, declared in `ToolsetConfigFields` and `HelmValuesFields`. Each is optional, and a field
 that is written has a value.
 
-- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret. A value containing `<` or `>` must be written quoted.
+- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret. A value is wholly single- or double-quoted, or a plain token of letters, digits and `_./$-`.
   One for a derived key sets the value the page shows; one for a key the values never reference as
   `{{ env.X }}` (a variable the tool reads from the environment) adds it, after the derived keys.
 - `named-secrets`: secrets the values name themselves, which are not listed in
@@ -289,14 +289,15 @@ CLI_INCLUDE_INDENT = "  "
 SNIPPETS_BASE = Path(__file__).resolve().parent
 # The line of a deployment fence body that ends the values and starts its fields.
 FIELDS_SEPARATOR = "---"
-# A key of a secret, as one argument of `kubectl create secret generic`. A value with `<` or `>`
-# must be wholly quoted, since a shell reads them outside quotes as redirections. A double-quoted
+# A key of a secret, as one argument of `kubectl create secret generic`. A value is wholly quoted,
+# or a plain token of letters, digits and `_./$-`, since a shell reads any other character outside
+# quotes (a space, `<`, `>`, `;`, `|`, `&`, a quote) as syntax. A double-quoted
 # value may hold a `$(...)` whose own quotes nest.
 SECRET_ARGUMENT_RE = re.compile(
     r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)="
     r"(?P<value>'[^']*'"
     r'|"(?:[^"\\$]|\\.|\$(?!\()|\$\((?:[^()"]|"[^"]*")*\))*"'
-    r"|[^'\"<>\s][^'\"<>]*)"
+    r"|[A-Za-z0-9_./$-]+)"
 )
 # The chart values that are also Holmes config, which a derived CLI tab shows.
 CLI_CONFIG_KEYS = frozenset({"toolsets", "mcp_servers"})
