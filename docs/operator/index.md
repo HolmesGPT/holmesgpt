@@ -50,7 +50,6 @@ Before installing Holmes Operator, ensure you have:
 Add the operator configuration to your existing `values.yaml` file:
 
 ```yaml-helm-values
-# values.yaml
 operator:
   enabled: true  # Enable the operator deployment
 
@@ -71,18 +70,7 @@ For a complete list of configuration options, see the [Configuration](configurat
 
 ### 2. Install or Upgrade Holmes with Operator
 
-If this is a new installation:
-
-```bash
-helm install holmes robusta/holmes -f values.yaml
-```
-
-If upgrading an existing installation:
-
-```bash
-helm repo update
-helm upgrade holmes robusta/holmes -f values.yaml
-```
+Run the install or upgrade command shown on the tab for your chart in step 1, after `helm repo update`.
 
 ### 3. Verify Installation
 

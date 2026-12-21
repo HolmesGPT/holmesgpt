@@ -246,7 +246,7 @@ secret:
 
 For multi-tenant Prometheus-compatible backends such as Grafana Mimir, where one URL serves many tenants and the tenant is chosen per request by a header (e.g. `X-Scope-OrgID`), and the tenant to query is the value of a Kubernetes label on the investigated resource, use the dedicated `prometheus/multi-tenant-metrics` toolset instead of `prometheus/metrics`.
 
-```yaml-helm-values
+```yaml-toolset-config
 toolsets:
     prometheus/multi-tenant-metrics:
         enabled: true
@@ -262,7 +262,7 @@ toolsets:
 
 This toolset replaces `prometheus/metrics` for this use case and exposes tools with the same names. Disable `prometheus/metrics` in the same deployment (it is enabled by default in the Helm chart), or one toolset's tools will replace the other's:
 
-```yaml-helm-values
+```yaml-toolset-config
 toolsets:
     prometheus/metrics:
         enabled: false

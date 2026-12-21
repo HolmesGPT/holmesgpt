@@ -146,7 +146,7 @@ After installation, test the service with a simple API call:
 kubectl port-forward svc/holmes-holmes 8080:80
 
 # If you used a different release name or namespace:
-# kubectl port-forward svc/{your-release-name}-holmes 8080:80 -n <namespace>
+# kubectl port-forward svc/{your-release-name}-holmes 8080:80 -n {your-namespace}
 
 # Test with a basic question using a model name from your modelList
 curl -X POST http://localhost:8080/api/chat \
@@ -207,7 +207,7 @@ Use the release name you installed with; `helm list -A` shows it.
 
 ```bash
 helm repo update
-helm upgrade holmes robusta/holmes -f values.yaml
+helm upgrade holmes robusta/holmes -f values.yaml -n <namespace>
 ```
 
 > **Note**: The chart's [NetworkPolicy](../reference/helm-configuration.md#network-policy) limits the Holmes API to the Robusta runner and the Holmes operator, so add any other caller to `networkPolicy.additionalIngressRules` before upgrading.

@@ -131,7 +131,7 @@ modelList:
 
 Control which capabilities HolmesGPT has access to:
 
-```yaml-helm-values
+```yaml-toolset-config
 toolsets:
   kubernetes/core:
     enabled: true      # Core Kubernetes functionality
@@ -219,7 +219,7 @@ Holmes also enforces a separate **per-subprocess** virtual memory cap on every t
 
 Enable or disable specific toolsets:
 
-```yaml-helm-values
+```yaml-toolset-config
 toolsets:
   kubernetes/core:
     enabled: true      # Core Kubernetes functionality
@@ -316,7 +316,6 @@ toolsets:
 ### Multiple AI Providers Setup
 
 ```yaml-helm-values
-# values.yaml
 additionalEnvVars:
   - name: OPENAI_API_KEY
     valueFrom:
@@ -404,7 +403,6 @@ modelList:
 ### OpenShift Setup
 
 ```yaml-helm-values
-# values.yaml
 openshift: true
 createServiceAccount: true
 
