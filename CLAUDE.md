@@ -287,7 +287,7 @@ When adding a new toolset or integration, update all of the following pages to k
    - Each of its deployment tab groups is a `yaml-toolset-config` or `yaml-helm-values` fence (the forms are in the docstring of `docs/custom_fences.py`); `tests/docs` fails on a group written by hand and checks each fence's tabs against the standard shape
    - A code block's language is one of `CODE_LANGUAGES` in `docs/custom_fences.py`; any other fails the build, naming the page and line
 5. `docs/data-sources/multi-instance-toolsets.md` — "Toolsets that support multiple instances", when the toolset accepts `instances:`
-6. `docs/data-sources/database-connectors.md` — Database table, when the toolset connects to a database
+6. `docs/data-sources/database-connectors.md` — the "Supported Databases" table when the toolset connects to a database, and "Specialized Database Toolsets" when the toolset is not `type: database`
 7. Add a logo image to `images/integration_logos/` if one is available
 
 ## Debugging CLI / Rich Live Display Issues
@@ -788,7 +788,7 @@ When asked about content from the HolmesGPT documentation website (https://holme
 
 The docs site uses the `awesome-nav` plugin. Navigation is controlled by `.nav.yml` files in each `docs/` subdirectory, **not** by the `nav:` section in `mkdocs.yml`. When adding a new docs page, you must add it to the `.nav.yml` file in the corresponding directory (e.g., `docs/reference/.nav.yml` for reference pages).
 
-Every non-Markdown file under `docs/` is copied to the published site as is, unless MkDocs skips it (dotfiles such as `.nav.yml`) or `exclude_docs` in `mkdocs.yml` names it. Python files (the fence and hook modules such as `docs/custom_fences.py`) are excluded by its `*.py` pattern; any other build-only file needs its own entry there.
+Markdown pages under `docs/` are published whether or not a `.nav.yml` lists them. Every non-Markdown file under `docs/` is copied to the published site as is, unless MkDocs skips it (dotfiles such as `.nav.yml`) or `exclude_docs` in `mkdocs.yml` names it. Python files (the fence and hook modules such as `docs/custom_fences.py`) are excluded by its `*.py` pattern; any other build-only file needs its own entry there.
 
 ## Updating References When Docs Pages Change
 
