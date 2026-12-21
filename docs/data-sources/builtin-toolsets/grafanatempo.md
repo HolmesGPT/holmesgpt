@@ -125,7 +125,7 @@ config: |
 
 ### SSL Verification
 
-Holmes verifies the server's TLS certificate by default (`verify_ssl: true`). For a self-signed certificate or a private CA, trust that certificate or CA with the chart's `certificate` value, or the `CERTIFICATE` environment variable in the CLI (see [`CERTIFICATE`](../../reference/environment-variables.md#certificate)), which keeps verification on. `verify_ssl: false` is the last-resort opt-out: Holmes then sends its requests without checking the server's identity, so a man-in-the-middle can read it. Use it only over a network you trust.
+Holmes verifies the server's TLS certificate by default (`verify_ssl: true`). For a self-signed certificate or a private CA, trust that certificate or CA with the chart's `certificate` value, or the `CERTIFICATE` environment variable in the CLI (see [`CERTIFICATE`](../../reference/environment-variables.md#certificate)), which keeps verification on. `verify_ssl: false` is the last-resort opt-out: Holmes then sends its requests without checking the server's identity, so a man-in-the-middle can read them and any credentials they carry. Use it only over a network you trust.
 
 ```yaml-toolset-config
 toolsets:

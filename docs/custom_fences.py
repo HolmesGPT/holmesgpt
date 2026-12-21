@@ -290,9 +290,13 @@ SNIPPETS_BASE = Path(__file__).resolve().parent
 # The line of a deployment fence body that ends the values and starts its fields.
 FIELDS_SEPARATOR = "---"
 # A key of a secret, as one argument of `kubectl create secret generic`. A value with `<` or `>`
-# must be quoted, since a shell reads them as redirections.
+# must be wholly quoted, since a shell reads them outside quotes as redirections. A double-quoted
+# value may hold a `$(...)` whose own quotes nest.
 SECRET_ARGUMENT_RE = re.compile(
-    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)=(?P<value>['\"].*|[^'\"<>\s][^<>]*)"
+    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)="
+    r"(?P<value>'[^']*'"
+    r'|"(?:[^"\\$]|\\.|\$(?!\()|\$\((?:[^()"]|"[^"]*")*\))*"'
+    r"|[^'\"<>\s][^'\"<>]*)"
 )
 # The chart values that are also Holmes config, which a derived CLI tab shows.
 CLI_CONFIG_KEYS = frozenset({"toolsets", "mcp_servers"})

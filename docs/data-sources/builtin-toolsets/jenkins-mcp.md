@@ -52,7 +52,7 @@ mcp_servers:
       mode: streamable-http
       headers:
         Authorization: "Basic {{ env.JENKINS_AUTH_TOKEN }}"
-      verify_ssl: true  # For a self-signed certificate, trust it with the chart's `certificate` value instead; false sends credentials unverified
+      verify_ssl: true  # For a self-signed certificate, trust it with the chart's `certificate` value or the CLI's `CERTIFICATE` variable instead; false sends credentials unverified
     icon_url: "https://cdn.simpleicons.org/jenkins/D24939"
     llm_instructions: |
       When investigating build failures, start with recent build status and then examine console output.

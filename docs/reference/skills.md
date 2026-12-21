@@ -35,7 +35,7 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
 The Secret commands below read the token from a file, which keeps it out of shell history. Write the file without a trailing newline, since `kubectl create secret --from-file` keeps it in the value and Holmes sends the value as is, which fails authentication:
 
 ```bash
-(umask 077; read -rsp 'Token: ' TOKEN && printf '%s' "$TOKEN" > pat-file); unset TOKEN
+printf 'Token: '; IFS= read -rs TOKEN && (umask 077; rm -f pat-file && printf '%s' "$TOKEN" > pat-file); unset TOKEN
 ```
 
 Then pass it as `--from-file=token=pat-file`. Delete the file once the Secret exists.
@@ -107,7 +107,7 @@ Then pass it as `--from-file=token=pat-file`. Delete the file once the Secret ex
     ```
 
     ```bash
-    export GITHUB_SKILLS_TOKEN='<PAT>'
+    export GITHUB_SKILLS_TOKEN="$(cat pat-file)"
     holmes ask "why is my pod crashing?"
     ```
 
@@ -273,7 +273,7 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
     ```
 
     ```bash
-    export BITBUCKET_SKILLS_TOKEN='<repository-access-token>'
+    export BITBUCKET_SKILLS_TOKEN="$(cat pat-file)"
     holmes ask "why is my pod crashing?"
     ```
 
