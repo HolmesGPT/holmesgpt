@@ -65,7 +65,10 @@ def download_results(run_id: str, repo: str) -> Path:
     with zipfile.ZipFile(io.BytesIO(gh_api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"))) as archive:
         member = next((n for n in archive.namelist() if Path(n).name == RESULTS_FILE), None)
         if not member:
-            sys.exit(f"Artifact {artifact['id']} contains no {RESULTS_FILE}")
+            sys.exit(
+                f"Run {run_id} did not publish {RESULTS_FILE}: its artifact holds reports only. "
+                f"Pass a path to the {RESULTS_FILE} written by a local run of the same benchmark."
+            )
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(archive.read(member))
     return target

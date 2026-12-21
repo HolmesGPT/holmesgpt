@@ -129,9 +129,9 @@ def test_latency_table_skips_infra_errors():
 def test_infra_errors_section_lists_each_error():
     section = generate_infra_errors_section(_results())
     assert "## Provider Errors and Timeouts" in section
-    assert "| ⚠️ | 30_nf | qwen | `NotFoundError`: litellm.NotFoundError" in section
-    assert "| ⚠️ | 31_up | qwen | `BadRequestError`:" in section
-    assert "| ⏱️ | 32_to | qwen | `Timeout`:" in section
+    assert "| ⚠️ | 30_nf | qwen | `NotFoundError` |" in section
+    assert "| ⚠️ | 31_up | qwen | `BadRequestError` |" in section
+    assert "| ⏱️ | 32_to | qwen | `Timeout` |" in section
     assert "20_fail" not in section
 
 
