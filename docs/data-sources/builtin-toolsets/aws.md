@@ -29,14 +29,22 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
     chmod +x enable-oidc-provider.sh setup-irsa.sh
 
     # 1. Enable OIDC provider for your EKS cluster (if not already enabled)
-    ./enable-oidc-provider.sh --cluster-name YOUR_CLUSTER_NAME --region YOUR_REGION
+    # This script takes no flags: it reads the CLUSTER_NAME and AWS_REGION environment variables
+    CLUSTER_NAME=YOUR_CLUSTER_NAME AWS_REGION=YOUR_REGION ./enable-oidc-provider.sh
 
     # 2. Create the IAM policy and role, trusting the Holmes service account
+    # --cluster-name is the EKS cluster Holmes runs in
     # --namespace must match the namespace where Holmes is deployed
     ./setup-irsa.sh --cluster-name YOUR_CLUSTER_NAME --region YOUR_REGION --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account
     ```
 
-    The script outputs the role ARN at the end. Save it for Step 2:
+    Both scripts need the AWS CLI and [eksctl](https://eksctl.io/installation/) (the latter only to create the cluster's IAM OIDC provider). `enable-oidc-provider.sh` checks that the cluster exists, then creates and associates the cluster's IAM OIDC provider with `eksctl utils associate-iam-oidc-provider`. `setup-irsa.sh` creates the same provider if it is still missing, and then:
+
+    - creates the IAM policy `holmes-aws-mcp-policy` from `aws-mcp-iam-policy.json` (the file must sit next to the script), or reuses it if it already exists
+    - creates the IAM role `holmes-aws-mcp-role-YOUR_CLUSTER_NAME`, adding a numeric suffix (`-1`, `-2`, ...) if that name is taken, with a trust policy that lets only `YOUR_NAMESPACE/YOUR_RELEASE-holmes-service-account` assume it
+    - attaches the policy to the role
+
+    It does not annotate the service account; you do that in Step 2. The script outputs the role ARN at the end. Save it for Step 2:
     ```
     Role ARN: arn:aws:iam::123456789012:role/holmes-aws-mcp-role-YOUR_CLUSTER_NAME
     ```
@@ -172,6 +180,18 @@ cli: |
   ```
 ```
 
+!!! note "EKS Pod Identity instead of IRSA"
+    EKS Pod Identity works in place of IRSA for a single account. Holmes signs requests with the credentials from boto3's default credential chain (`aws_session()` in `holmes/plugins/toolsets/mcp/aws_mcp.py`), which includes the container credential provider that EKS Pod Identity uses ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-how-it-works.html)). Holmes's dependency range (`boto3 ^1.34.145`) is above the minimum botocore version that supports it (1.34.41, [AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
+
+    To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. Instead:
+
+    1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
+    2. Create the IAM role with a trust policy for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
+    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)): `aws eks create-pod-identity-association --cluster-name YOUR_CLUSTER_NAME --role-arn ROLE_ARN --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account`
+    4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
+
+    The helper scripts only set up IRSA.
+
 **Step 3: Verify the deployment**
 
 In Kubernetes, Holmes logs the IAM identity it authenticated with:
@@ -304,7 +324,7 @@ mcpAddons:
           role_arn: "arn:aws:iam::222222222222:role/EKSMultiAccountMCPRole"
           description: "Production account"
           # Instead of the pod token, assume this role from another profile's credentials
-          # (or set credential_source, e.g. EcsContainer for EKS Pod Identity):
+          # (or set credential_source: EcsContainer to use EKS Pod Identity credentials):
           # source_profile: dev
       llm_account_descriptions: |
         dev is the development account and contains the development resources.
