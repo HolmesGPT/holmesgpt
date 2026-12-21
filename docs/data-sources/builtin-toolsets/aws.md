@@ -4,7 +4,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 
 ## Overview
 
-- **Helm users**: Holmes authenticates on its own service account with IRSA (IAM Roles for Service Accounts) or, for a single account, [EKS Pod Identity](#eks-pod-identity-instead-of-irsa)
+- **Helm users**: Holmes authenticates on its own service account with IRSA (IAM Roles for Service Accounts) or EKS Pod Identity (see the note under Step 2)
 - **CLI users**: Holmes uses your local AWS credentials (`~/.aws`, environment variables or a named profile)
 
 !!! warning "Migrating from the AWS API MCP server pod"
@@ -181,7 +181,7 @@ cli: |
 ```
 
 !!! note "EKS Pod Identity instead of IRSA"
-    EKS Pod Identity works in place of IRSA for a single account. Holmes signs requests with the AWS SDK's default credential chain, which includes the container credential provider that EKS Pod Identity uses; the SDK version Holmes ships is above the minimum that supports it ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
+    EKS Pod Identity works in place of IRSA. Holmes signs requests with the AWS SDK's default credential chain, which includes the container credential provider that EKS Pod Identity uses; the SDK version Holmes ships is above the minimum that supports it ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
 
     To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. Instead:
 
@@ -189,6 +189,8 @@ cli: |
     2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
     3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)): `aws eks create-pod-identity-association --cluster-name YOUR_CLUSTER_NAME --role-arn ROLE_ARN --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account`
     4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
+
+    For several accounts, keep Pod Identity for the Holmes pod and set `credential_source: EcsContainer` on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), so each profile assumes its `role_arn` from the Pod Identity credentials. `setup-multi-account-iam.sh` writes OIDC (IRSA) trust policies, so each target role instead needs a trust policy for the Pod Identity role, as in [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html).
 
     The helper scripts only set up IRSA.
 
