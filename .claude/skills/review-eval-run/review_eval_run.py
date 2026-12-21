@@ -53,19 +53,28 @@ def gh_api(path: str) -> bytes:
 
 
 def download_results(run_id: str, repo: str) -> Path:
-    """Fetch eval_results.json from the run's eval-results-<run_id> artifact (cached)."""
-    target = Path(tempfile.gettempdir()) / "review-eval-run" / run_id / RESULTS_FILE
-    if target.exists():
-        return target
+    """Fetch a run's results from its eval-results-<run_id> artifact (cached).
+
+    The artifact holds the markdown benchmark reports; eval_results.json is used
+    when an older artifact still carries it.
+    """
+    cache_dir = Path(tempfile.gettempdir()) / "review-eval-run" / run_id
+    cached = sorted(cache_dir.glob("*")) if cache_dir.exists() else []
+    if cached:
+        return cached[0]
     artifacts = json.loads(gh_api(f"repos/{repo}/actions/runs/{run_id}/artifacts"))["artifacts"]
     artifact = next((a for a in artifacts if a["name"] == f"eval-results-{run_id}"), None)
     if not artifact or artifact.get("expired"):
         names = ", ".join(a["name"] for a in artifacts) or "none"
         sys.exit(f"Run {run_id} has no unexpired eval-results-{run_id} artifact (artifacts: {names})")
     with zipfile.ZipFile(io.BytesIO(gh_api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"))) as archive:
-        member = next((n for n in archive.namelist() if Path(n).name == RESULTS_FILE), None)
+        names = archive.namelist()
+        member = next((n for n in names if Path(n).name == RESULTS_FILE), None) or next(
+            (n for n in names if Path(n).name.endswith("-benchmark-results.md")), None
+        )
         if not member:
-            sys.exit(f"Artifact {artifact['id']} contains no {RESULTS_FILE}")
+            sys.exit(f"Artifact {artifact['id']} contains no {RESULTS_FILE} or benchmark report")
+        target = cache_dir / Path(member).name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(archive.read(member))
     return target

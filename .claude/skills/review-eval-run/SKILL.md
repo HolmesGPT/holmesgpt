@@ -10,11 +10,11 @@ Goal: separate real model failures from broken evals, harness bugs and judge mis
 
 ## Step 1: Get the inputs and run the checks
 
-The run's pytest report (`eval_results.json`, in the `eval-results-<run_id>` artifact) is the source of truth for pass/fail, answers, the judge's rationale (`judge_rationale`), provider errors and skill-check failures. Braintrust (experiment `ci-benchmark-<run_id>`) only adds trace links and tool spans: it drops rows, and the script warns which runs it is missing.
+The run's pytest report (`eval_results.json`, written by the eval run; the `eval-results-<run_id>` artifact holds the markdown reports only) is the source of truth for pass/fail, answers, the judge's rationale (`judge_rationale`), provider errors and skill-check failures. Braintrust (experiment `ci-benchmark-<run_id>`) only adds trace links and tool spans: it drops rows, and the script warns which runs it is missing.
 
 ```bash
-# A run id downloads the artifact (cached under $TMPDIR/review-eval-run/<run_id>/);
-# a path to eval_results.json works too.
+# A run id downloads the artifact's markdown report (cached under $TMPDIR/review-eval-run/<run_id>/);
+# a path to eval_results.json gives the full detail.
 poetry run python .claude/skills/review-eval-run/review_eval_run.py <run_id> \
   --baseline <previous_run_id | eval_results.json | committed report .md> \
   --exclude-tests 101_loki_historical_logs_pod_deleted,... \

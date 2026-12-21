@@ -88,17 +88,11 @@ def _fmt_event_icons(
 def _fmt_denied_commands(commands: Optional[List[str]]) -> str:
     """Format denied bash commands for a markdown table cell.
 
-    Each command is wrapped in backticks and pipe/newline characters are escaped
-    so they don't break the surrounding table. Multiple commands are stacked with
-    <br>. Returns an em dash when there are none.
+    Shows how many commands were denied. Returns an em dash when there are none.
     """
     if not commands:
         return "—"
-    rendered = []
-    for cmd in commands:
-        safe = str(cmd).replace("|", "\\|").replace("\n", " ").replace("`", "")
-        rendered.append(f"`{safe}`")
-    return "<br>".join(rendered)
+    return str(len(commands))
 
 
 def _format_diff_pct(diff: Optional[float]) -> str:
@@ -556,7 +550,7 @@ def generate_markdown_report(
             )
 
     # Warn (above the table) when the run attempted bash commands that were denied
-    # by the eval's allow/deny list. These are listed in the "Denied commands" column.
+    # by the eval's allow/deny list. The "Denied commands" column holds the count per test.
     denied_total = sum(len(r.get("denied_commands") or []) for r in sorted_results)
     if denied_total > 0:
         plural = "s" if denied_total != 1 else ""

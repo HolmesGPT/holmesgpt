@@ -638,7 +638,7 @@ def _table_safe(text: str, limit: int = 200) -> str:
 
 
 def generate_infra_errors_section(results: Dict[str, Any]) -> str:
-    """List runs that failed on the provider side, with their error."""
+    """List runs that failed on the provider side, with their error type."""
     rows = []
     for test in results.get("tests", []):
         if test.get("outcome") == "deselected":
@@ -654,15 +654,12 @@ def generate_infra_errors_section(results: Dict[str, Any]) -> str:
         )
         model = props.get("model") or test.get("model", "unknown")
         error_type = props.get("error_type") or "ThrottledError"
-        error_message = str(
-            props.get("error_message") or props.get("throttle_reason") or ""
-        )
         rows.append(
             (
                 get_model_sort_key(model),
                 eval_case,
                 f"| {kind.emoji} | {eval_case} | {get_model_display_name(model)} "
-                f"| `{error_type}`: {_table_safe(error_message)} |",
+                f"| `{error_type}` |",
             )
         )
 

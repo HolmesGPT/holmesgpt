@@ -217,7 +217,6 @@ jobs:
             docs/development/evaluations/fast-benchmark-results.md
             docs/development/evaluations/full-benchmark-results.md
             docs/development/evaluations/latest-results.md
-            eval_results.json
 
       - name: Create PR with benchmark results
         id: create-pr
