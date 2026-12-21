@@ -9,6 +9,7 @@ exclude_docs: |
     /custom_fences.py
     /fence_checks.py
     /overrides/
+    /design/
     snippets/
     README.md
     data-sources/permissions.md
