@@ -31,7 +31,9 @@ By default, only the toolsets that are **useful exclusively inside a cluster** a
 | `bash` | ✅ *(pre-approved commands only)* | commands that need approval are denied remotely |
 | Everything else | ❌ | opt-in via `expose_remotely: true` |
 
-Notable opt-in toolsets — `inspektor-gadget`, `cilium`, `openshift`, `kubevela` — default to **not exposed**. Enable them explicitly if you want them callable across clusters.
+Only a toolset that Holmes runs in the cluster can be exposed. Holmes in a cluster never loads a toolset meant for the Holmes CLI only, such as `cilium/core` or `inspektor-gadget/node`, and a toolset whose prerequisite needs a program the Holmes image doesn't include, such as `oc` for the `openshift/*` toolsets or `vela` for `kubevela/core`, never becomes healthy there.
+
+`helm/core` is a useful toolset to opt in: it reads the Helm releases of the executor's cluster. Helm stores each release's record as a Secret, and the Holmes chart's default ClusterRole has no `secrets` rule, so without the rule in the example below each `helm/core` tool returns a forbidden error. The rule lets Holmes read every Secret in the cluster, and exposing `helm/core` lets other clusters read release values through it; to limit Holmes to its own namespace, see the [Helm toolset page](builtin-toolsets/helm.md#release-namespace-only).
 
 Location-agnostic toolsets (a Grafana Cloud or Datadog endpoint reachable from anywhere) are **not** exposed by default: the caller can query those directly, so proxying them through another cluster only adds latency. You can still opt one in.
 
@@ -43,49 +45,24 @@ Internal agent-machinery toolsets (`robusta_platform_mcp`, the `TodoWrite` / `co
 
 The `expose_remotely` flag lives alongside the toolset's other config. Set it to `true` to publish a toolset that isn't exposed by default, or `false` to withhold one that is.
 
-=== "Holmes Helm Chart"
+```yaml-helm-values
+toolsets:
+  # Opt a normally-local toolset IN
+  helm/core:
+    enabled: true
+    expose_remotely: true
 
-    ```yaml
-    toolsets:
-      # Opt a normally-local toolset IN
-      cilium/core:
-        enabled: true
-        expose_remotely: true
+  # Opt a default-exposed toolset OUT
+  bash:
+    enabled: true
+    expose_remotely: false
 
-      # Opt a default-exposed toolset OUT
-      bash:
-        enabled: true
-        expose_remotely: false
-    ```
-
-=== "Robusta Helm Chart"
-
-    ```yaml
-    holmes:
-      toolsets:
-        cilium/core:
-          enabled: true
-          expose_remotely: true
-
-        bash:
-          enabled: true
-          expose_remotely: false
-    ```
-
-=== "Holmes CLI"
-
-    In `~/.holmes/config.yaml`:
-
-    ```yaml
-    toolsets:
-      cilium/core:
-        enabled: true
-        expose_remotely: true
-
-      bash:
-        enabled: true
-        expose_remotely: false
-    ```
+# helm/core reads release records, which Helm stores as Secrets
+customClusterRoleRules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+```
 
 Tool lists are read when Holmes starts, so apply changes with a Holmes restart / Helm upgrade. Other clusters pick up the change within about 6 minutes: each Holmes refreshes its list of remote tools every 5 minutes (`TOOLSET_STATUS_REFRESH_INTERVAL_SECONDS`), and the Robusta platform caches it for 1 minute.
 
@@ -122,7 +99,7 @@ toolsets:
 
 ## Connecting an external MCP client
 
-With **Robusta MCP Server** enabled (`expose_remote_tool_calls_externally`), any MCP client can run your fleet's cross-cluster tools. The Robusta UI generates a paste-ready config under **Settings → Robusta MCP Server → How to Connect**; the steps are:
+With **Robusta MCP Server** enabled (`expose_remote_tool_calls_externally`), any MCP client can run your fleet's cross-cluster tools. The Robusta UI generates a paste-ready config under **Settings → MCP Server → How to Connect**; the steps are:
 
 **1. Create a Robusta API key**
 
@@ -163,7 +140,8 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 ## Requirements and limits
 
 - **Robusta platform required.** Each executor cluster runs a Holmes instance connected to the Robusta platform; the platform routes the calls. This is not available for standalone / CLI-only Holmes.
-- **Matching Holmes versions.** A tool is callable only between clusters running the **same** Holmes version — identical versions guarantee identical tool schemas. A cluster on a different version simply won't appear as a callable target.
+- **Matching tools, not matching versions.** Clusters on different Holmes versions call each other's tools as long as each tool takes the same parameters on both. For each tool, the cluster on the newest Holmes version that exposes it sets the parameters, and another cluster is a target for that tool when it exposes the tool with the same parameters. A cluster on a Holmes version older than 0.46.0 is not a target for a tool that a cluster on 0.46.0 or later also exposes.
+- **Eligible Agents.** The **Eligible Agents** list on **Settings → MCP Server** and on **Settings → Multi-Agent** shows which clusters are targets: each is **Compatible**, **Partial compatibility** (only some of its tools match) or **Incompatible**, with what to do, either upgrading to the Holmes version it names or matching its toolset configuration to the other clusters on that version. Where the list instead says that all agents must run the same Holmes version, only clusters on the newest Holmes version are targets, and the list names the version to upgrade the others to.
 - **Permissions.** On accounts with RBAC enabled, a user must hold **`MA_HOLMES_CHAT`** on the target cluster; clusters the user can't access never appear as targets.
 - **No approval prompt.** Tools listed in a toolset's `approval_required_tools` are never offered to other clusters, and `bash` runs **pre-approved** commands only; any other command is denied. Holmes doesn't otherwise check what a tool does, so only expose toolsets whose tools you're willing to let every cluster in the account run — and, with Robusta MCP Server on, any API key with `Robusta AI:Write`.
 - **Result size.** Remote tool results are returned inline and capped at **1&nbsp;MB**. Oversized results fail with a "narrow the query" error — reduce the time range, tighten filters, or lower the limit.
@@ -173,7 +151,7 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 A cluster or tool you expect is missing from the caller's `remote_*` tools, or from `list_available_clusters`:
 
 - **The toolset isn't healthy on the executor.** Only enabled toolsets whose prerequisites pass are exposed — for example, `kubernetes/live-metrics` needs metrics-server. Check the executor's toolset status in the Robusta UI or its Holmes logs.
-- **The executor runs a different Holmes version** from the caller. Upgrade both to the same version.
+- **The executor's tools don't match the other clusters'.** Find the executor in the [Eligible Agents](#requirements-and-limits) list and do what it says: upgrade it to the Holmes version it names, or match its toolset configuration to the other clusters on that version.
 - **The account setting is off** for the way you're calling (see [Two ways to use it](#two-ways-to-use-it)), or the user lacks `MA_HOLMES_CHAT` on the executor cluster.
 - **The tool is in `approval_required_tools`**, or the instance isn't exposed (see [Prometheus and other multi-instance toolsets](#prometheus-and-other-multi-instance-toolsets)).
 - **The change hasn't propagated yet.** Allow about 6 minutes after the executor restarts.
