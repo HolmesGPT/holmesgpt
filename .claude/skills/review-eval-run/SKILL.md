@@ -10,11 +10,13 @@ Goal: separate real model failures from broken evals, harness bugs and judge mis
 
 ## Step 1: Get the inputs and run the checks
 
-The run's pytest report (`eval_results.json`, written by the eval run; the `eval-results-<run_id>` artifact holds the markdown reports only) is the source of truth for pass/fail, answers, the judge's rationale (`judge_rationale`), provider errors and skill-check failures. Braintrust (experiment `ci-benchmark-<run_id>`) only adds trace links and tool spans: it drops rows, and the script warns which runs it is missing.
+The run's pytest report (`eval_results.json`) is the source of truth for pass/fail, answers, the judge's rationale (`judge_rationale`), provider errors and skill-check failures. Braintrust (experiment `ci-benchmark-<run_id>`) only adds trace links and tool spans: it drops rows, and the script warns which runs it is missing.
+
+CI runs publish reports only, not `eval_results.json`: the `eval-results-<run_id>` artifact of a current run has no file this skill can review. Given such a run id the script stops and says so. Do not review another run's report in its place; tell the user the run's results are not published and ask for an `eval_results.json` from a local run of the same benchmark (`run_benchmarks_local.py` writes it to the repo root).
 
 ```bash
-# A run id downloads the artifact's markdown report (cached under $TMPDIR/review-eval-run/<run_id>/);
-# a path to eval_results.json gives the full detail.
+# A path to eval_results.json, or the id of an older run whose artifact still holds it
+# (cached under $TMPDIR/review-eval-run/<run_id>/).
 poetry run python .claude/skills/review-eval-run/review_eval_run.py <run_id> \
   --baseline <previous_run_id | eval_results.json | committed report .md> \
   --exclude-tests 101_loki_historical_logs_pod_deleted,... \
