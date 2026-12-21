@@ -190,7 +190,7 @@ cli: |
     3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)): `aws eks create-pod-identity-association --cluster-name YOUR_CLUSTER_NAME --role-arn ROLE_ARN --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account`
     4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
-    For several accounts, keep Pod Identity for the Holmes pod and set `credential_source: EcsContainer` on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), so each profile assumes its `role_arn` from the Pod Identity credentials. `setup-multi-account-iam.sh` writes OIDC (IRSA) trust policies, so each target role instead needs a trust policy for the Pod Identity role that allows `sts:AssumeRole` and `sts:TagSession`. The Pod Identity role also needs a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. Both are described in [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html).
+    For several accounts, keep Pod Identity for the Holmes pod and set `credential_source: EcsContainer` in place of `source_profile` on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), so each profile assumes its `role_arn` from the Pod Identity credentials. `setup-multi-account-iam.sh` writes OIDC (IRSA) trust policies, so each target role instead needs a trust policy for the Pod Identity role that allows `sts:AssumeRole` and `sts:TagSession`. The Pod Identity role also needs a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. Both are described in Step 1 of [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html); do not follow its Step 2, which sets a target role on the Pod Identity association.
 
     The helper scripts only set up IRSA.
 
@@ -220,20 +220,22 @@ If you have a single Holmes agent that needs to query AWS resources across multi
 
 ```bash
 # Download the setup script
-curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws/scripts/setup-multi-account-iam.sh
+curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws-multi-account/scripts/setup-multi-account-iam.sh
 chmod +x setup-multi-account-iam.sh
 
 # Download example configuration file and the read-only policy
-curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws/scripts/multi-cluster-config-example.yaml
+curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws-multi-account/scripts/multi-cluster-config-example.yaml
 curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws/aws-mcp-iam-policy.json
 ```
 
 ??? info "What the Script Does"
+    The script requires `aws`, `jq` and `yq`, and runs every AWS call with the `--profile` set for that account in the configuration file (`target_accounts[].profile`), so you need a local AWS CLI profile for each target account.
+
     For each target account, the script:
 
     1. **Creates OIDC Providers**: Sets up OIDC providers for each cluster in the target account
     2. **Creates IAM Role**: Creates a role with trust policy allowing `assume_role_with_web_identity` from all configured clusters
-    3. **Attaches Permissions**: Applies the read-only permissions policy to the role
+    3. **Attaches Permissions**: Applies the read-only permissions policy to the role as an inline policy; if the role already exists, its trust policy is overwritten
     4. **Generates `holmes_config.yaml`**: The Helm values for Step 4
 
 ### Step 2: Create Configuration File
