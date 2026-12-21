@@ -140,9 +140,7 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 ## Requirements and limits
 
 - **Robusta platform required.** Each executor cluster runs a Holmes instance connected to the Robusta platform; the platform routes the calls. This is not available for standalone / CLI-only Holmes.
-- **Which clusters are targets.** The **Eligible Agents** list on **Settings → MCP Server** and on **Settings → Multi-Agent** shows them in one of two forms:
-    - **Compatible**, **Partial compatibility** (only some of its tools match) and **Incompatible**, with the reason beside each cluster that isn't compatible, such as a Holmes version to upgrade to or a toolset configuration that differs from the other clusters on that version. Here, clusters on Holmes 0.46.0 or later share a tool across Holmes versions when it takes the same parameters as on the newest Holmes version that exposes it. A cluster before 0.46.0 serves a tool only when no cluster on 0.46.0 or later exposes it, and then only if it runs the newest Holmes version among the clusters that expose it.
-    - A note that all agents must run the same Holmes version. Here, only clusters on the newest Holmes version are targets, and the list names the version to upgrade the others to.
+- **Which clusters are targets.** Clusters on Holmes 0.46.0 or later can share a tool across Holmes versions when it takes the same parameters as on the newest Holmes version that exposes it. The **Eligible Agents** list on **Settings → MCP Server** and on **Settings → Multi-Agent** shows which clusters are targets and, for the others, what to change, such as the Holmes version to upgrade to.
 - **Permissions.** On accounts with RBAC enabled, a user must hold **`MA_HOLMES_CHAT`** on the target cluster; clusters the user can't access never appear as targets.
 - **No approval prompt.** Tools listed in a toolset's `approval_required_tools` are never offered to other clusters, and `bash` runs **pre-approved** commands only; any other command is denied. Holmes doesn't otherwise check what a tool does, so only expose toolsets whose tools you're willing to let every cluster in the account run — and, with Robusta MCP Server on, any API key with `Robusta AI:Write`.
 - **Result size.** Remote tool results are returned inline and capped at **1&nbsp;MB**. Oversized results fail with a "narrow the query" error — reduce the time range, tighten filters, or lower the limit.
@@ -152,7 +150,7 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 A cluster or tool you expect is missing from the caller's `remote_*` tools, or from `list_available_clusters`:
 
 - **The toolset isn't healthy on the executor.** Only enabled toolsets whose prerequisites pass are exposed — for example, `kubernetes/live-metrics` needs metrics-server. Check the executor's toolset status in the Robusta UI or its Holmes logs.
-- **The Eligible Agents list marks the executor as not compatible.** Find the executor in the **Eligible Agents** list (see [Requirements and limits](#requirements-and-limits)) and act on the reason it gives, such as upgrading it to the Holmes version it names.
+- **The executor isn't a target for the tool.** Find it in the **Eligible Agents** list (see [Requirements and limits](#requirements-and-limits)) and do what the list says, such as upgrading it to the Holmes version it names.
 - **The account setting is off** for the way you're calling (see [Two ways to use it](#two-ways-to-use-it)), or the user lacks `MA_HOLMES_CHAT` on the executor cluster.
 - **The tool is in `approval_required_tools`**, or the instance isn't exposed (see [Prometheus and other multi-instance toolsets](#prometheus-and-other-multi-instance-toolsets)).
 - **The change hasn't propagated yet.** Allow about 6 minutes after the executor restarts.
