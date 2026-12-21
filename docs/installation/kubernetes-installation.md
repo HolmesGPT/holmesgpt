@@ -179,7 +179,7 @@ kubectl create secret tls holmes-tls \
   -n <namespace>
 ```
 
-**Enable TLS in `values.yaml`:**
+**Enable TLS in the Helm values:**
 
 ```yaml-helm-values
 tls:

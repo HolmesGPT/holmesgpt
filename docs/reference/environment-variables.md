@@ -256,7 +256,7 @@ Serve the HolmesGPT API over **HTTPS directly from the application** (in-app TLS
 | `HOLMES_SSL_KEYFILE_PASSWORD` | optional | Password for an encrypted private key. |
 | `HOLMES_SSL_CA_CERTS` | optional | Path to a CA bundle used to **verify client certificates**. Setting it enables mutual TLS (mTLS) — clients without a CA-signed certificate are rejected. |
 
-Provide a TLS secret and enable `tls` (see the [Kubernetes installation guide](../installation/kubernetes-installation.md)):
+In Kubernetes, provide a TLS secret and enable `tls` (see the [Kubernetes installation guide](../installation/kubernetes-installation.md)); with the CLI, export the variables:
 
 ```yaml-toolset-config
 tls:

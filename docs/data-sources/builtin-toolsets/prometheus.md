@@ -260,10 +260,15 @@ toolsets:
 
 **How it works:** every tool in this toolset requires a `tenant` parameter. Before calling any tool, the LLM is instructed to look up the `tenant_label` label (e.g. `productline`) on the Kubernetes resource being investigated using a kubernetes tool, and pass the value as `tenant`. Each call goes to the same `{prometheus_url}api/v1/...` with the header `{tenant_header}: {tenant}`. There is no default tenant: if the resource has no value for the configured label, the tool returns an error instead of guessing.
 
-This toolset replaces `prometheus/metrics` for this use case and exposes tools with the same names. Disable `prometheus/metrics` in the same deployment (it is enabled by default in the Helm chart), or one toolset's tools will replace the other's:
+This toolset replaces `prometheus/metrics` for this use case and exposes tools with the same names. Disable `prometheus/metrics` in the same deployment (it is enabled by default in the Helm chart), or one toolset's tools will replace the other's. Both settings together:
 
 ```yaml-toolset-config
 toolsets:
+    prometheus/multi-tenant-metrics:
+        enabled: true
+        config:
+            prometheus_url: http://mimir.monitoring.svc.cluster.local/prometheus
+            tenant_label: productline
     prometheus/metrics:
         enabled: false
 ```

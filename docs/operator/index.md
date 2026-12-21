@@ -47,7 +47,7 @@ Before installing Holmes Operator, ensure you have:
 
 ### 1. Update Helm Values
 
-Add the operator configuration to your existing `values.yaml` file:
+Add the operator configuration to the Helm values of your existing deployment:
 
 ```yaml-helm-values
 operator:
@@ -68,9 +68,9 @@ operator:
 
 For a complete list of configuration options, see the [Configuration](configuration.md) page.
 
-### 2. Install or Upgrade Holmes with Operator
+### 2. Upgrade Holmes with the Operator
 
-Run the install or upgrade command shown on the tab for your chart in step 1, after `helm repo update`.
+Run the upgrade command shown on the tab for your chart in step 1, after `helm repo update`.
 
 ### 3. Verify Installation
 
@@ -78,13 +78,13 @@ Check that the operator pod is running:
 
 ```bash
 # Check operator deployment
-kubectl get deployment -l app.kubernetes.io/name=holmes-operator
+kubectl get deployment -l app.kubernetes.io/name=holmes-operator -n <namespace>
 
 # Check operator pod status
-kubectl get pods -l app.kubernetes.io/name=holmes-operator
+kubectl get pods -l app.kubernetes.io/name=holmes-operator -n <namespace>
 
 # View operator logs
-kubectl logs -l app.kubernetes.io/name=holmes-operator --tail=50
+kubectl logs -l app.kubernetes.io/name=holmes-operator --tail=50 -n <namespace>
 ```
 
 Verify that the CRDs are installed:

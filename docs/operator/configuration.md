@@ -92,8 +92,9 @@ Base URL for the Holmes API service that executes health checks.
 
 Example:
 
-```yaml
-holmesApiUrl: "http://holmes-api.monitoring:80"
+```yaml-helm-values
+operator:
+  holmesApiUrl: "http://holmes-api.monitoring:80"
 ```
 
 **holmesApiTimeout** (integer)
@@ -117,7 +118,8 @@ Operator logging verbosity.
 - Use `ERROR` for production to reduce log volume
 
 ```yaml-helm-values
-logLevel: DEBUG
+operator:
+  logLevel: DEBUG
 ```
 
 ### History Management
@@ -161,9 +163,10 @@ Time-to-live in hours for completed HealthCheck resources (when cleanup is enabl
 
 Example for aggressive cleanup:
 
-```yaml
-cleanupCompletedChecks: true
-completedCheckTTLHours: 6  # Delete after 6 hours
+```yaml-helm-values
+operator:
+  cleanupCompletedChecks: true
+  completedCheckTTLHours: 6  # Delete after 6 hours
 ```
 
 ### Resource Management
@@ -175,12 +178,13 @@ Kubernetes resource requests and limits for the operator pod.
 Default:
 
 ```yaml-helm-values
-resources:
-  requests:
-    memory: 256Mi
-    cpu: 100m
-  limits:
-    memory: 512Mi
+operator:
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
 ```
 
 
@@ -191,8 +195,9 @@ resources:
 Node selector for operator pod placement.
 
 ```yaml-helm-values
-nodeSelector:
-  workload-type: system
+operator:
+  nodeSelector:
+    workload-type: system
 ```
 
 **tolerations** (array)
@@ -200,11 +205,12 @@ nodeSelector:
 Tolerations for tainted nodes.
 
 ```yaml-helm-values
-tolerations:
-  - key: "dedicated"
-    operator: "Equal"
-    value: "system"
-    effect: "NoSchedule"
+operator:
+  tolerations:
+    - key: "dedicated"
+      operator: "Equal"
+      value: "system"
+      effect: "NoSchedule"
 ```
 
 **affinity** (object)
@@ -212,14 +218,15 @@ tolerations:
 Node and pod affinity rules.
 
 ```yaml-helm-values
-affinity:
-  nodeAffinity:
-    preferredDuringSchedulingIgnoredDuringExecution:
-      - weight: 100
-        preference:
-          matchExpressions:
-            - key: node-role.kubernetes.io/control-plane
-              operator: DoesNotExist
+operator:
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: DoesNotExist
 ```
 
 ### Environment Variables
@@ -229,11 +236,12 @@ affinity:
 Additional environment variables for the operator container.
 
 ```yaml-helm-values
-additionalEnvVars:
-  - name: TZ
-    value: "America/New_York"
-  - name: CUSTOM_SETTING
-    value: "value"
+operator:
+  additionalEnvVars:
+    - name: TZ
+      value: "America/New_York"
+    - name: CUSTOM_SETTING
+      value: "value"
 ```
 
 ## RBAC and Permissions

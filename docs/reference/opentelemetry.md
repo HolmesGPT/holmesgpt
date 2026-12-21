@@ -18,7 +18,7 @@ holmes ask "Why is my pod crashing?"
 
 ### Helm / Kubernetes
 
-Add the following to your Helm `values.yaml`:
+Add the following to your Helm values:
 
 ```yaml-helm-values
 additionalEnvVars:
@@ -210,7 +210,7 @@ Generate the Basic-auth value:
 echo -n "pk-lf-xxxx:sk-lf-xxxx" | base64 | tr -d '\n'
 ```
 
-Store the Basic-auth value in a secret named `holmes-langfuse-otlp`, then:
+In Kubernetes, store the Basic-auth value in a secret named `holmes-langfuse-otlp`, then configure Holmes as below; with the CLI, export the variables:
 
 ```yaml-toolset-config
 additionalEnvVars:

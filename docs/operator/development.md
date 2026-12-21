@@ -177,8 +177,8 @@ helm install holmes helm/holmes -f values-dev.yaml -n <namespace>
 helm upgrade holmes helm/holmes -f values-dev.yaml -n <namespace>
 
 # Verify deployment
-kubectl get pods -l app.kubernetes.io/name=holmes-operator
-kubectl logs -l app.kubernetes.io/name=holmes-operator --tail=50
+kubectl get pods -l app.kubernetes.io/name=holmes-operator -n <namespace>
+kubectl logs -l app.kubernetes.io/name=holmes-operator --tail=50 -n <namespace>
 ```
 
 ### Installing from Local Helm Chart

@@ -41,12 +41,14 @@ RELEASE = "holmes"
 # The values the chart passes on to Holmes, which reads the keys under them.
 PASSED_TO_HOLMES = ("toolsets", "mcp_servers", "modelList")
 
-# Values the chart documents as extensible: a user adds keys of their own under them
-# (`resources` is a Kubernetes resource requirements object, checked in the render).
+# Values the chart documents as extensible: a user adds keys of their own under them.
 USER_EXTENSIBLE = (
-    ("resources",),
     ("mcpAddons", "kubernetesRemediation", "config", "preapprovedExecArgvAllowlists"),
 )
+
+# Values the templates read that `values.yaml` leaves unset (`resources.limits.cpu` is read by
+# helm/holmes/templates/holmes.yaml), so they are known keys of the chart.
+UNSET_IN_VALUES_YAML = (("resources", "limits", "cpu"),)
 
 
 try:
@@ -81,7 +83,8 @@ def _render(values: dict, chart_dir: Path) -> subprocess.CompletedProcess:
 
 def chart_defaults(chart_dir: Path) -> dict:
     """The chart's `values.yaml`, with each value it passes on to Holmes (`PASSED_TO_HOLMES`) and each
-    user-extensible map (`USER_EXTENSIBLE`) free-form."""
+    user-extensible map (`USER_EXTENSIBLE`) free-form, and each value the templates read that
+    `values.yaml` leaves unset (`UNSET_IN_VALUES_YAML`) declared."""
     defaults = yaml.safe_load((chart_dir / "values.yaml").read_text()) or {}
     defaults = {**defaults, **dict.fromkeys(PASSED_TO_HOLMES, {})}
     for path in USER_EXTENSIBLE:
@@ -92,6 +95,11 @@ def chart_defaults(chart_dir: Path) -> dict:
                 break
         else:
             node[path[-1]] = {}
+    for path in UNSET_IN_VALUES_YAML:
+        node = defaults
+        for key in path[:-1]:
+            node = node.setdefault(key, {})
+        node.setdefault(path[-1], None)
     return defaults
 
 
