@@ -171,10 +171,10 @@ Install or upgrade:
 
 ```bash
 # Install new release
-helm install holmes helm/holmes -f values-dev.yaml
+helm install holmes helm/holmes -f values-dev.yaml -n <namespace>
 
 # Upgrade existing release
-helm upgrade holmes helm/holmes -f values-dev.yaml
+helm upgrade holmes helm/holmes -f values-dev.yaml -n <namespace>
 
 # Verify deployment
 kubectl get pods -l app.kubernetes.io/name=holmes-operator
@@ -190,10 +190,10 @@ Test changes to the Helm chart itself:
 helm lint helm/holmes
 
 # Install from local path
-helm install holmes ./helm/holmes -f values-dev.yaml
+helm install holmes ./helm/holmes -f values-dev.yaml -n <namespace>
 
 # Upgrade from local path
-helm upgrade holmes ./helm/holmes -f values-dev.yaml
+helm upgrade holmes ./helm/holmes -f values-dev.yaml -n <namespace>
 ```
 
 ### Applying CRD Changes
