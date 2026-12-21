@@ -5,6 +5,9 @@
 
 The bash toolset allows Holmes to execute shell commands for troubleshooting and system analysis. Commands are validated against configurable allow/deny lists before execution.
 
+!!! note "kubectl commands: this cluster only"
+    The `kubectl` commands in the default allowlist reach only the cluster the Holmes agent runs in. To run them against another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+
 ## Configuration
 
 In Kubernetes, `extended` is recommended, since Holmes runs in a container with a minimal filesystem.
