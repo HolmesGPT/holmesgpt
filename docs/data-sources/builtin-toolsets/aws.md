@@ -17,7 +17,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 !!! tip "CLI users can skip this step"
     Holmes CLI uses your local AWS credentials directly. Skip to [Step 2](#step-2-deploy-aws-mcp).
 
-Holmes needs an IAM role with read-only permissions that its Kubernetes service account can assume. That service account is `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`); if you set `customServiceAccountName`, use that name instead. We provide a default IAM policy that works for most users; restrict it if needed. Read-only access is enforced by this policy - the MCP server itself exposes write operations too, so attach only read permissions.
+Holmes needs an IAM role with read-only permissions that its Kubernetes service account can assume. That service account is `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`); if you set `customServiceAccountName`, use that name instead. With `createServiceAccount: false` the chart creates and annotates no account, so the `serviceAccount.annotations` in Step 2 do nothing: Holmes runs as `customServiceAccountName`, or as the namespace's `default` account when none is set. Annotating `default` gives the role to every pod that runs as `default`; set `customServiceAccountName` to an existing account that already carries the annotation instead. We provide a default IAM policy that works for most users; restrict it if needed. Read-only access is enforced by this policy - the MCP server itself exposes write operations too, so attach only read permissions.
 
 === "Helper Scripts (recommended)"
 
@@ -216,7 +216,7 @@ curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/ma
 
 ### Step 2: Create Configuration File
 
-Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account, `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`).
+Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that [Step 1](#step-1-set-up-iam-permissions) names.
 
 ??? example "Example Configuration"
     ```yaml
@@ -342,7 +342,7 @@ mcpAddons:
 ```bash
 # "AWS credentials check failed" in holmes toolset list / Holmes logs:
 # verify the pod's identity is the IAM role, not the node role
-kubectl exec deploy/holmes-holmes -- python -c "import boto3; print(boto3.client('sts').get_caller_identity()['Arn'])"
+kubectl exec deploy/YOUR_RELEASE-holmes -n YOUR_NAMESPACE -- python -c "import boto3; print(boto3.client('sts').get_caller_identity()['Arn'])"
 
 # Trust policy mismatch (AccessDenied on AssumeRoleWithWebIdentity):
 # the `sub` condition must name the Holmes service account
