@@ -3,7 +3,7 @@
 By enabling this toolset, HolmesGPT will be able to use [Inspektor Gadget](https://inspektor-gadget.io/) eBPF-based observability tools for deep Kubernetes node-level troubleshooting.
 
 !!! note "This cluster only"
-    This toolset reads only the cluster the Holmes agent runs in (the CLI uses your current kubeconfig context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+    This toolset reads only the cluster the Holmes agent runs in (or, outside a cluster, the kubeconfig's current context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
 
 ## Prerequisites
 

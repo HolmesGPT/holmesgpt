@@ -3,7 +3,7 @@
 By enabling this toolset, HolmesGPT will be able to interact with Cilium CNI and Hubble network observability, providing comprehensive network troubleshooting and monitoring capabilities for Kubernetes clusters.
 
 !!! note "This cluster only"
-    This toolset reads only the cluster the Holmes agent runs in (the CLI uses your current kubeconfig context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+    This toolset reads only the cluster the Holmes agent runs in (or, outside a cluster, the kubeconfig's current context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
 
 ## Prerequisites
 

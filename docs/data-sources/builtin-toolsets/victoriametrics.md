@@ -28,6 +28,8 @@ toolsets:
 
 The `subtype` field is optional — omitting it still works, but the frontend catalog will display the integration under the generic "Prometheus" card rather than the dedicated "VictoriaMetrics" one.
 
+With the Robusta platform, Holmes in other clusters can query this cluster's in-cluster VictoriaMetrics instances. To choose which instances, see [Cross-Cluster Tools](../cross-cluster-tools.md#prometheus-and-other-multi-instance-toolsets).
+
 For the complete list of supported configuration fields (authentication headers, timeouts, label filters, SSL verification, etc.), see the [Prometheus toolset configuration reference](prometheus.md#configuration).
 
 ## Compatibility Notes
