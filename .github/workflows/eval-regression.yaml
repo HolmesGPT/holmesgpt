@@ -407,7 +407,7 @@ jobs:
         id: kind-cache
         with:
           path: ~/kind-cache
-          key: kind-infra-v1-kind0.31.0-calico3.31.3-prom72.6.2-metrics0.7.2
+          key: kind-infra-v1-kind0.31.0-calico3.31.3-prom72.6.2-metrics0.7.2-helm3.22.2
 
       # Write KIND setup script to a file, then run it in background
       # This runs in parallel with HolmesGPT environment setup, saving ~70s
