@@ -34,8 +34,8 @@ mcpAddons:
 named-secrets:
   - name: holmes-confluence-mcp
     keys:
-      - --from-literal=confluence-username=<YOUR_EMAIL>
-      - --from-literal=confluence-api-token=<YOUR_API_TOKEN>
+      - --from-literal=confluence-username='<YOUR_EMAIL>'
+      - --from-literal=confluence-api-token='<YOUR_API_TOKEN>'
 cli: |
   For CLI usage, you need to deploy the Confluence MCP server first, then configure Holmes to connect to it.
 
@@ -45,8 +45,8 @@ cli: |
   kubectl create namespace holmes-mcp
 
   kubectl create secret generic confluence-mcp-credentials \
-    --from-literal=confluence-username=<YOUR_EMAIL> \
-    --from-literal=confluence-api-token=<YOUR_API_TOKEN> \
+    --from-literal=confluence-username='<YOUR_EMAIL>' \
+    --from-literal=confluence-api-token='<YOUR_API_TOKEN>' \
     -n holmes-mcp
   ```
 

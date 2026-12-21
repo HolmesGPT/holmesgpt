@@ -28,7 +28,7 @@ toolsets:
         - hosts:
             - "*.atlassian.net"
           paths: ["*"]
-          methods: ["GET", "PUT", "POST", "DELETE"]
+          methods: ["GET"]
           auth:
             type: basic
             username: "{{ env.CONFLUENCE_USER }}"
@@ -134,7 +134,7 @@ toolsets:
         - hosts:
             - "*.atlassian.net"
           paths: ["*"]
-          methods: ["GET", "PUT", "POST", "DELETE"]
+          methods: ["GET"]
           auth:
             type: basic
             username: "{{ env.CONFLUENCE_USER }}"
@@ -169,7 +169,7 @@ cli: |
           - hosts:
               - "*.atlassian.net"
             paths: ["*"]
-            methods: ["GET", "PUT", "POST", "DELETE"]
+            methods: ["GET"]
             auth:
               type: basic
               username: "{{ env.CONFLUENCE_USER }}"

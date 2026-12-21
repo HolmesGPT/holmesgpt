@@ -33,7 +33,7 @@ mcpAddons:
 named-secrets:
   - name: holmes-gitlab-mcp
     keys:
-      - --from-literal=token=<YOUR_GITLAB_PAT>
+      - --from-literal=token='<YOUR_GITLAB_PAT>'
 cli: |
   For CLI usage, deploy the GitLab MCP server first, then configure Holmes to connect to it.
 
@@ -43,7 +43,7 @@ cli: |
   kubectl create namespace holmes-mcp
 
   kubectl create secret generic gitlab-mcp-token \
-    --from-literal=token=<YOUR_GITLAB_PAT> \
+    --from-literal=token='<YOUR_GITLAB_PAT>' \
     -n holmes-mcp
   ```
 

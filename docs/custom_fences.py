@@ -503,16 +503,24 @@ class HelmValuesFields(Fields):
         return tuple(value)
 
 
+def _shell_value(value: str) -> str:
+    """A secret value as a shell word: an unquoted placeholder like `<token>` is
+    single-quoted, since a shell reads `<` and `>` as redirections."""
+    if value[0] not in "'\"" and re.search(r"[<>]", value):
+        return "'" + value.replace("'", "'\\''") + "'"
+    return value
+
+
 def _secret_command(name: str, keys: dict) -> str:
     return " \\\n".join(
         [f"kubectl create secret generic {name}"]
-        + [f"  --from-{kind}={key}={value}" for key, (kind, value) in keys.items()]
+        + [f"  --from-{kind}={key}={_shell_value(value)}" for key, (kind, value) in keys.items()]
         + ["  -n <namespace>"]
     )
 
 
 def _export(key: str, kind: str, value: str) -> str:
-    return f"export {key}={value}" if kind == "literal" else f'export {key}="$(cat {value})"'
+    return f"export {key}={_shell_value(value)}" if kind == "literal" else f'export {key}="$(cat {value})"'
 
 
 def _cli_config(values_text: str) -> str:

@@ -39,7 +39,7 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <holmes-namespace> \
-      --from-literal=token='<PAT>'
+      --from-file=token=/path/to/pat-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -65,7 +65,7 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <robusta-namespace> \
-      --from-literal=token='<PAT>'
+      --from-file=token=/path/to/pat-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -202,7 +202,7 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <holmes-namespace> \
-      --from-literal=token='<repository-access-token>'
+      --from-file=token=/path/to/access-token-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
@@ -229,7 +229,7 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <robusta-namespace> \
-      --from-literal=token='<repository-access-token>'
+      --from-file=token=/path/to/access-token-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
