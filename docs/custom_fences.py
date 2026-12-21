@@ -659,7 +659,7 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
     secret = ""
     if keys:
         if "extraEnvVarsSecrets" in values:
-            raise FenceBodyError("`extraEnvVarsSecrets` is written by the fence, listing the group's secret; add the keys another secret would hold to the `secret` field")
+            raise FenceBodyError("`extraEnvVarsSecrets` is written by the fence, listing the group's secret; add the keys another secret would hold to the `secret` field", values_line + key_lines(values_text).get(("extraEnvVarsSecrets",), 0))
         secret = f"holmes-{PurePosixPath(page).stem}"
         if opening["qualifier"]:
             secret += f"-{opening['qualifier']}"

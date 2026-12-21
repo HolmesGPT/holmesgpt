@@ -7,8 +7,8 @@ A deployment tab group has only the tabs `Holmes CLI`, `Holmes Helm Chart` and
 the service account line (when the page needs it), the secret step (when the
 values read a secret), the values step, and the upgrade step with
 `helm upgrade holmes robusta/holmes -f values.yaml`. A fence whose values
-reference `{{ env.X }}`, and that is not `{reuse}`, has a secret step creating
-the group's secret. Every deployment tab group is a deployment fence, checked
+reference `{{ env.X }}` or whose `secret` field lists a key of its own, and that is
+not `{reuse}`, has a secret step creating the group's secret. Every deployment tab group is a deployment fence, checked
 in the fence's expansion with its errors naming the fence's line; a group
 written by hand in the page fails with one error naming the page and line.
 test_deployment_fences.py checks that every fence renders, and that the chart
@@ -181,7 +181,7 @@ def holmes_tab_problems(first, body, secret=""):
         if step not in steps:
             problems.append((first, f"no {step} step"))
     if secret and "secret" not in steps:
-        problems.append((first, f"no secret step, which the values' `{{{{ env.X }}}}` references need, creating `{secret}`"))
+        problems.append((first, f"no secret step, which the fence's `{{{{ env.X }}}}` references or explicit `secret` keys need, creating `{secret}`"))
     return problems
 
 
@@ -303,7 +303,7 @@ def test_a_group_whose_renderer_drops_the_secret_step_fails():
     group = cf._deployment_section(opening, DATADOG, "data-sources/builtin-toolsets/datadog.md")
     assert group_problems(group.split("\n"), rendered=True) == []
     assert [message for _, message in group_problems(group.split("\n"), rendered=True, secret="holmes-datadog")] == [
-        "no secret step, which the values' `{{ env.X }}` references need, creating `holmes-datadog`"
+        "no secret step, which the fence's `{{ env.X }}` references or explicit `secret` keys need, creating `holmes-datadog`"
     ]
 
 

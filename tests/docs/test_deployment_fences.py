@@ -296,7 +296,12 @@ FRONT_MATTER = "---\ntitle: Page\n---\n"
         ),
         (
             '# Page\n\n```yaml-helm-values\nextraEnvVarsSecrets:\n  - mine\nmodelList:\n  m:\n    api_key: "{{{{ env.KEY }}}}"\n```\n',
-            3,
+            4,
+            "`extraEnvVarsSecrets` is written by the fence",
+        ),
+        (
+            "# Page\n\n```yaml-helm-values\npodLabels:\n  a: b\nextraEnvVarsSecrets:\n  - mine\n---\nsecret:\n  - --from-literal=EXTRA=x\n```\n",
+            6,
             "`extraEnvVarsSecrets` is written by the fence",
         ),
     ],
@@ -306,6 +311,7 @@ FRONT_MATTER = "---\ntitle: Page\n---\n"
         "front-matter-deployment",
         "front-matter-multi-instance",
         "extra-env-var-secrets-with-a-derived-secret",
+        "extra-env-var-secrets-with-an-explicit-secret",
     ],
 )
 def test_a_fence_error_names_the_line_in_the_page_source(

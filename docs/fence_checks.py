@@ -12,6 +12,7 @@ Holmes's, not the chart's; Holmes's own loaders check them, from the rendered Co
 
 import copy
 import functools
+import json
 import os
 import re
 import shutil
@@ -149,6 +150,27 @@ def _node_at(document, path: list):
     return document
 
 
+# The schema's verdict on each distinct rendered object, by its canonical JSON: most objects a
+# fence renders (the chart's defaults) are the same in every fence, and validating one is the
+# largest cost of a chart check. A verdict is (None) for a match, ("invalid", path, message)
+# or ("no schema",); where the object came from in a fence's values is worked out per fence.
+_SCHEMA_VERDICTS: Dict[str, tuple] = {}
+
+
+def _schema_verdict(document) -> tuple:
+    key = json.dumps(document, sort_keys=True, default=str)
+    if key not in _SCHEMA_VERDICTS:
+        try:
+            kubernetes_validate.utils.validate(document, KUBERNETES_VERSION, strict=True)
+            verdict: tuple = ()
+        except kubernetes_validate.utils.ValidationError as e:
+            verdict = ("invalid", list(e.path), e.message)
+        except kubernetes_validate.utils.SchemaNotFoundError:
+            verdict = ("no schema",)
+        _SCHEMA_VERDICTS[key] = verdict
+    return _SCHEMA_VERDICTS[key]
+
+
 def _schema_errors(render: str, values: dict) -> List[FenceError]:
     """Why the Kubernetes API schemas refuse each object of the render, in strict mode, which
     refuses a field the schema does not declare. An error names the part of `values` the chart
@@ -159,19 +181,19 @@ def _schema_errors(render: str, values: dict) -> List[FenceError]:
         if not document:
             continue
         name = f"{document['kind']} {document['metadata']['name']}"
-        try:
-            kubernetes_validate.utils.validate(document, KUBERNETES_VERSION, strict=True)
-        except kubernetes_validate.utils.ValidationError as e:
-            where = ".".join(map(str, e.path))
-            refused = _node_at(document, list(e.path))
-            source = _source_path(values, refused) or _source_path(values, _node_at(document, list(e.path)[:-1]))
+        verdict = _schema_verdict(document)
+        if verdict[:1] == ("invalid",):
+            _, path, message = verdict
+            where = ".".join(map(str, path))
+            refused = _node_at(document, path)
+            source = _source_path(values, refused) or _source_path(values, _node_at(document, path[:-1]))
             errors.append(
                 FenceError(
-                    f"the rendered {name} does not match its Kubernetes {KUBERNETES_VERSION} schema at `{where}`: {e.message}",
+                    f"the rendered {name} does not match its Kubernetes {KUBERNETES_VERSION} schema at `{where}`: {message}",
                     source,
                 )
             )
-        except kubernetes_validate.utils.SchemaNotFoundError:
+        elif verdict[:1] == ("no schema",):
             errors.append(
                 FenceError(
                     f"the rendered {name} has no Kubernetes {KUBERNETES_VERSION} schema in kubernetes-validate: "
