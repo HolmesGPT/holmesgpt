@@ -57,7 +57,7 @@ The documentation is configured via `mkdocs.yml` in the repository root:
 
 - **Source directory**: `docs/`
 - **Theme**: Material for MkDocs
-- **Navigation**: Defined in the `nav` section of mkdocs.yml
+- **Navigation**: Defined by the `.nav.yml` file in each `docs/` directory (awesome-nav)
 
 ## File Organization
 
@@ -85,7 +85,7 @@ docs/
 
 ### Navigation
 
-To add a new page to the site navigation, edit the `nav` section in `mkdocs.yml`.
+To add a new page to the site navigation, add it to the `.nav.yml` file in the page's directory (for example `docs/reference/.nav.yml`). A page missing from every `.nav.yml` is still built and published, but appears in no menu.
 
 ### Snippets
 
@@ -105,12 +105,7 @@ Use relative links for internal documentation:
 
 ## Excluding Files
 
-Files and directories are excluded from the build if they:
-
-- Start with underscore (`_`)
-- Start with dot (`.`)
-- Are listed in `.mkdocsignore` (if it exists)
-- Are not included in the `nav` configuration
+Files and directories are not published if they match a pattern in `exclude_docs` in `mkdocs.yml` (for example `_*`, `/design/`, `snippets/`, `README.md`). Add a pattern there to keep a page out of the site.
 
 ## Common Issues
 
@@ -120,8 +115,8 @@ Files and directories are excluded from the build if they:
 - Check that linked files exist
 
 ### Missing Navigation
-- Files not in `nav` will show warnings but won't be included in navigation
-- Add important pages to the `nav` section in mkdocs.yml
+- Pages missing from every `.nav.yml` are still published but appear in no menu
+- Add each page to the `.nav.yml` file in its directory, or list it in `exclude_docs` if it should not be published
 
 ### Asset Loading
 - Place images in `docs/assets/`

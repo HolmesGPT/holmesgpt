@@ -10,6 +10,8 @@ exclude_docs: |
     /fence_checks.py
     /overrides/
     /design/
+    /development/evaluations/fast-benchmark-results.md
+    /development/evaluations/full-benchmark-results.md
     snippets/
     README.md
     data-sources/permissions.md
