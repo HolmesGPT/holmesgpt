@@ -59,8 +59,8 @@ To configure this:
     [platform.robusta.dev](https://platform.robusta.dev/)
     ```
 
-2. Navigate to **Settings → AI Assistant → AI Customization**
-3. Add your labels and metric details
+2. Open **Knowledge** in the sidebar, then the **Global** tab
+3. Add your labels and metric details under **Team Instructions**
 4. Save your changes
 
 ### Example Custom Instructions
