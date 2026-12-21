@@ -497,6 +497,22 @@ class ElasticsearchSearch(BaseElasticsearchTool):
                     ),
                     type="object",
                     required=False,
+                    any_of=[
+                        ToolParameter(type="array[string]"),
+                        ToolParameter(type="string"),
+                        ToolParameter(
+                            type="object",
+                            properties={
+                                "includes": ToolParameter(
+                                    type="array[string]", required=False
+                                ),
+                                "excludes": ToolParameter(
+                                    type="array[string]", required=False
+                                ),
+                            },
+                        ),
+                        ToolParameter(type="boolean"),
+                    ],
                 ),
                 "aggregations": ToolParameter(
                     description=(
