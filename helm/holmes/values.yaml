@@ -391,14 +391,8 @@ mcpAddons:
   # - On GKE, Workload Identity: bind the Kubernetes service account below to a GCP service
   #   account and set its iam.gke.io/gcp-service-account annotation. With no key secret set,
   #   the servers get their credentials from the GKE metadata server.
-  # - Anywhere else, a service account key file:
-  #   1. Create a service account key:
-  #      gcloud iam service-accounts keys create key.json \
-  #        --iam-account=YOUR_SA@PROJECT.iam.gserviceaccount.com
-  #   2. Create a Kubernetes secret:
-  #      kubectl create secret generic gcp-sa-key \
-  #        --from-file=key.json=key.json -n YOUR_NAMESPACE
-  #   3. Set serviceAccountKey.secretName below to "gcp-sa-key"
+  # - Anywhere else, a service account key: a Kubernetes secret holding key.json, named in
+  #   serviceAccountKey.secretName below.
   # Setup steps for both: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/gcp/
   #
   # MULTI-PROJECT SUPPORT:
