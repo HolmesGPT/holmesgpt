@@ -63,9 +63,9 @@ To configure this:
 3. Add your labels and metric details under **Team Instructions**
 4. Save your changes
 
-### Example Custom Instructions
+### Example Team Instructions
 
-Below is an example of how your custom instructions might look, based on the labels and metrics used in your environment:
+Below is an example of how your team instructions might look, based on the labels and metrics used in your environment:
 
 ```text
 # Coralogix details
