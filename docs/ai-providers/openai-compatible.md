@@ -74,6 +74,7 @@ secret:
 ## Known Limitations
 
 - **Some models**: May hallucinate responses instead of reporting function calling limitations. See [benchmark results](../development/evaluations/latest-results.md) for recommended models.
+- **Health checks on strict-schema lanes**: Some servers satisfy a JSON-schema `response_format` immediately and never call tools when tools are sent in the same request. If health checks return verdicts without running any tools, set `custom_args.checks_two_phase: true` on the model entry (or `CHECKS_FORCE_TWO_PHASE=true` globally) to run the investigation and the structured verdict as two separate calls.
 
 ## Additional Resources
 
