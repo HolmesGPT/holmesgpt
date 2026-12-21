@@ -648,7 +648,14 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
         where = f"`{key_path(tuple(error['loc']))}`: " if error["loc"] else ""
         raise FenceBodyError(f"{where}{error['msg']}", fields_line + written.get(path, 0)) from e
     if opening["option"] == "reuse" and fields.model_fields_set - {"cli"}:
-        return None
+        # The group's secret is made elsewhere, so the first field written other than `cli` is refused.
+        written = key_lines(fields_text)
+        names = {name: type(fields).model_fields[name].alias or name for name in fields.model_fields_set - {"cli"}}
+        refused = min(names.values(), key=lambda key: written.get((key,), 0))
+        raise FenceBodyError(
+            f"`{refused}` is not allowed in a `{{reuse}}` fence, whose secret an earlier group creates; only `cli` is",
+            fields_line + written.get((refused,), 0),
+        )
     if not values_text:
         # A setting with no Kubernetes counterpart: the Holmes CLI tab alone.
         if not isinstance(fields, ToolsetConfigFields) or opening["option"] or fields.model_fields_set != {"cli"}:
@@ -834,8 +841,9 @@ def _check_includes(
 
 def _checked(parse, page: str, line: int, text: str):
     """What `parse()` returns for the fence that `text` opens at `line` of the page;
-    a FenceBodyError, or None for a body in an unsupported form, fails the build
-    naming the fence."""
+    a FenceBodyError fails the build naming the page line of the key at fault (the
+    fence's opening line where its `body_line` is 0), and None, a body in an unsupported
+    form, naming the fence's opening line."""
     try:
         result = parse()
     except FenceBodyError as e:

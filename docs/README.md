@@ -120,7 +120,7 @@ Files and directories are excluded from the build if they:
 - Check that linked files exist
 
 ### Missing Navigation
-- Files not in a `.nav.yml` will show warnings but won't be included in navigation
+- Files not in a `.nav.yml` are built but left out of the navigation
 - Add important pages to the `.nav.yml` file in their directory
 
 ### Asset Loading

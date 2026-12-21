@@ -579,8 +579,10 @@ def test_a_reuse_fence_with_a_field_other_than_cli_fails_the_build(
     tmp_path, monkeypatch, fence
 ):
     monkeypatch.chdir(REPO)
+    field = fence.split("---\n")[1].split(":")[0]
+    line = fence.split("\n").index("---") + 4
     with pytest.raises(
-        TabFenceError, match=r"^index\.md:3: unsupported form of a custom fence"
+        TabFenceError, match=rf"^index\.md:{line}: `{field}` is not allowed in a `\{{reuse\}}` fence"
     ):
         build_page(tmp_path, fence)
 
