@@ -24,10 +24,9 @@
 
 # Disabled & failed Toolsets
 {% if disabled_toolsets %}
-These toolsets are DISABLED (unconfigured) unless marked FAILED (misconfigured). Setup docs per toolset: `https://holmesgpt.dev/latest/data-sources/builtin-toolsets/<name before any slash>/` unless a different URL is given.
+These toolsets are DISABLED (unconfigured) unless marked FAILED (misconfigured). A toolset's setup docs, where it has any, are given as [setup: URL].
 {% for toolset in disabled_toolsets %}
-{%- set default_docs_url = "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/" ~ toolset.name.split("/")[0] ~ "/" %}
-* {{ toolset.name }}{% if toolset.status.value == "failed" %} (FAILED{% if toolset.error %}, error: {{ toolset.error }}{% endif %}){% endif %}: {{ toolset.description }}{% if toolset.docs_url and toolset.docs_url != default_docs_url %} [setup: {{ toolset.docs_url }}]{% endif %}
+* {{ toolset.name }}{% if toolset.status.value == "failed" %} (FAILED{% if toolset.error %}, error: {{ toolset.error }}{% endif %}){% endif %}: {{ toolset.description }}{% if toolset.docs_url %} [setup: {{ toolset.docs_url }}]{% endif %}
 {%- endfor %}
 {% else %}
 <no toolsets are disabled or failed>
