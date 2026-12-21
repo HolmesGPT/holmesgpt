@@ -8,7 +8,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 - **CLI users**: Holmes uses your local AWS credentials (`~/.aws`, environment variables or a named profile)
 
 !!! warning "Migrating from the AWS API MCP server pod"
-    Without `mcpAddons.aws.hosted.enabled: true` the chart still deploys the previous `aws-api-mcp-server` pod with the `aws-api-mcp-sa` service account, so existing values keep working. That server is [deprecated by AWS](https://github.com/awslabs/mcp/blob/main/src/aws-api-mcp-server/MIGRATION.md) and will be removed from the chart in an upcoming release: to switch, set `hosted.enabled: true`, point the IAM role's trust policy at the **Holmes service account** instead ([Step 1](#step-1-set-up-iam-permissions) says which account that is) and annotate it as shown below. In hosted mode `mcpAddons.aws.serviceAccount`, `image`, `networkPolicy` and `resources` are ignored. Export your current values with `helm get values RELEASE -n NAMESPACE > values.yaml` before upgrading.
+    Without `mcpAddons.aws.hosted.enabled: true` the chart still deploys the previous `aws-api-mcp-server` pod with the `aws-api-mcp-sa` service account, so existing values keep working. That server is [deprecated by AWS](https://github.com/awslabs/mcp/blob/main/src/aws-api-mcp-server/MIGRATION.md) and will be removed from the chart in an upcoming release: to switch, set `hosted.enabled: true`, point the IAM role's trust policy at the **Holmes service account** instead ([Step 2](#step-2-deploy-aws-mcp) names it for your chart) and annotate it as shown below. In hosted mode `mcpAddons.aws.serviceAccount`, `image`, `networkPolicy` and `resources` are ignored. Export your current values with `helm get values <release> -n <namespace> > values.yaml` before upgrading.
 
 ## Single Account Setup
 
@@ -17,7 +17,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 !!! tip "CLI users can skip this step"
     Holmes CLI uses your local AWS credentials directly. Skip to [Step 2](#step-2-deploy-aws-mcp).
 
-Holmes needs an IAM role with read-only permissions that its Kubernetes service account can assume. That service account is `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`); if you set `customServiceAccountName`, use that name instead. With `createServiceAccount: false` the chart creates and annotates no account, so the `serviceAccount.annotations` in Step 2 do nothing: Holmes runs as `customServiceAccountName`, or as the namespace's `default` account when none is set. Annotating `default` gives the role to every pod that runs as `default`; set `customServiceAccountName` to an existing account that already carries the annotation instead. We provide a default IAM policy that works for most users; restrict it if needed. Read-only access is enforced by this policy - the MCP server itself exposes write operations too, so attach only read permissions.
+Holmes needs an IAM role with read-only permissions that its Kubernetes service account can assume. That service account is the one Holmes runs as, `<service-account>`, which [Step 2](#step-2-deploy-aws-mcp) names for your chart. We provide a default IAM policy that works for most users; restrict it if needed. Read-only access is enforced by this policy - the MCP server itself exposes write operations too, so attach only read permissions.
 
 === "Helper Scripts (recommended)"
 
@@ -33,7 +33,7 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
 
     # 2. Create the IAM policy and role, trusting the Holmes service account
     # --namespace must match the namespace where Holmes is deployed
-    ./setup-irsa.sh --cluster-name YOUR_CLUSTER_NAME --region YOUR_REGION --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account
+    ./setup-irsa.sh --cluster-name YOUR_CLUSTER_NAME --region YOUR_REGION --namespace <namespace> --service-account <service-account>
     ```
 
     The script outputs the role ARN at the end. Save it for Step 2:
@@ -77,7 +77,7 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
           "Condition": {
             "StringEquals": {
               "${OIDC_PROVIDER}:aud": "sts.amazonaws.com",
-              "${OIDC_PROVIDER}:sub": "system:serviceaccount:YOUR_NAMESPACE:YOUR_RELEASE-holmes-service-account"
+              "${OIDC_PROVIDER}:sub": "system:serviceaccount:<namespace>:<service-account>"
             }
           }
         }
@@ -115,6 +115,7 @@ mcpAddons:
     config:
       region: "us-east-1"  # Change to your AWS region
 ---
+deployment-values: [service-account, holmes-deployment]
 cli: |
   **Prerequisites:** working AWS credentials (`aws sts get-caller-identity` should succeed). Set `AWS_PROFILE` or `profile` below to use a named profile, including `aws sso login` / `aws login` profiles.
 
@@ -216,7 +217,7 @@ curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/ma
 
 ### Step 2: Create Configuration File
 
-Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that [Step 1](#step-1-set-up-iam-permissions) names.
+Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that Step 1 of [Single Account Setup](#step-1-set-up-iam-permissions) names.
 
 ??? example "Example Configuration"
     ```yaml
@@ -232,8 +233,8 @@ Edit `multi-cluster-config-example.yaml` with your cluster and account details. 
         oidc_issuer_id: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 
     kubernetes:
-      namespace: YOUR_NAMESPACE  # Must match the namespace where Holmes is deployed
-      service_account: YOUR_RELEASE-holmes-service-account
+      namespace: <namespace>  # Must match the namespace where Holmes is deployed
+      service_account: <service-account>
 
     iam:
       role_name: EKSMultiAccountMCPRole
@@ -342,11 +343,11 @@ mcpAddons:
 ```bash
 # "AWS credentials check failed" in holmes toolset list / Holmes logs:
 # verify the pod's identity is the IAM role, not the node role
-kubectl exec deploy/YOUR_RELEASE-holmes -n YOUR_NAMESPACE -- python -c "import boto3; print(boto3.client('sts').get_caller_identity()['Arn'])"
+kubectl exec deploy/<holmes-deployment> -n <namespace> -- python -c "import boto3; print(boto3.client('sts').get_caller_identity()['Arn'])"
 
 # Trust policy mismatch (AccessDenied on AssumeRoleWithWebIdentity):
 # the `sub` condition must name the Holmes service account
-kubectl get deploy -l app=holmes -o jsonpath='{.items[0].spec.template.spec.serviceAccountName}'
+kubectl get deploy -l app=holmes -n <namespace> -o jsonpath='{.items[0].spec.template.spec.serviceAccountName}'
 
 # 401 from https://aws-mcp.<region>.api.aws/mcp: credentials expired or the
 # region in config.region does not exist; re-run `aws sso login` for CLI profiles
