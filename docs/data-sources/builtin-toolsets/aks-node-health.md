@@ -45,7 +45,7 @@ cli: |
 
 You can configure additional health check parameters:
 
-```yaml
+```yaml-toolset-config
 toolsets:
   aks/node-health:
     enabled: true

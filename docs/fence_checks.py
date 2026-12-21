@@ -29,7 +29,11 @@ from holmes.core.llm import ModelEntry
 from holmes.core.tools import Toolset, ToolsetStatusEnum
 from holmes.core.toolset_manager import ToolsetManager, handle_deprecated_toolset_name
 from holmes.plugins.toolsets import load_builtin_toolsets
-from holmes.plugins.toolsets.multi_instance import MultiInstanceToolset, _parse_instances
+from holmes.plugins.toolsets.multi_instance import (
+    EXPOSE_REMOTELY_KEY,
+    MultiInstanceToolset,
+    _parse_instances,
+)
 from holmes.utils.env import replace_env_vars_values
 
 # A placeholder the reader replaces, such as `<namespace>`.
@@ -196,6 +200,10 @@ def _config_errors(toolset: Toolset, where: str) -> List[str]:
             instances = _parse_instances(toolset.config)
         except ValueError as e:
             return [f"custom_toolset.yaml `{where}.config`: Holmes refuses its instances: {e}"]
+        # Holmes reads `expose_remotely` off each instance before the config class sees it
+        # (`MultiInstanceToolset.prerequisites_callable`).
+        for _, config in instances:
+            config.pop(EXPOSE_REMOTELY_KEY, None)
     else:
         classes = type(owner).config_classes
         instances = [("default", toolset.config)]

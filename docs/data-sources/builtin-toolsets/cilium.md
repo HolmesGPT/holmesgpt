@@ -46,7 +46,7 @@ cli: |
 
 You can configure additional settings for enhanced functionality:
 
-```yaml
+```yaml-toolset-config
 toolsets:
   cilium/core:
     enabled: true
