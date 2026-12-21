@@ -85,7 +85,7 @@ Above a yaml-helm-values fence, which has no CLI tab, it reads "Reuses the ...".
 Fields, declared in `ToolsetConfigFields` and `HelmValuesFields`. Each is optional, and a field
 that is written has a value.
 
-- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret. A value containing `<` or `>` is quoted.
+- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret. A value containing `<` or `>` must be written quoted.
   One for a derived key sets the value the page shows; one for a key the values never reference as
   `{{ env.X }}` (a variable the tool reads from the environment) adds it, after the derived keys.
 - `named-secrets`: secrets the values name themselves, which are not listed in
