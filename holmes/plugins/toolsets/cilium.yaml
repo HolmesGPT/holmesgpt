@@ -1,7 +1,7 @@
 toolsets:
   cilium/core:
     description: "Cilium CNI and Hubble network observability tools for troubleshooting network connectivity and security"
-    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/cilium/"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/cilium/#ciliumcore-toolset"
     icon_url: "https://cilium.io/static/logo-dark-text.png"
     llm_instructions: |
       You have access to comprehensive Cilium and Hubble tools for debugging Kubernetes networking and security.
@@ -108,7 +108,7 @@ toolsets:
 
   hubble/observability:
     description: "Hubble network observability tools for monitoring and troubleshooting network flows"
-    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/cilium/"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/cilium/#hubbleobservability-toolset"
     icon_url: "https://raw.githubusercontent.com/cilium/hubble/main/Documentation/images/hubble_logo.png"
     llm_instructions: |
       Use Hubble to observe and analyze network traffic flows in your Kubernetes cluster.
