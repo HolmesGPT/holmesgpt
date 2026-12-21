@@ -33,7 +33,7 @@ By default, only the toolsets that are **useful exclusively inside a cluster** a
 
 Only a toolset that Holmes runs in the cluster can be exposed. Holmes in a cluster never loads a toolset meant for the Holmes CLI only, such as `cilium/core` or `inspektor-gadget/node`. A toolset whose prerequisite needs a program the Holmes image doesn't include, such as `oc` for the `openshift/*` toolsets or `vela` for `kubevela/core`, never becomes healthy with the standard image.
 
-`helm/core` is a useful toolset to opt in: it reads the Helm releases of the executor's cluster. It needs the permission in the example below; the [Helm toolset page](builtin-toolsets/helm.md#release-namespace-only) says what that grants and how to narrow it. Exposing `helm/core` lets other clusters read release values through it.
+`helm/core` is a useful toolset to opt in: it reads the Helm releases of the executor's cluster. It needs the permission in the example below; the [Helm toolset page](builtin-toolsets/helm.md#configuration) says what that grants and how to narrow it. Exposing `helm/core` lets other clusters read release values through it.
 
 Location-agnostic toolsets (a Grafana Cloud or Datadog endpoint reachable from anywhere) are **not** exposed by default: the caller can query those directly, so proxying them through another cluster only adds latency. You can still opt one in.
 
