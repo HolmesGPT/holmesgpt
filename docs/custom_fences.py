@@ -85,7 +85,7 @@ Above a yaml-helm-values fence, which has no CLI tab, it reads "Reuses the ...".
 Fields, declared in `ToolsetConfigFields` and `HelmValuesFields`. Each is optional, and a field
 that is written has a value.
 
-- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret.
+- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret. A value containing `<` or `>` is quoted.
   One for a derived key sets the value the page shows; one for a key the values never reference as
   `{{ env.X }}` (a variable the tool reads from the environment) adds it, after the derived keys.
 - `named-secrets`: secrets the values name themselves, which are not listed in
@@ -289,9 +289,10 @@ CLI_INCLUDE_INDENT = "  "
 SNIPPETS_BASE = Path(__file__).resolve().parent
 # The line of a deployment fence body that ends the values and starts its fields.
 FIELDS_SEPARATOR = "---"
-# A key of a secret, as one argument of `kubectl create secret generic`.
+# A key of a secret, as one argument of `kubectl create secret generic`. A value with `<` or `>`
+# must be quoted, since a shell reads them as redirections.
 SECRET_ARGUMENT_RE = re.compile(
-    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)=(?P<value>\S.*)"
+    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)=(?P<value>['\"].*|[^'\"<>\s][^<>]*)"
 )
 # The chart values that are also Holmes config, which a derived CLI tab shows.
 CLI_CONFIG_KEYS = frozenset({"toolsets", "mcp_servers"})
@@ -503,24 +504,16 @@ class HelmValuesFields(Fields):
         return tuple(value)
 
 
-def _shell_value(value: str) -> str:
-    """A secret value as a shell word: an unquoted placeholder like `<token>` is
-    single-quoted, since a shell reads `<` and `>` as redirections."""
-    if value[0] not in "'\"" and re.search(r"[<>]", value):
-        return "'" + value.replace("'", "'\\''") + "'"
-    return value
-
-
 def _secret_command(name: str, keys: dict) -> str:
     return " \\\n".join(
         [f"kubectl create secret generic {name}"]
-        + [f"  --from-{kind}={key}={_shell_value(value)}" for key, (kind, value) in keys.items()]
+        + [f"  --from-{kind}={key}={value}" for key, (kind, value) in keys.items()]
         + ["  -n <namespace>"]
     )
 
 
 def _export(key: str, kind: str, value: str) -> str:
-    return f"export {key}={_shell_value(value)}" if kind == "literal" else f'export {key}="$(cat {value})"'
+    return f"export {key}={value}" if kind == "literal" else f'export {key}="$(cat {value})"'
 
 
 def _cli_config(values_text: str) -> str:

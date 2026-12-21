@@ -46,7 +46,7 @@ toolsets:
   grafana/dashboards:
     enabled: true
     config:
-      verify_ssl: false          # inherited by every instance below
+      verify_ssl: true           # inherited by every instance below
       instances:
         - name: prod
           api_url: https://prod-grafana.example.com
@@ -54,7 +54,7 @@ toolsets:
         - name: staging
           api_url: https://staging-grafana.example.com
           api_key: <staging api key>
-          verify_ssl: true        # overrides the default for this instance only
+          verify_ssl: false       # overrides the default for this instance only (self-signed certificate: the API key is sent unverified)
 ```
 
 Credentials are kept per-instance: a field group like `api_key` / `username` / `password` is only inherited from the top level when an instance provides none of them, so one instance's credentials never leak into another.
