@@ -52,7 +52,7 @@ mcp_servers:
       mode: streamable-http
       headers:
         Authorization: "Basic {{ env.JENKINS_AUTH_TOKEN }}"
-      verify_ssl: true  # Set to false only for a Jenkins with a self-signed certificate
+      verify_ssl: true  # For a self-signed certificate, trust it with the chart's `certificate` value instead; false sends credentials unverified
     icon_url: "https://cdn.simpleicons.org/jenkins/D24939"
     llm_instructions: |
       When investigating build failures, start with recent build status and then examine console output.
@@ -122,7 +122,7 @@ If you receive 401 or 403 errors:
 If Holmes cannot connect to Jenkins:
 
 1. Verify the Jenkins URL is accessible from the Holmes pod/container
-2. Check if SSL certificate verification is causing issues (`verify_ssl: false` for self-signed certs)
+2. Check if SSL certificate verification is causing issues (for a self-signed certificate, first trust it with the chart's `certificate` value or the [`CERTIFICATE`](../../reference/environment-variables.md#certificate) environment variable in the CLI; `verify_ssl: false` is a last resort that sends credentials without checking the server's identity)
 3. Ensure the MCP Server plugin is installed and enabled in Jenkins
 
 **Plugin Not Found**

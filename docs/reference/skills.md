@@ -35,10 +35,10 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
 The Secret commands below read the token from a file, which keeps it out of shell history. Write the file without a trailing newline, since `kubectl create secret --from-file` keeps it in the value and Holmes sends the value as is, which fails authentication:
 
 ```bash
-read -rs TOKEN && printf '%s' "$TOKEN" > pat-file && unset TOKEN
+(umask 077; read -rsp 'Token: ' TOKEN && printf '%s' "$TOKEN" > pat-file); unset TOKEN
 ```
 
-Then pass its path as `--from-file=token=<path>`. Delete the file once the Secret exists.
+Then pass it as `--from-file=token=pat-file`. Delete the file once the Secret exists.
 
 === "Holmes Helm Chart"
 
@@ -47,7 +47,7 @@ Then pass its path as `--from-file=token=<path>`. Delete the file once the Secre
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <holmes-namespace> \
-      --from-file=token=/path/to/pat-file
+      --from-file=token=pat-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -73,7 +73,7 @@ Then pass its path as `--from-file=token=<path>`. Delete the file once the Secre
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <robusta-namespace> \
-      --from-file=token=/path/to/pat-file
+      --from-file=token=pat-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -205,12 +205,12 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
 
 === "Holmes Helm Chart"
 
-    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. Write it to the file as shown under [Using a Personal Access Token](#using-a-personal-access-token):
+    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. Write it to `pat-file` as shown under [Using a Personal Access Token](#using-a-personal-access-token):
 
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <holmes-namespace> \
-      --from-file=token=/path/to/access-token-file
+      --from-file=token=pat-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
@@ -232,12 +232,12 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
 
 === "Robusta Helm Chart"
 
-    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. Write it to the file as shown under [Using a Personal Access Token](#using-a-personal-access-token):
+    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. Write it to `pat-file` as shown under [Using a Personal Access Token](#using-a-personal-access-token):
 
     ```bash
     kubectl create secret generic holmes-skills-git-credentials \
       -n <robusta-namespace> \
-      --from-file=token=/path/to/access-token-file
+      --from-file=token=pat-file
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.

@@ -95,7 +95,7 @@ holmes ask "List all monitored hosts in Zabbix"
 
 # Connection Issues
 # - Verify the Zabbix URL is accessible from the Holmes pod/container
-# - Check if SSL certificate verification is causing issues (use verify_ssl: false for self-signed certificates)
+# - Check if SSL certificate verification is causing issues (for a self-signed certificate, first trust it with the chart's `certificate` value or the CERTIFICATE environment variable; verify_ssl: false is a last resort that sends the token without checking the server's identity)
 # - Ensure the API endpoint path is correct (/zabbix/api_jsonrpc.php)
 # - Verify network connectivity and firewall rules allow access to the Zabbix server
 

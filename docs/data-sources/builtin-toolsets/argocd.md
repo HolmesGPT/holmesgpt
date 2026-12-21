@@ -63,7 +63,7 @@ secret:
 
     For in-cluster address, use the cluster DNS. For example: `--port-forward --port-forward-namespace argocd --server argocd-server.argocd.svc.cluster.local --insecure --grpc-web`
 
-    - Add `--insecure` to work with self-signed certificates
+    - For a self-signed certificate, first trust it with the chart's `certificate` value or the [`CERTIFICATE`](../../reference/environment-variables.md#certificate) environment variable in the CLI. `--insecure` is a last resort: the ArgoCD CLI then skips the server certificate check, so credentials go to whatever answers and a man-in-the-middle can read them
     - Change the namespace `--port-forward-namespace <your_argocd_namespace>` to the namespace in which your ArgoCD service is deployed
     - The option `--grpc-web` in `ARGOCD_OPTS` prevents some connection errors from leaking into the tool responses and provides a cleaner output for HolmesGPT
 
