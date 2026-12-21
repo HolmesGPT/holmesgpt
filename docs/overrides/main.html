@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block outdated %}
-  {#- Material shows this banner for every version that is not "latest"; the script picks the wording by the version in the URL. -#}
+  {#- Material shows this banner for every version that is not "latest"; javascripts/version-banner.js picks the wording by the version in the URL. -#}
   <span data-banner="previous">
     You're viewing docs for a <strong>previous version</strong>.
     <a href="{{ '../' ~ base_url }}">
@@ -14,12 +14,4 @@
       <strong>Switch to the latest stable release.</strong>
     </a>
   </span>
-  <script>
-    (function () {
-      var root = new URL("{{ base_url }}", location.href).pathname;
-      if (!/\/dev\/$/.test(root.replace(/\/?$/, "/"))) return;
-      document.querySelector("[data-banner=previous]").hidden = true;
-      document.querySelector("[data-banner=dev]").hidden = false;
-    })();
-  </script>
 {% endblock %}
