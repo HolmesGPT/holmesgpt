@@ -33,7 +33,7 @@ By default, only the toolsets that are **useful exclusively inside a cluster** a
 
 Only a toolset that Holmes runs in the cluster can be exposed. Holmes in a cluster never loads a toolset meant for the Holmes CLI only, such as `cilium/core` or `inspektor-gadget/node`. A toolset whose prerequisite needs a program the Holmes image doesn't include, such as `oc` for the `openshift/*` toolsets or `vela` for `kubevela/core`, never becomes healthy with the standard image.
 
-`helm/core` is a useful toolset to opt in: it reads the Helm releases of the executor's cluster. It needs read access to Secrets, which the example below grants; the [Helm toolset page](builtin-toolsets/helm.md#release-namespace-only) says what that grants and how to narrow it. Exposing `helm/core` lets other clusters read release values through it.
+`helm/core` is a useful toolset to opt in: it reads the Helm releases of the executor's cluster. It needs the permission in the example below; the [Helm toolset page](builtin-toolsets/helm.md#release-namespace-only) says what that grants and how to narrow it. Exposing `helm/core` lets other clusters read release values through it.
 
 Location-agnostic toolsets (a Grafana Cloud or Datadog endpoint reachable from anywhere) are **not** exposed by default: the caller can query those directly, so proxying them through another cluster only adds latency. You can still opt one in.
 
@@ -141,7 +141,7 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 
 - **Robusta platform required.** Each executor cluster runs a Holmes instance connected to the Robusta platform; the platform routes the calls. This is not available for standalone / CLI-only Holmes.
 - **Which clusters are targets.** The **Eligible Agents** list on **Settings → MCP Server** and on **Settings → Multi-Agent** shows them in one of two forms:
-    - **Compatible**, **Partial compatibility** (only some of its tools match) and **Incompatible**, with the reason beside each cluster that isn't compatible, such as a Holmes version to upgrade to or a toolset configuration that differs from the other clusters on that version. Here, clusters on Holmes 0.46.0 or later share a tool across Holmes versions when it takes the same parameters as on the newest Holmes version that exposes it. A cluster before 0.46.0 serves a tool only when no cluster on 0.46.0 or later exposes it.
+    - **Compatible**, **Partial compatibility** (only some of its tools match) and **Incompatible**, with the reason beside each cluster that isn't compatible, such as a Holmes version to upgrade to or a toolset configuration that differs from the other clusters on that version. Here, clusters on Holmes 0.46.0 or later share a tool across Holmes versions when it takes the same parameters as on the newest Holmes version that exposes it. A cluster before 0.46.0 serves a tool only when no cluster on 0.46.0 or later exposes it, and then only if it runs the newest Holmes version among the clusters that expose it.
     - A note that all agents must run the same Holmes version. Here, only clusters on the newest Holmes version are targets, and the list names the version to upgrade the others to.
 - **Permissions.** On accounts with RBAC enabled, a user must hold **`MA_HOLMES_CHAT`** on the target cluster; clusters the user can't access never appear as targets.
 - **No approval prompt.** Tools listed in a toolset's `approval_required_tools` are never offered to other clusters, and `bash` runs **pre-approved** commands only; any other command is denied. Holmes doesn't otherwise check what a tool does, so only expose toolsets whose tools you're willing to let every cluster in the account run — and, with Robusta MCP Server on, any API key with `Robusta AI:Write`.
@@ -152,7 +152,7 @@ Your client can now investigate any cluster in your fleet. Each remote tool take
 A cluster or tool you expect is missing from the caller's `remote_*` tools, or from `list_available_clusters`:
 
 - **The toolset isn't healthy on the executor.** Only enabled toolsets whose prerequisites pass are exposed — for example, `kubernetes/live-metrics` needs metrics-server. Check the executor's toolset status in the Robusta UI or its Holmes logs.
-- **The executor's tools don't match the other clusters'.** Find the executor in the **Eligible Agents** list (see [Requirements and limits](#requirements-and-limits)) and act on the reason it gives, such as upgrading it to the Holmes version it names.
+- **The Eligible Agents list marks the executor as not compatible.** Find the executor in the **Eligible Agents** list (see [Requirements and limits](#requirements-and-limits)) and act on the reason it gives, such as upgrading it to the Holmes version it names.
 - **The account setting is off** for the way you're calling (see [Two ways to use it](#two-ways-to-use-it)), or the user lacks `MA_HOLMES_CHAT` on the executor cluster.
 - **The tool is in `approval_required_tools`**, or the instance isn't exposed (see [Prometheus and other multi-instance toolsets](#prometheus-and-other-multi-instance-toolsets)).
 - **The change hasn't propagated yet.** Allow about 6 minutes after the executor restarts.
