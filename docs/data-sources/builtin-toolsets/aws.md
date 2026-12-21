@@ -4,7 +4,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 
 ## Overview
 
-- **Helm users**: Holmes authenticates with IRSA (IAM Roles for Service Accounts) on its own service account
+- **Helm users**: Holmes authenticates on its own service account with IRSA (IAM Roles for Service Accounts) or, for a single account, [EKS Pod Identity](#eks-pod-identity-instead-of-irsa)
 - **CLI users**: Holmes uses your local AWS credentials (`~/.aws`, environment variables or a named profile)
 
 !!! warning "Migrating from the AWS API MCP server pod"
@@ -181,12 +181,12 @@ cli: |
 ```
 
 !!! note "EKS Pod Identity instead of IRSA"
-    EKS Pod Identity works in place of IRSA for a single account. Holmes signs requests with the credentials from boto3's default credential chain (`aws_session()` in `holmes/plugins/toolsets/mcp/aws_mcp.py`), which includes the container credential provider that EKS Pod Identity uses ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-how-it-works.html)). Holmes's dependency range (`boto3 ^1.34.145`) is above the minimum botocore version that supports it (1.34.41, [AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
+    EKS Pod Identity works in place of IRSA for a single account. Holmes signs requests with the AWS SDK's default credential chain, which includes the container credential provider that EKS Pod Identity uses; the SDK version Holmes ships is above the minimum that supports it ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
 
     To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. Instead:
 
     1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
-    2. Create the IAM role with a trust policy for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
+    2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
     3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)): `aws eks create-pod-identity-association --cluster-name YOUR_CLUSTER_NAME --role-arn ROLE_ARN --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account`
     4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
