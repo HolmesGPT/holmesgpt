@@ -239,6 +239,17 @@ _LITELLM_RETRY_SUFFIX_RE = re.compile(
 # The statuses relay refuses with; see RelayRefusal.
 REFUSAL_STATUS_CODES = tuple(RELAY_REFUSAL_ERROR_CODES)
 
+# Sent only on the last allowed step (tools withheld) so the model writes its conclusion.
+FINAL_STEP_MESSAGE = {
+    "role": "user",
+    "content": (
+        "The tool-call budget for this investigation is exhausted and no tools are available. "
+        "Do NOT attempt any tool calls or output tool-call markup. Using only the evidence "
+        "already gathered above, write your final answer now. If evidence is incomplete, "
+        "state what is confirmed, what remains uncertain, and what to check next."
+    ),
+}
+
 
 _REFUSAL_FINISH_REASONS = ("content_filter", "refusal")
 
@@ -1371,8 +1382,14 @@ class ToolCallingLLM:
               try:
                 _llm_call_start = time.time()
                 with rate_limit_retry_scope(cancel_event=cancel_event):
+                    # Final step: tools are withheld, so tell the model to wrap up. Without this,
+                    # models like Kimi emit their native tool-call markup as plain text and that
+                    # garbage becomes the final answer. Not persisted to `messages`.
+                    llm_messages = (
+                        messages + [FINAL_STEP_MESSAGE] if i == max_steps else messages
+                    )
                     full_response = self.llm.completion(
-                        messages=parse_messages_tags(messages),  # type: ignore
+                        messages=parse_messages_tags(llm_messages),  # type: ignore
                         tools=tools,
                         tool_choice=tool_choice,
                         response_format=response_format,
