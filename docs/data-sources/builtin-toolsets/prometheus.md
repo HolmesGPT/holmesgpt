@@ -246,6 +246,8 @@ secret:
 
 For multi-tenant Prometheus-compatible backends such as Grafana Mimir, where one URL serves many tenants and the tenant is chosen per request by a header (e.g. `X-Scope-OrgID`), and the tenant to query is the value of a Kubernetes label on the investigated resource, use the dedicated `prometheus/multi-tenant-metrics` toolset instead of `prometheus/metrics`.
 
+This toolset replaces `prometheus/metrics` for this use case and exposes tools with the same names. Disable `prometheus/metrics` in the same deployment (it is enabled by default in the Helm chart), or one toolset's tools will replace the other's.
+
 ```yaml-toolset-config
 toolsets:
     prometheus/multi-tenant-metrics:
@@ -256,22 +258,11 @@ toolsets:
             tenant_header: X-Scope-OrgID    # default
             additional_labels:              # optional: matchers the LLM adds to every query
                 k8s_cluster_name: prod-eu-1
-```
-
-**How it works:** every tool in this toolset requires a `tenant` parameter. Before calling any tool, the LLM is instructed to look up the `tenant_label` label (e.g. `productline`) on the Kubernetes resource being investigated using a kubernetes tool, and pass the value as `tenant`. Each call goes to the same `{prometheus_url}api/v1/...` with the header `{tenant_header}: {tenant}`. There is no default tenant: if the resource has no value for the configured label, the tool returns an error instead of guessing.
-
-This toolset replaces `prometheus/metrics` for this use case and exposes tools with the same names. Disable `prometheus/metrics` in the same deployment (it is enabled by default in the Helm chart), or one toolset's tools will replace the other's. Both settings together:
-
-```yaml-toolset-config
-toolsets:
-    prometheus/multi-tenant-metrics:
-        enabled: true
-        config:
-            prometheus_url: http://mimir.monitoring.svc.cluster.local/prometheus
-            tenant_label: productline
     prometheus/metrics:
         enabled: false
 ```
+
+**How it works:** every tool in this toolset requires a `tenant` parameter. Before calling any tool, the LLM is instructed to look up the `tenant_label` label (e.g. `productline`) on the Kubernetes resource being investigated using a kubernetes tool, and pass the value as `tenant`. Each call goes to the same `{prometheus_url}api/v1/...` with the header `{tenant_header}: {tenant}`. There is no default tenant: if the resource has no value for the configured label, the tool returns an error instead of guessing.
 
 | Option | Default | Description |
 |--------|---------|-------------|

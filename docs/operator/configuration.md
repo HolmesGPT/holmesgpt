@@ -4,16 +4,16 @@ This page covers advanced configuration options for the Holmes Operator, includi
 
 ## Operator Helm Configuration
 
-The operator is configured through the `operator` section in your Helm `values.yaml` file. All settings are optional and have sensible defaults.
+The operator is configured through the `operator` section of the Helm values. All settings are optional and have sensible defaults.
 
 ### Basic Configuration
 
-```yaml
+```yaml-helm-values
 operator:
   enabled: true  # Deploy the operator
 
   # Holmes API connection
-  holmesApiUrl: ""  # Defaults to "http://<release-name>-holmes:80"
+  # holmesApiUrl: "http://<release-name>-holmes:80"  # default
   holmesApiTimeout: 300  # API timeout in seconds
 
   # Logging
