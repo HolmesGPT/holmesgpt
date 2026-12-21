@@ -247,7 +247,7 @@ class TestBuildInitialAskMessages:
 
         assert messages[0]["role"] == "system"
         assert (
-            "https://holmesgpt.dev/data-sources/permissions/"
+            "https://holmesgpt.dev/latest/data-sources/permissions/"
             in messages[0]["content"]
         )
 
@@ -719,7 +719,7 @@ class TestFastModeDefault:
             config=mock_config,
         )
         system_prompt = messages[0]["content"]
-        assert "https://holmesgpt.dev/data-sources/permissions/" in system_prompt
+        assert "https://holmesgpt.dev/latest/data-sources/permissions/" in system_prompt
         assert "test-cluster" in system_prompt
 
 

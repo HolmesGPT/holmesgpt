@@ -349,7 +349,7 @@ class HttpToolset(Toolset):
             description=description,
             type=ToolsetType.HTTP,
             icon_url="https://cdn-icons-png.flaticon.com/512/2165/2165004.png",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/http/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/http/",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[],
             enabled=enabled,
