@@ -280,8 +280,8 @@ class ConversationRuntime:
         Outcomes:
             * Definitive ``True``  → flip HolmesStatus.supports_realtime_*
               to their env-var-driven values and exit the loop.
-            * Definitive ``False`` → log and call ``self.stop()``; status
-              fields stay at their default ``False``.
+            * Definitive ``False`` → set HolmesStatus.supports_realtime_*
+              to ``False``, log and call ``self.stop()``.
             * Connectivity error  → wait with exponential backoff and try
               again.
         """
@@ -348,9 +348,18 @@ class ConversationRuntime:
                     "Supabase Realtime is not enabled on this project — "
                     "shutting down ConversationRuntime"
                 )
-                # HolmesStatus already advertises false by default, so no
-                # further write is needed. stop() detects we're calling from
-                # the verify thread and skips the self-join.
+                # Startup may have kept the previous run's realtime flags.
+                try:
+                    update_holmes_status_in_db(
+                        self.dal, self.config, realtime_available=False
+                    )
+                except Exception:
+                    logging.exception(
+                        "Failed to update HolmesStatus after realtime check "
+                        "returned False"
+                    )
+                # stop() detects we're calling from the verify thread and
+                # skips the self-join.
                 try:
                     self.stop()
                 except Exception:

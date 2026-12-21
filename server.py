@@ -33,6 +33,7 @@ from litellm.exceptions import AuthenticationError
 from holmes import get_version, is_official_release
 from holmes.common.env_vars import (
     DEVELOPMENT_MODE,
+    ENABLE_CHAT_API_TOOL_APPROVAL,
     ENABLE_CONNECTION_KEEPALIVE,
     ENABLE_CONVERSATION_WORKER,
     ENABLE_JSON_LOGS_FORMAT,
@@ -74,7 +75,7 @@ from holmes.plugins.toolsets.robusta_platform_mcp.robusta_platform_mcp import (
 )
 from holmes.utils.holmes_status import (
     refresh_holmes_status,
-    update_holmes_status_in_db,
+    update_holmes_status_on_startup,
 )
 from holmes.utils.holmes_sync_skills import holmes_sync_skills_status
 from holmes.utils.holmes_sync_toolsets import holmes_sync_toolsets_status
@@ -238,7 +239,9 @@ def sync_before_server_start():
         )
         return
     try:
-        update_holmes_status_in_db(dal, config)
+        update_holmes_status_on_startup(
+            dal, config, realtime_worker_enabled=conversation_runtime is not None
+        )
     except Exception:
         logging.error("Failed to update holmes status", exc_info=True)
     try:
@@ -588,6 +591,11 @@ def chat(chat_request: ChatRequest, http_request: Request):
         )
 
         open_experiment_from_request(http_request)
+
+        if not ENABLE_CHAT_API_TOOL_APPROVAL:
+            chat_request.enable_tool_approval = False
+            chat_request.tool_decisions = None
+            chat_request.user_id = None
 
         # End user's id, so their personal skills are included for this request only.
         skills = config.get_skill_catalog(user_id=chat_request.user_id)

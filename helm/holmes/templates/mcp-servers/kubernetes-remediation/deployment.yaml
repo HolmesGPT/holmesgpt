@@ -50,7 +50,7 @@ metadata:
     app.kubernetes.io/component: mcp-server
     app.kubernetes.io/part-of: holmes
     {{- include "holmes.commonLabels" . | nindent 4 }}
-  {{- with (include "holmes.kubernetesRemediationMcp.deploymentAnnotations" . | trim) }}
+  {{- with (include "holmes.mcpAuth.deploymentAnnotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -74,11 +74,8 @@ spec:
         {{- with (include "holmes.commonAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}
-        {{- /* auth.rotation is left out: rotating restarts the pods already. */}}
-        {{- $config := deepCopy .Values.mcpAddons.kubernetesRemediation }}
-        {{- $_ := unset $config.auth "rotation" }}
-        checksum/config: {{ $config | toYaml | sha256sum }}
-        {{- with (include "holmes.kubernetesRemediationMcp.podAuthAnnotations" .) }}
+        checksum/config: {{ .Values.mcpAddons.kubernetesRemediation | toYaml | sha256sum }}
+        {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}
     spec:
@@ -196,15 +193,7 @@ spec:
             configMapKeyRef:
               name: {{ .Release.Name }}-k8s-remediation-mcp-config
               key: GPU_DIAG_NAMESPACE
-        {{- if .Values.mcpAddons.kubernetesRemediation.auth.enabled }}
-        # Bearer token required on every HTTP request (server image >= 1.2.0).
-        # Holmes sends it via the toolset's extra_headers (toolset-config.yaml).
-        - name: MCP_AUTH_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: {{ include "holmes.kubernetesRemediationMcp.authSecretName" . }}
-              key: token
-        {{- end }}
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
         {{- with .Values.mcpAddons.kubernetesRemediation.additionalEnvVars }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
