@@ -210,37 +210,34 @@ Generate the Basic-auth value:
 echo -n "pk-lf-xxxx:sk-lf-xxxx" | base64 | tr -d '\n'
 ```
 
-=== "Holmes CLI"
+Store the Basic-auth value in a secret named `holmes-langfuse-otlp`, then:
 
-    ```bash
-    export OTEL_EXPORTER_OTLP_ENDPOINT="https://cloud.langfuse.com/api/public/otel"
-    export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-    export OTEL_SERVICE_NAME="holmesgpt"
-    export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64(public:secret)>"
-    export HOLMES_LANGFUSE_ATTRIBUTES="true"
-    holmes ask "Why is my pod crashing?"
-    ```
-
-=== "Helm / Kubernetes"
-
-    Store the Basic-auth value in a secret, then:
-
-    ```yaml
-    additionalEnvVars:
-      - name: OTEL_EXPORTER_OTLP_ENDPOINT
-        value: "https://cloud.langfuse.com/api/public/otel"  # or your EU / self-hosted host
-      - name: OTEL_EXPORTER_OTLP_PROTOCOL
-        value: "http/protobuf"
-      - name: OTEL_SERVICE_NAME
-        value: "holmesgpt"
-      - name: HOLMES_LANGFUSE_ATTRIBUTES
-        value: "true"
-      - name: OTEL_EXPORTER_OTLP_HEADERS
-        valueFrom:
-          secretKeyRef:
-            name: holmes-langfuse-otlp
-            key: OTEL_EXPORTER_OTLP_HEADERS   # value: "Authorization=Basic <base64(public:secret)>"
-    ```
+```yaml-toolset-config
+additionalEnvVars:
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: "https://cloud.langfuse.com/api/public/otel"  # or your EU / self-hosted host
+  - name: OTEL_EXPORTER_OTLP_PROTOCOL
+    value: "http/protobuf"
+  - name: OTEL_SERVICE_NAME
+    value: "holmesgpt"
+  - name: HOLMES_LANGFUSE_ATTRIBUTES
+    value: "true"
+  - name: OTEL_EXPORTER_OTLP_HEADERS
+    valueFrom:
+      secretKeyRef:
+        name: holmes-langfuse-otlp
+        key: OTEL_EXPORTER_OTLP_HEADERS   # value: "Authorization=Basic <base64(public:secret)>"
+---
+cli: |
+  ```bash
+  export OTEL_EXPORTER_OTLP_ENDPOINT="https://cloud.langfuse.com/api/public/otel"
+  export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+  export OTEL_SERVICE_NAME="holmesgpt"
+  export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64(public:secret)>"
+  export HOLMES_LANGFUSE_ATTRIBUTES="true"
+  holmes ask "Why is my pod crashing?"
+  ```
+```
 
 **What `HOLMES_LANGFUSE_ATTRIBUTES=true` adds** (all under the `langfuse.*` namespace):
 

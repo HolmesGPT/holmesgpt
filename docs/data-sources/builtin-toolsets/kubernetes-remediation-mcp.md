@@ -297,8 +297,7 @@ mcpAddons:
     config:
       preapprovedExecDisabledBinaries: "nvidia-smi"
       preapprovedExecArgvAllowlists:
-        # Replaces the default dmesg form; a new key such as ethtool: " -S [a-z0-9]+" is added the same way
-        dmesg: " -T"
+        ethtool: " -S [a-z0-9]+"
 ```
 
 ## Security Controls

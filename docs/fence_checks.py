@@ -41,6 +41,13 @@ RELEASE = "holmes"
 # The values the chart passes on to Holmes, which reads the keys under them.
 PASSED_TO_HOLMES = ("toolsets", "mcp_servers", "modelList")
 
+# Values the chart documents as extensible: a user adds keys of their own under them
+# (`resources` is a Kubernetes resource requirements object, checked in the render).
+USER_EXTENSIBLE = (
+    ("resources",),
+    ("mcpAddons", "kubernetesRemediation", "config", "preapprovedExecArgvAllowlists"),
+)
+
 
 try:
     import kubernetes_validate.utils
@@ -73,9 +80,19 @@ def _render(values: dict, chart_dir: Path) -> subprocess.CompletedProcess:
 
 
 def chart_defaults(chart_dir: Path) -> dict:
-    """The chart's `values.yaml`, with each value it passes on to Holmes free-form."""
+    """The chart's `values.yaml`, with each value it passes on to Holmes (`PASSED_TO_HOLMES`) and each
+    user-extensible map (`USER_EXTENSIBLE`) free-form."""
     defaults = yaml.safe_load((chart_dir / "values.yaml").read_text()) or {}
-    return {**defaults, **dict.fromkeys(PASSED_TO_HOLMES, {})}
+    defaults = {**defaults, **dict.fromkeys(PASSED_TO_HOLMES, {})}
+    for path in USER_EXTENSIBLE:
+        node = defaults
+        for key in path[:-1]:
+            node = node.get(key)
+            if not isinstance(node, dict):
+                break
+        else:
+            node[path[-1]] = {}
+    return defaults
 
 
 def unresolved_key_paths(values, defaults, path: tuple = ()) -> Iterator[tuple]:

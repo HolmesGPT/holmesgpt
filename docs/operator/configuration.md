@@ -27,7 +27,7 @@ operator:
 
 ### Complete Configuration Example
 
-```yaml
+```yaml-helm-values
 operator:
   enabled: true
 
@@ -116,7 +116,7 @@ Operator logging verbosity.
 - Use `DEBUG` for troubleshooting schedule execution and API calls
 - Use `ERROR` for production to reduce log volume
 
-```yaml
+```yaml-helm-values
 logLevel: DEBUG
 ```
 
@@ -174,7 +174,7 @@ Kubernetes resource requests and limits for the operator pod.
 
 Default:
 
-```yaml
+```yaml-helm-values
 resources:
   requests:
     memory: 256Mi
@@ -190,7 +190,7 @@ resources:
 
 Node selector for operator pod placement.
 
-```yaml
+```yaml-helm-values
 nodeSelector:
   workload-type: system
 ```
@@ -199,7 +199,7 @@ nodeSelector:
 
 Tolerations for tainted nodes.
 
-```yaml
+```yaml-helm-values
 tolerations:
   - key: "dedicated"
     operator: "Equal"
@@ -211,7 +211,7 @@ tolerations:
 
 Node and pod affinity rules.
 
-```yaml
+```yaml-helm-values
 affinity:
   nodeAffinity:
     preferredDuringSchedulingIgnoredDuringExecution:
@@ -228,7 +228,7 @@ affinity:
 
 Additional environment variables for the operator container.
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: TZ
     value: "America/New_York"

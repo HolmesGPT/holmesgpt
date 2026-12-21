@@ -73,8 +73,7 @@ with HTTP status `401 Unauthorized`.
 When using the API with a Helm deployment, the `model` parameter must reference a model name from your `modelList` configuration in your Helm values, **not** the direct model identifier.
 
 **Example Configuration:**
-```yaml
-# In your values.yaml
+```yaml-helm-values
 modelList:
   fast-model:
     api_key: "{{ env.ANTHROPIC_API_KEY }}"

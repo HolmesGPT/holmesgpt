@@ -319,7 +319,7 @@ python -m holmes_operator.operator
 
 In cluster:
 
-```yaml
+```yaml-helm-values
 operator:
   logLevel: DEBUG
 ```

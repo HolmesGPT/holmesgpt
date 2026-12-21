@@ -86,7 +86,7 @@ modelList:
 When configuring models in `modelList`, you can use these parameters:
 
 **Core Parameters:**
-```yaml
+```yaml-helm-values
 modelList:
   my-model:
     # Required: LiteLLM model identifier
@@ -101,7 +101,7 @@ modelList:
 ```
 
 **Advanced Parameters:**
-```yaml
+```yaml-helm-values
 modelList:
   advanced-model:
     model: "provider/model-name"

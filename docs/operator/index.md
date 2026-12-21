@@ -49,7 +49,7 @@ Before installing Holmes Operator, ensure you have:
 
 Add the operator configuration to your existing `values.yaml` file:
 
-```yaml
+```yaml-helm-values
 # values.yaml
 operator:
   enabled: true  # Enable the operator deployment

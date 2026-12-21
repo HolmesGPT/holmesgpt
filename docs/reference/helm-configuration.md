@@ -67,7 +67,7 @@ toolsets:
 
 The most important configuration is setting up API keys for your chosen AI provider:
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
 - name: OPENAI_API_KEY
   value: "your-api-key"
@@ -131,7 +131,7 @@ modelList:
 
 Control which capabilities HolmesGPT has access to:
 
-```yaml
+```yaml-helm-values
 toolsets:
   kubernetes/core:
     enabled: true      # Core Kubernetes functionality
@@ -181,7 +181,7 @@ Only the Robusta runner (pods labeled `robustaComponent: runner`) and the Holmes
 
 Any other client of the [HTTP API](http-api.md) times out until you add it as a peer:
 
-```yaml
+```yaml-helm-values
 networkPolicy:
   additionalIngressRules:
     # a pod in the release namespace
@@ -203,7 +203,7 @@ The policy also opens port 15008 to the same callers, because Istio ambient mode
 
 ### Resource Configuration
 
-```yaml
+```yaml-helm-values
 resources:
   requests:
     cpu: 100m
@@ -219,7 +219,7 @@ Holmes also enforces a separate **per-subprocess** virtual memory cap on every t
 
 Enable or disable specific toolsets:
 
-```yaml
+```yaml-helm-values
 toolsets:
   kubernetes/core:
     enabled: true      # Core Kubernetes functionality
@@ -315,7 +315,7 @@ toolsets:
 
 ### Multiple AI Providers Setup
 
-```yaml
+```yaml-helm-values
 # values.yaml
 additionalEnvVars:
   - name: OPENAI_API_KEY
@@ -403,7 +403,7 @@ modelList:
 
 ### OpenShift Setup
 
-```yaml
+```yaml-helm-values
 # values.yaml
 openshift: true
 createServiceAccount: true

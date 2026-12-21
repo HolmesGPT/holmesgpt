@@ -146,7 +146,7 @@ After installation, test the service with a simple API call:
 kubectl port-forward svc/holmes-holmes 8080:80
 
 # If you used a different release name or namespace:
-# kubectl port-forward svc/{your-release-name}-holmes 8080:80 -n {your-namespace}
+# kubectl port-forward svc/{your-release-name}-holmes 8080:80 -n <namespace>
 
 # Test with a basic question using a model name from your modelList
 curl -X POST http://localhost:8080/api/chat \
@@ -176,7 +176,7 @@ When enabled, the chart mounts your TLS secret into the pod, points the server a
 kubectl create secret tls holmes-tls \
   --cert=/path/to/tls.crt \
   --key=/path/to/tls.key \
-  -n {your-namespace}
+  -n <namespace>
 ```
 
 **Enable TLS in `values.yaml`:**
