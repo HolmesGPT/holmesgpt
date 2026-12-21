@@ -47,7 +47,7 @@ model: "anthropic/claude-sonnet-4-5-20250929"
 
 With the Holmes Helm chart, set the `MODEL` environment variable in your values:
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: MODEL
     value: "anthropic/claude-sonnet-4-5-20250929"

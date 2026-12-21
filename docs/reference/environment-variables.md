@@ -209,7 +209,7 @@ high-entropy value like the snippet above. A short or guessable key
 silently weakens the signature and lets a client forge approval tokens.
 
 **Example (Kubernetes):**
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: HOLMES_APPROVAL_SIGNING_KEY
     valueFrom:

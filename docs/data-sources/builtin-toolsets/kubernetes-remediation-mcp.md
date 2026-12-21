@@ -290,14 +290,15 @@ Change the defaults with these Helm values:
 - `preapprovedExecDisabledBinaries`: binaries to stop auto-approving, e.g. `nvidia-smi,dmesg`
 - `preapprovedExecArgvAllowlists`: map of binary to argument regex. Its default holds the `nvidia-smi` and `dmesg` forms above; keys you add are merged with it, and a key set to `null` is removed. Each listed binary is auto-approved, and the regex must match the whole argument list, with each argument preceded by a space.
 
-```yaml
+```yaml-helm-values
 mcpAddons:
   kubernetesRemediation:
     enabled: true
     config:
       preapprovedExecDisabledBinaries: "nvidia-smi"
       preapprovedExecArgvAllowlists:
-        ethtool: " -S [a-z0-9]+"
+        # Replaces the default dmesg form; a new key such as ethtool: " -S [a-z0-9]+" is added the same way
+        dmesg: " -T"
 ```
 
 ## Security Controls
@@ -342,7 +343,7 @@ with it in the same upgrade or sync. A server you deployed outside the chart
 from the same Secret, such as an additional Azure instance, needs a
 `kubectl rollout restart` of its own:
 
-```yaml
+```yaml-helm-values
 mcpAddons:
   auth:
     rotation: 1

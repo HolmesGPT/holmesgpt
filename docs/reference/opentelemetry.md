@@ -20,7 +20,7 @@ holmes ask "Why is my pod crashing?"
 
 Add the following to your Helm `values.yaml`:
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "http://otel-collector.monitoring.svc:4317"
@@ -157,7 +157,7 @@ rate(gen_ai_client_operation_duration_sum[5m]) / rate(gen_ai_client_operation_du
 
 ### Dynatrace (direct OTLP)
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "https://YOUR_ENV.live.dynatrace.com/api/v2/otlp"
@@ -171,7 +171,7 @@ additionalEnvVars:
 
 ### OTel Collector (self-hosted)
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "http://otel-collector.monitoring.svc:4317"
@@ -183,7 +183,7 @@ additionalEnvVars:
 
 ### Grafana Cloud
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "https://otlp-gateway-prod-us-east-0.grafana.net/otlp"
