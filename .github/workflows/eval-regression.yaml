@@ -706,41 +706,6 @@ jobs:
         run: |
           printf '%s\n' "$MODEL_LIST_YAML" > /tmp/model_list.yaml
 
-      # The model list is multi-line content, which the log filter only covers
-      # line by line. Register each value on its own.
-      - name: Register model list values with the log filter
-        if: steps.check-tests.outputs.should-run == 'true'
-        shell: bash
-        run: |
-          python3 - << 'PY'
-          import re
-
-          line_pattern = re.compile(r"^\s*(?:-\s*)?([\w.-]+)\s*:\s*(.+?)\s*$")
-          by_name = re.compile(r"key|token|secret|password", re.I)
-          readable = re.compile(r"model|name|region|version|base|url|endpoint|provider|deployment", re.I)
-          seen = set()
-          with open("/tmp/model_list.yaml", encoding="utf-8") as f:
-              for line in f:
-                  match = line_pattern.match(line)
-                  if not match:
-                      continue
-                  name = match.group(1)
-                  value = match.group(2).split(" #")[0].strip().strip("'\"")
-                  if len(value) < 8 or value in seen:
-                      continue
-                  if value.startswith(("{{", "os.environ")):
-                      continue
-                  long_opaque = (
-                      len(value) >= 20
-                      and not re.search(r"\s", value)
-                      and not value.startswith(("http://", "https://"))
-                      and not readable.search(name)
-                  )
-                  if by_name.search(name) or long_opaque:
-                      seen.add(value)
-                      print(f"::add-mask::{value}")
-          PY
-
       - name: Verify models
         if: steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.model != ''
         uses: ./code/.github/actions/verify-models
@@ -1135,6 +1100,232 @@ jobs:
             echo "> [!WARNING]" >> "$GITHUB_STEP_SUMMARY"
             echo "> Braintrust dropped $DROPS upload batches; the experiment is missing results." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # Checks the report before it is posted. A report that does not pass is
+      # replaced by a one-line note.
+      - name: Check the evaluation report
+        if: always() && steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''
+        shell: bash
+        env:
+          AZURE_API_KEY: ${{ secrets.AZURE_API_KEY }}
+          AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
+          CONFLUENCE_API_KEY: ${{ secrets.CONFLUENCE_API_KEY }}
+          ELASTICSEARCH_API_KEY: ${{ secrets.ELASTICSEARCH_API_KEY }}
+          CORALOGIX_API_KEY: ${{ secrets.CORALOGIX_API_KEY }}
+          CORALOGIX_SEND_API_KEY: ${{ secrets.CORALOGIX_SEND_API_KEY }}
+          CONFLUENCE_SA_API_KEY: ${{ secrets.CONFLUENCE_SA_API_KEY }}
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+          DATADOG_APP_KEY: ${{ secrets.DATADOG_APP_KEY }}
+          MODEL_LIST_YAML: ${{ secrets.MODEL_LIST_YAML }}
+        run: |
+          python3 - code/evals_report.md << 'PY'
+          import json
+          import os
+          import re
+          from urllib.parse import parse_qsl, urlsplit
+
+          READABLE = re.compile(r"model|name|region|version|provider|deployment", re.I)
+          BY_NAME = re.compile(r"key|token|secret|password|credential|auth", re.I)
+
+
+          def leaves(node, key=""):
+              if isinstance(node, dict):
+                  for k, v in node.items():
+                      yield from leaves(v, str(k))
+              elif isinstance(node, list):
+                  for v in node:
+                      yield from leaves(v, key)
+              elif isinstance(node, str):
+                  yield key, node
+
+
+          def from_lines(text):
+              for line in text.splitlines():
+                  m = re.match(r"^\s*(?:-\s*)?([\w.-]+)\s*:\s*(.+?)\s*$", line)
+                  if not m:
+                      continue
+                  value = re.sub(r"^(?:[&!]\S+\s+)+", "", m.group(2).split(" #")[0].strip()).strip("'\"")
+                  if not re.fullmatch(r"[-+]?[\d.eE+-]+|true|false|null|~", value, re.I):
+                      yield m.group(1), value
+
+
+          def load(text):
+              try:
+                  import yaml
+
+                  return list(leaves(yaml.safe_load(text)))
+              except Exception:
+                  return list(from_lines(text))
+
+
+          def pick(key, value, out):
+              value = value.strip()
+              if not value or value.startswith(("{{", "os.environ")):
+                  return
+              try:
+                  parsed = json.loads(value)
+              except ValueError:
+                  parsed = None
+              if isinstance(parsed, (dict, list)):
+                  for k, v in leaves(parsed, key):
+                      pick(k, v, out)
+              lines = [part.strip() for part in value.splitlines() if part.strip()]
+              if len(lines) > 1:
+                  out.update(part for part in lines if len(part) >= 8)
+                  return
+              if "://" in value:
+                  parts = urlsplit(value)
+                  if parts.password:
+                      out.add(parts.password)
+                  out.update(v for _, v in parse_qsl(parts.query) if len(v) >= 8)
+              if len(value) < 8:
+                  return
+              if READABLE.search(key) and not BY_NAME.search(key):
+                  opaque = any(len(t) >= 32 and not re.search(r"[/.:]", t) for t in value.split())
+                  if not re.search(r"[@?=]", value) and not opaque:
+                      return
+              elif not BY_NAME.search(key) and len(value) < 16 and not re.search(r"\d", value):
+                  return
+              out.add(value)
+
+
+          def model_list_values(text):
+              out = set()
+              for key, value in load(text):
+                  pick(key, value, out)
+              return out
+          import shutil
+          import subprocess
+          import sys
+
+          PATTERNS = re.compile(
+              r"sk-[A-Za-z0-9_-]{20,}"
+              r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
+              r"|AIza[0-9A-Za-z_-]{35}"
+              r"|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}"
+              r"|xox[abprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}"
+              r"|ATATT[A-Za-z0-9_=-]{20,}|cxtp_[A-Za-z0-9]{10,}|ABSK[A-Za-z0-9+/=]{20,}"
+              r"|Bearer\s+[A-Za-z0-9._~+/=-]{20,}"
+              r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\."
+              r"|-----BEGIN [A-Z ]*PRIVATE KEY"
+              r"|(?<![/=&?#:\w-])[0-9a-fA-F]{32,}\b"
+          )
+
+
+          def known_values():
+              values = model_list_values(os.environ.get("MODEL_LIST_YAML", ""))
+              for name, value in os.environ.items():
+                  if re.search(r"KEY|TOKEN|SECRET|PASSWORD", name) and len(value.strip()) >= 8:
+                      values.update(part.strip() for part in value.splitlines() if len(part.strip()) >= 8)
+              return values
+
+
+          def findings(path, values):
+              try:
+                  with open(path, encoding="utf-8") as f:
+                      text = f.read()
+              except (OSError, UnicodeDecodeError):
+                  return ["unreadable"]
+              plain = re.sub(r"<br\s*/?>", "", re.sub(r"\\([^A-Za-z0-9\s])", r"\1", text))
+              found = []
+              if any(value in text or value in plain for value in values):
+                  found.append("known value")
+              if PATTERNS.search(text) or PATTERNS.search(plain):
+                  found.append("pattern")
+              return found
+
+
+          def report(clean):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  f.write(f"clean={'true' if clean else 'false'}\n")
+
+
+          def collect():
+              """Copy the report files this run wrote or changed, keeping their paths."""
+              root = "docs/development/evaluations"
+              out = os.path.join(os.environ["RUNNER_TEMP"], "eval-reports")
+              listing = os.path.join(os.environ["RUNNER_TEMP"], "eval-reports-paths")
+              shutil.rmtree(out, ignore_errors=True)
+              os.makedirs(out)
+              open(listing, "wb").close()
+              status = subprocess.run(
+                  ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", root],
+                  capture_output=True,
+              )
+              if status.returncode != 0:
+                  print("::warning title=Reports held back::The list of changed report files could not be read.")
+                  return False
+              entries = status.stdout.decode("utf-8", "surrogateescape").split("\0")
+              paths, gone, problems, index = [], [], [], 0
+              while index < len(entries):
+                  entry = entries[index]
+                  index += 1
+                  if not entry:
+                      continue
+                  code, path = entry[:2], entry[3:]
+                  if "R" in code or "C" in code:
+                      if "R" in code and index < len(entries):
+                          gone.append(entries[index])
+                      index += 1
+                  if "D" in code and not os.path.lexists(path):
+                      gone.append(path)
+                      continue
+                  if not path.endswith(".md") or os.path.islink(path) or not os.path.isfile(path):
+                      problems.append((path, ["not a report file"]))
+                      continue
+                  paths.append(path)
+              values = known_values()
+              for path in paths:
+                  found = findings(path, values)
+                  if found:
+                      problems.append((path, found))
+              for path, found in problems:
+                  print(f"Held back: {path!r} ({', '.join(found)})")
+              if problems:
+                  print(
+                      f"::warning title=Reports held back::{len(problems)} file(s) did not pass the content check. "
+                      "Reports are not uploaded and no results PR is opened."
+                  )
+                  return False
+              for path in paths:
+                  target = os.path.join(out, path)
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  shutil.copyfile(path, target)
+              with open(listing, "wb") as f:
+                  f.write(b"".join(os.fsencode(path) + b"\0" for path in paths + gone))
+              print(f"Collected {len(paths)} report file(s).")
+              return True
+
+
+          def check_files(paths):
+              """Check given files in place; replace one that does not pass with a short note."""
+              values = known_values()
+              clean = True
+              for path in paths:
+                  if not os.path.isfile(path):
+                      continue
+                  found = findings(path, values)
+                  if found:
+                      clean = False
+                      print(f"::warning title=Report held back::{path!r} did not pass the content check ({', '.join(found)}).")
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write("The report for this run was held back by the content check. See the workflow run for details.\n")
+              return clean
+
+
+          try:
+              result = check_files(sys.argv[1:]) if sys.argv[1:] else collect()
+          except Exception as error:  # any failure holds the reports back
+              print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
+              result = False
+          report(result)
+          PY
 
       - name: Post evaluation results
         if: always() && steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''

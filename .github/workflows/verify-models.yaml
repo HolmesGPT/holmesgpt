@@ -32,40 +32,6 @@ jobs:
           ${{ secrets.MODEL_LIST_YAML }}
           EOF
 
-      # The model list is multi-line content, which the log filter only covers
-      # line by line. Register each value on its own.
-      - name: Register model list values with the log filter
-        shell: bash
-        run: |
-          python3 - << 'PY'
-          import re
-
-          line_pattern = re.compile(r"^\s*(?:-\s*)?([\w.-]+)\s*:\s*(.+?)\s*$")
-          by_name = re.compile(r"key|token|secret|password", re.I)
-          readable = re.compile(r"model|name|region|version|base|url|endpoint|provider|deployment", re.I)
-          seen = set()
-          with open("/tmp/model_list.yaml", encoding="utf-8") as f:
-              for line in f:
-                  match = line_pattern.match(line)
-                  if not match:
-                      continue
-                  name = match.group(1)
-                  value = match.group(2).split(" #")[0].strip().strip("'\"")
-                  if len(value) < 8 or value in seen:
-                      continue
-                  if value.startswith(("{{", "os.environ")):
-                      continue
-                  long_opaque = (
-                      len(value) >= 20
-                      and not re.search(r"\s", value)
-                      and not value.startswith(("http://", "https://"))
-                      and not readable.search(name)
-                  )
-                  if by_name.search(name) or long_opaque:
-                      seen.add(value)
-                      print(f"::add-mask::{value}")
-          PY
-
       - name: Verify models
         uses: ./.github/actions/verify-models
         with:
