@@ -204,16 +204,16 @@ def _schema_errors(render: str, values: dict) -> List[FenceError]:
     return errors
 
 
-# A dotted name in Helm's message, such as `tls.secretName`.
-DOTTED_NAME_RE = re.compile(r"[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+")
+# A name in Helm's message, such as `tls.secretName` or `commonLabels`.
+NAME_RE = re.compile(r"[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*")
 
 
 def _named_path(values: dict, message: str) -> tuple:
-    """The longest key path of `values` that a dotted name in Helm's `message` starts with, `()`
-    for a message naming none (the chart's `required` and `fail` messages name the values they
+    """The longest key path of `values` that a name in Helm's `message` starts with, `()` for a
+    message naming none (the chart's `required` and `fail` messages name the values they
     refuse, as `tls.secretName`)."""
     best: tuple = ()
-    for name in DOTTED_NAME_RE.findall(message):
+    for name in NAME_RE.findall(message):
         path, node = (), values
         for key in name.split("."):
             if not isinstance(node, dict) or key not in node:
@@ -286,17 +286,13 @@ def _not_fields(undeclared) -> str:
     return ", ".join(f"`{key_path(path)}` is not a field of {model}" for path, model in undeclared)
 
 
-def _config_path(at: tuple, config: dict, index: int, blamed: tuple) -> tuple:
-    """The key path in the values of what a toolset's config refuses: `blamed`, a key path of
-    the instance's config, in the instance's own entry of `instances`, in the config's keys
-    shared by every instance, or in the config of a toolset with no instances; the instance
-    itself when no key is blamed."""
-    if "instances" not in config:
-        return at + ("config",) + blamed
+def _instance_path(at: tuple, config: dict, index: int, blamed: tuple) -> tuple:
+    """The key path in the values of what a multi-instance toolset refuses in its instance
+    `index`: `blamed`, a key path of the instance's config, in the instance's own entry of
+    `instances` or in the config's keys shared by every instance; the instance itself when no
+    key is blamed."""
     entry = ("config", "instances", index)
-    if not blamed:
-        return at + entry
-    if isinstance(config["instances"][index], dict) and blamed[0] in config["instances"][index]:
+    if not blamed or blamed[0] in config["instances"][index]:
         return at + entry + blamed
     return at + ("config",) + blamed
 
@@ -310,6 +306,7 @@ def _config_errors(toolset: Toolset, at: tuple) -> List[FenceError]:
     if not isinstance(toolset.config, dict):
         return []
     owner = _builtin_toolsets().get(toolset.name, toolset)
+    split = False  # Whether `instances` below are the entries of the config's `instances`.
     if isinstance(owner, MultiInstanceToolset):
         classes = owner._child_cls.config_classes
         try:
@@ -318,6 +315,7 @@ def _config_errors(toolset: Toolset, at: tuple) -> List[FenceError]:
             return [
                 FenceError(f"custom_toolset.yaml `{where}.config`: Holmes refuses its instances: {e}", at + ("config",) + e.path)
             ]
+        split = bool(toolset.config.get("instances"))
     else:
         classes = type(owner).config_classes
         instances = [("default", toolset.config)]
@@ -353,11 +351,11 @@ def _config_errors(toolset: Toolset, at: tuple) -> List[FenceError]:
             refusals.append(_not_fields(undeclared))
             blamed = blamed or undeclared[0][0]
         else:
-            instance = f" (instance `{name}`)" if "instances" in toolset.config else ""
+            instance = f" (instance `{name}`)" if split else ""
             errors.append(
                 FenceError(
                     f"custom_toolset.yaml `{where}.config`{instance}: no config class of the toolset takes it: " + "; ".join(refusals),
-                    _config_path(at, toolset.config, index, blamed),
+                    _instance_path(at, toolset.config, index, blamed) if split else at + ("config",) + blamed,
                 )
             )
     return errors

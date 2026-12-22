@@ -749,6 +749,7 @@ def test_a_non_string_environment_value_is_set_as_a_string_and_the_process_envir
         ),
         # Helm's message names `tls.enabled` and `tls.secretName`; only the first is written.
         ("tls:\n  enabled: true\n", 5, "helm template fails"),
+        ("podAnnotations:\n  team: sre\ncommonLabels:\n  app: x\n", 6, "is reserved and cannot be overridden"),
         # The Deployment's env entry is the values' entry, passed through.
         ("additionalEnvVars:\n  - name: A\n    value: a\n  - value: \"30\"\n", 7, "'name' is a required property"),
         ("additionalVolumeMounts:\n  - name: x\n    mountPath: /x\n    mountPth: /x\n", 5, "Additional properties are not allowed"),
@@ -800,7 +801,7 @@ def test_a_non_string_environment_value_is_set_as_a_string_and_the_process_envir
         ),
     ],
     ids=[
-        "chart-key", "toolset-config-key", "model-entry", "model-entry-field", "config-field", "helm-names-a-key", "kubernetes-schema-env-entry",
+        "chart-key", "toolset-config-key", "model-entry", "model-entry-field", "config-field", "helm-names-a-key", "helm-names-a-top-level-key", "kubernetes-schema-env-entry",
         "kubernetes-schema-undeclared-field", "addon-mcp-server", "instance-key", "key-shared-by-instances", "instance-field",
         "instances-not-a-list", "instance-not-a-mapping", "duplicate-instance-name",
     ],

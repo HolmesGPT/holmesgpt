@@ -368,9 +368,9 @@ def _load(text: str, first_line: int = 1):
         ) from e
 
 
-def key_lines(text: str, path: tuple = (), node=None) -> Dict[tuple, int]:
-    """{key path: line of that key, 0 is the first line of `text`} of every mapping key and
-    list entry written in `text`, a YAML document."""
+def key_lines(text: str, first_line: int, path: tuple = (), node=None) -> Dict[tuple, int]:
+    """{key path: line of that key, `first_line` is the first line of `text`} of every mapping
+    key and list entry written in `text`, a YAML document."""
     if node is None:
         node = yaml.compose(text)
     lines: Dict[tuple, int] = {}
@@ -380,14 +380,22 @@ def key_lines(text: str, path: tuple = (), node=None) -> Dict[tuple, int]:
                 continue  # `<<:` is not a key of the loaded mapping
             # The key as `yaml.safe_load` loads it, `42:` an int, not the scalar's text.
             here = path + (yaml.SafeLoader("").construct_object(key, deep=True),)
-            lines[here] = key.start_mark.line
-            lines.update(key_lines(text, here, value))
+            lines[here] = first_line + key.start_mark.line
+            lines.update(key_lines(text, first_line, here, value))
     elif isinstance(node, yaml.SequenceNode):
         for index, item in enumerate(node.value):
             here = path + (index,)
-            lines[here] = item.start_mark.line
-            lines.update(key_lines(text, here, item))
+            lines[here] = first_line + item.start_mark.line
+            lines.update(key_lines(text, first_line, here, item))
     return lines
+
+
+def nearest_line(lines: Dict[tuple, int], path: tuple, default: int) -> int:
+    """The line in `lines` of the key at `path`, or of its nearest ancestor there; `default`
+    when `lines` has neither."""
+    while path and path not in lines:
+        path = path[:-1]
+    return lines.get(path, default)
 
 
 def _block_mapping(body: str, first_line: int = 1):
@@ -627,7 +635,7 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
     for text, part, first_line in ((values_text, values, values_line), (fields_text, fields_data, fields_line)):
         empty = empty_value(part)
         if empty:
-            raise FenceBodyError(f"`{key_path(empty)}` has no value", first_line + key_lines(text).get(empty, 0))
+            raise FenceBodyError(f"`{key_path(empty)}` has no value", nearest_line(key_lines(text, first_line), empty, 0))
     toolset_config = opening["deployment"] == TOOLSET_CONFIG_FENCE
     try:
         fields = (ToolsetConfigFields if toolset_config else HelmValuesFields).model_validate(fields_data)
@@ -635,20 +643,19 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
         # A field written but refused names its own line; a refusal of the fields together
         # (`test` beside `cli`) names the fields' first line.
         error = e.errors()[0]
-        written = key_lines(fields_text)
         path = tuple(error["loc"])
-        while path and path not in written:
-            path = path[:-1]
-        where = f"`{key_path(tuple(error['loc']))}`: " if error["loc"] else ""
-        raise FenceBodyError(f"{where}{error['msg']}", fields_line + written.get(path, 0)) from e
+        where = f"`{key_path(path)}`: " if path else ""
+        raise FenceBodyError(
+            f"{where}{error['msg']}", nearest_line(key_lines(fields_text, fields_line), path, fields_line)
+        ) from e
     if opening["option"] == "reuse" and fields.model_fields_set - {"cli"}:
         # The group's secret is made elsewhere, so the first field written other than `cli` is refused.
-        written = key_lines(fields_text)
+        written = key_lines(fields_text, fields_line)
         names = {name: type(fields).model_fields[name].alias or name for name in fields.model_fields_set - {"cli"}}
-        refused = min(names.values(), key=lambda key: written.get((key,), 0))
+        refused = min(names.values(), key=lambda key: nearest_line(written, (key,), 0))
         raise FenceBodyError(
             f"`{refused}` is not allowed in a `{{reuse}}` fence, whose secret an earlier group creates; only `cli` is",
-            fields_line + written.get((refused,), 0),
+            nearest_line(written, (refused,), 0),
         )
     if not values_text:
         # A setting with no Kubernetes counterpart: the Holmes CLI tab alone.
@@ -660,7 +667,7 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
     secret = ""
     if keys:
         if "extraEnvVarsSecrets" in values:
-            raise FenceBodyError("`extraEnvVarsSecrets` is written by the fence, listing the group's secret; add the keys another secret would hold to the `secret` field", values_line + key_lines(values_text).get(("extraEnvVarsSecrets",), 0))
+            raise FenceBodyError("`extraEnvVarsSecrets` is written by the fence, listing the group's secret; add the keys another secret would hold to the `secret` field", nearest_line(key_lines(values_text, values_line), ("extraEnvVarsSecrets",), 0))
         secret = f"holmes-{PurePosixPath(page).stem}"
         if opening["qualifier"]:
             secret += f"-{opening['qualifier']}"
@@ -869,9 +876,7 @@ class DeploymentFence:
     def line_of(self, path: tuple) -> int:
         """The page's line of the key at `path`, or of its nearest ancestor the fence writes;
         the fence's opening line for a path none of whose keys the fence writes."""
-        while path and path not in self.key_lines:
-            path = path[:-1]
-        return self.key_lines.get(path, self.line)
+        return nearest_line(self.key_lines, path, self.line)
 
 
 def deployment_fences(markdown: str, page: str, offset: int = 0) -> Iterator[DeploymentFence]:
@@ -882,8 +887,7 @@ def deployment_fences(markdown: str, page: str, offset: int = 0) -> Iterator[Dep
         if opening["deployment"]:
             line = offset + i + 1
             parsed = _checked(lambda: _deployment_body(opening, body, page), page, line, lines[i])
-            values_line = line + parsed.values_line
-            written = {path: values_line + at for path, at in key_lines(parsed.values_text).items()}
+            written = key_lines(parsed.values_text, line + parsed.values_line)
             yield DeploymentFence(line, _load(parsed.chart_values_text) or {}, parsed.environment, written)
 
 
