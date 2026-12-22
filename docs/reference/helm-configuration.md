@@ -10,12 +10,7 @@ Configuration reference for HolmesGPT Helm chart.
 
 ## Basic Configuration
 
-```yaml
-# values.yaml
-# Image settings
-image: holmes:0.0.0
-registry: robustadev
-
+```yaml-helm-values
 # Logging level
 logLevel: INFO
 
@@ -42,10 +37,7 @@ toolsets:
     enabled: true
   prometheus/metrics:
     enabled: true
-  ...
 ```
-
-When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 ## Configuration Options
 
@@ -89,33 +81,24 @@ in `additionalEnvVars` and once in the model config — becomes noisy. The
 Holmes pod with a single line each, and the `envRef:VAR` shorthand in `modelList`
 is rewritten at chart-render time to the runtime template `{{ env.VAR }}`.
 
-Create the Secret once, with one key per API key you need:
+Create the Secret once, with one key per API key you need, and reference it in the Helm values:
 
-```bash
-kubectl create secret generic holmes-secrets \
-  --from-literal=OPENAI_API_KEY=sk-... \
-  --from-literal=ANTHROPIC_API_KEY=sk-ant-... \
-  -n <namespace>
-```
-
-Then reference it in `values.yaml`:
-
-```yaml
-extraEnvVarsSecrets:
-  - holmes-secrets
-
+```yaml-helm-values
 modelList:
   gpt-4.1:
     model: openai/gpt-4.1
-    api_key: envRef:OPENAI_API_KEY   # → "{{ env.OPENAI_API_KEY }}" at render time
+    # envRef:OPENAI_API_KEY becomes "{{ env.OPENAI_API_KEY }}" at render time
+    api_key: envRef:OPENAI_API_KEY
     temperature: 0
   claude-sonnet-4:
     model: anthropic/claude-sonnet-4-5-20250929
     api_key: envRef:ANTHROPIC_API_KEY
     temperature: 1
+---
+secret:
+  - --from-literal=OPENAI_API_KEY=sk-...
+  - --from-literal=ANTHROPIC_API_KEY=sk-ant-...
 ```
-
-When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 **Notes:**
 
@@ -296,10 +279,7 @@ When Holmes is installed through the Robusta chart, put this block under `holmes
 
 ### Minimal Setup
 
-```yaml
-# values.yaml
-image: holmes:0.0.0
-registry: robustadev
+```yaml-helm-values
 logLevel: INFO
 enableTelemetry: false
 
@@ -322,8 +302,6 @@ toolsets:
   prometheus/metrics:
     enabled: false
 ```
-
-When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 ### Multiple AI Providers Setup
 
@@ -376,18 +354,7 @@ modelList:
 The same setup using `extraEnvVarsSecrets` + the `envRef:` sugar (~40% fewer lines
 of YAML, and adding another key never requires a new `additionalEnvVars` entry):
 
-```yaml
-# values.yaml
-# Create the secret once:
-#   kubectl create secret generic holmes-secrets \
-#     --from-literal=OPENAI_API_KEY=sk-... \
-#     --from-literal=ANTHROPIC_API_KEY=sk-ant-... \
-#     --from-literal=AWS_ACCESS_KEY_ID=... \
-#     --from-literal=AWS_SECRET_ACCESS_KEY=... \
-#     -n <namespace>
-extraEnvVarsSecrets:
-  - holmes-secrets
-
+```yaml-helm-values {secret-qualifier=providers}
 modelList:
   gpt-4.1:
     model: openai/gpt-4.1
@@ -409,9 +376,13 @@ modelList:
     thinking:
       budget_tokens: 10000
       type: enabled
+---
+secret:
+  - --from-literal=OPENAI_API_KEY=sk-...
+  - --from-literal=ANTHROPIC_API_KEY=sk-ant-...
+  - --from-literal=AWS_ACCESS_KEY_ID=...
+  - --from-literal=AWS_SECRET_ACCESS_KEY=...
 ```
-
-When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 ### OpenShift Setup
 

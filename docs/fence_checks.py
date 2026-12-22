@@ -47,8 +47,9 @@ USER_EXTENSIBLE = (
 )
 
 # Values the templates read that `values.yaml` leaves unset (`resources.limits.cpu` is read by
-# helm/holmes/templates/holmes.yaml), so they are known keys of the chart.
-UNSET_IN_VALUES_YAML = (("resources", "limits", "cpu"),)
+# helm/holmes/templates/holmes.yaml, `enableTelemetry` by `holmes.enableTelemetry` in
+# helm/holmes/templates/_helpers.tpl), so they are known keys of the chart.
+UNSET_IN_VALUES_YAML = (("resources", "limits", "cpu"), ("enableTelemetry",))
 
 
 try:

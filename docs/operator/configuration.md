@@ -32,8 +32,6 @@ operator:
   enabled: true
 
   # Container image
-  image: holmes-operator:0.0.0
-  registry: robustadev
   imagePullPolicy: IfNotPresent
 
   # Holmes API connection
