@@ -16,9 +16,10 @@ toolsets:
             type: string
             required: false
             description: "Only list releases in this namespace. Omit to list every namespace, which needs cluster-wide access to Secrets."
-        # --all adds releases in a pending or uninstalled state; --max 0 lifts Helm's 256-release cap
+        # The states are named because Helm 3 lists only deployed and failed releases by default, and Helm 4 has no --all.
+        # --max 0 lifts Helm's 256-release cap.
         # Jinja has its own global named 'namespace', and an unset param can arrive as null, which renders as 'None'
-        command: "helm list --all --max 0 {% if namespace is string and namespace not in ['', 'None'] %}-n {{ namespace }}{% else %}-A{% endif %}"
+        command: "helm list --deployed --failed --pending --uninstalled --uninstalling --max 0 {% if namespace is string and namespace not in ['', 'None'] %}-n {{ namespace }}{% else %}-A{% endif %}"
 
       - name: "helm_values"
         description: "Use to gather Helm values or any released helm chart"
