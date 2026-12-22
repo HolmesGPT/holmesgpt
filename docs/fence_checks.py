@@ -152,7 +152,7 @@ def _node_at(document, path: list):
 
 # The schema's verdict on each distinct rendered object, by its canonical JSON: most objects a
 # fence renders (the chart's defaults) are the same in every fence, and validating one is the
-# largest cost of a chart check. A verdict is (None) for a match, ("invalid", path, message)
+# largest cost of a chart check. A verdict is () for a match, ("invalid", path, message)
 # or ("no schema",); where the object came from in a fence's values is worked out per fence.
 _SCHEMA_VERDICTS: Dict[str, tuple] = {}
 

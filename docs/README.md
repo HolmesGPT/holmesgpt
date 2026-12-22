@@ -120,8 +120,8 @@ Files and directories are excluded from the build if they:
 - Check that linked files exist
 
 ### Missing Navigation
-- Files not in a `.nav.yml` are built but left out of the navigation
-- Add important pages to the `.nav.yml` file in their directory
+- A page that its directory's `.nav.yml` neither lists nor matches with a glob is built but left out of the navigation
+- To show the page, list it in that file
 
 ### Asset Loading
 - Place images in `docs/assets/`
