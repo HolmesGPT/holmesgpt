@@ -138,6 +138,30 @@ jobs:
           ${{ secrets.MODEL_LIST_YAML }}
           EOF
 
+      # Values in the model list are multi-line secret content, which the log
+      # filter only covers line by line. Register each one on its own.
+      - name: Register model list values with the log filter
+        shell: bash
+        run: |
+          python3 - << 'PY'
+          import re
+
+          pattern = re.compile(
+              r"^\s*[\w.-]*(key|token|secret|password)[\w.-]*\s*:\s*(.+?)\s*$", re.I
+          )
+          seen = set()
+          with open("/tmp/model_list.yaml", encoding="utf-8") as f:
+              for line in f:
+                  match = pattern.match(line)
+                  if not match:
+                      continue
+                  value = match.group(2).split(" #")[0].strip().strip("'\"")
+                  if len(value) < 8 or value.startswith(("{{", "os.environ")) or value in seen:
+                      continue
+                  seen.add(value)
+                  print(f"::add-mask::{value}")
+          PY
+
       - name: Verify models
         if: ${{ inputs.verify_models }}
         uses: ./.github/actions/verify-models
@@ -208,20 +232,42 @@ jobs:
             echo "> Braintrust dropped $DROPS upload batches; the experiment is missing results." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Only the report files this run wrote or changed, so the artifact never
+      # carries reports of earlier runs that are committed in the repo.
+      - name: Collect reports from this run
+        id: collect-reports
+        if: always()
+        shell: bash
+        run: |
+          OUT="$RUNNER_TEMP/eval-reports"
+          mkdir -p "$OUT"
+          while IFS= read -r f; do
+            if [[ -f "$f" && "$f" == *.md ]]; then
+              cp "$f" "$OUT/"
+            fi
+          done < <(git status --porcelain --untracked-files=all -- docs/development/evaluations | cut -c4-)
+          PATTERN='(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|xox[abprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY)'
+          if grep -rlE -e "$PATTERN" "$OUT" > "$RUNNER_TEMP/eval-reports-flagged.txt"; then
+            COUNT=$(wc -l < "$RUNNER_TEMP/eval-reports-flagged.txt")
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Reports held back::$COUNT report file(s) did not pass the content check. They are not uploaded and no results PR is opened."
+            rm -f "$OUT"/*
+          else
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload eval results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: eval-results-${{ github.run_id }}
-          path: |
-            docs/development/evaluations/fast-benchmark-results.md
-            docs/development/evaluations/full-benchmark-results.md
-            docs/development/evaluations/latest-results.md
-            docs/development/evaluations/history/
+          path: ${{ runner.temp }}/eval-reports/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Create PR with benchmark results
         id: create-pr
-        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        if: always() && steps.collect-reports.outputs.clean != 'false' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BENCHMARK_TYPE_OUT: ${{ steps.build-command.outputs.benchmark_type }}
