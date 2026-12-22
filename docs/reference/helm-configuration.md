@@ -45,6 +45,8 @@ toolsets:
   ...
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 ## Configuration Options
 
 ### Essential Settings
@@ -113,6 +115,8 @@ modelList:
     temperature: 1
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 **Notes:**
 
 - `extraEnvVarsSecrets` is a list — pass multiple Secret names to split keys
@@ -162,6 +166,8 @@ serviceAccount:
 # Custom RBAC rules
 customClusterRoleRules: []
 ```
+
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 For detailed information about the required Kubernetes permissions, see [Kubernetes Permissions](kubernetes-permissions.md).
 
@@ -252,6 +258,8 @@ tolerations: []
 priorityClassName: ""
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 #### Additional Configuration
 
 ```yaml
@@ -281,6 +289,8 @@ mcp_servers: {}
 # See: https://holmesgpt.dev/ai-providers/using-multiple-providers/
 modelList: {}
 ```
+
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 ## Example Configurations
 
@@ -312,6 +322,8 @@ toolsets:
   prometheus/metrics:
     enabled: false
 ```
+
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 ### Multiple AI Providers Setup
 
@@ -399,6 +411,7 @@ modelList:
       type: enabled
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 ### OpenShift Setup
 

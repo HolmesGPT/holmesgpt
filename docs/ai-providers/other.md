@@ -133,6 +133,8 @@ modelList:
           max_context_size: 1000000  # Override to 1M tokens
     ```
 
+    When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 !!! note "Parameter Passthrough"
     Any additional parameters not listed here (like `temperature`, `max_tokens`, etc.) are passed directly to the LiteLLM completion API. Refer to your provider's documentation for supported parameters.
 
