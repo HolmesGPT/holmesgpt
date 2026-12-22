@@ -44,7 +44,7 @@ cli: |
 
 You can configure additional Azure settings:
 
-```yaml-toolset-config
+```yaml
 toolsets:
   aks/core:
     enabled: true
