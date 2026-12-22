@@ -14,10 +14,15 @@ from tests.conftest import create_mock_tool_invoke_context
 HELM_YAML = Path(toolsets_pkg.__file__).parent / "helm.yaml"
 
 
+OPTS = "--deployed --failed --pending --superseded --uninstalled --uninstalling --max 0"
+
+
 @pytest.fixture
 def helm_list(tmp_path, monkeypatch):
     stub = tmp_path / "helm"
-    stub.write_text('#!/bin/bash\necho "$@"\n')
+    stub.write_text(
+        '#!/bin/bash\necho "$@"\n[[ -z "$DENY_CLUSTER_WIDE" || "$*" != *" -A" ]]\n'
+    )
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     (toolset,) = load_toolsets_from_file(str(HELM_YAML), strict_check=True)
@@ -38,5 +43,11 @@ def test_helm_list_covers_every_namespace_unless_one_is_given(
 ):
     result = helm_list.invoke(params, create_mock_tool_invoke_context())
     assert result.status == StructuredToolResultStatus.SUCCESS
-    states = "--deployed --failed --pending --uninstalled --uninstalling"
-    assert result.data == f"list {states} --max 0 {scope}"
+    assert result.data == f"list {OPTS} {scope}"
+
+
+def test_helm_list_falls_back_to_the_current_namespace(helm_list, monkeypatch):
+    monkeypatch.setenv("DENY_CLUSTER_WIDE", "1")
+    result = helm_list.invoke({}, create_mock_tool_invoke_context())
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.data == f"list {OPTS} -A\nlist {OPTS}"
