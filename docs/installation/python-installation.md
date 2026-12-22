@@ -36,7 +36,7 @@ messages = build_initial_ask_messages(
     initial_user_prompt="what pods are failing in production?",
     file_paths=None,
     tool_executor=ai.tool_executor,
-    runbooks=config.get_runbook_catalog(),
+    skills=config.get_skill_catalog(),
     system_prompt_additions=None,
 )
 
