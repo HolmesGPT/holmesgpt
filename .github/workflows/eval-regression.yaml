@@ -767,10 +767,12 @@ jobs:
                   out.update(part for part in lines if len(part) >= 8)
                   return
               if "://" in value:
-                  parts = urlsplit(value)
-                  if parts.password:
-                      out.add(parts.password)
-                  out.update(v for _, v in parse_qsl(parts.query) if len(v) >= 8)
+                  try:
+                      parts = urlsplit(value)
+                      inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+                  except ValueError:
+                      inner = []
+                  out.update(part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8)
               if len(value) < 8:
                   return
               if READABLE.search(key) and not BY_NAME.search(key):
@@ -789,7 +791,8 @@ jobs:
               return out
           with open(os.environ.get("MODEL_LIST_FILE", "/tmp/model_list.yaml"), encoding="utf-8") as f:
               for value in sorted(model_list_values(f.read())):
-                  print(f"::add-mask::{value}")
+                  if "\n" not in value and "\r" not in value:  # one command per line
+                      print(f"::add-mask::{value}")
           PY
 
       - name: Verify models

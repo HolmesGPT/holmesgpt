@@ -34,6 +34,9 @@ models:
     custom_header: value-under-unexpected-name-0010
     placeholder: "{{ env.OPENAI_API_KEY }}"
     api_version: 2024-02-01
+    short_in_url: https://user:e@host.example/v1
+    lines_in_url: https://host.example/v1?sig=value-url-line-one-0011%0Avalue-url-line-two-0012
+    odd_url: http://[not-a-host/v1?sig=value-in-odd-url-0013
   second:
     <<: *defaults
     model: gpt-4o
@@ -50,6 +53,8 @@ REGISTERED = [
     "value-block-line-one-0008",
     "value-block-line-two-0009",
     "value-under-unexpected-name-0010",
+    "value-url-line-one-0011",
+    "value-url-line-two-0012",
 ]
 NOT_REGISTERED = [
     "0.000003",
@@ -60,6 +65,7 @@ NOT_REGISTERED = [
     "gpt-4o",
     "2024-02-01",
     "{{ env.OPENAI_API_KEY }}",
+    "e",
 ]
 
 
