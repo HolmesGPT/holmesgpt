@@ -31,3 +31,14 @@ toolsets:
     enabled: False
   slab:
     enabled: False
+
+mcp_servers:
+  robusta_platform_mcp:
+    enabled: true
+    config:
+      mode: stdio
+      command: python
+      args:
+        - tests/llm/fixtures/shared/robusta_platform_mcp_mock.py
+        - tests/llm/fixtures/test_ask_holmes/158_slack_chat_correct_date
+        - --cluster=test
