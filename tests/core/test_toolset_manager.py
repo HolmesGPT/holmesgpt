@@ -8,15 +8,20 @@ import yaml
 
 from holmes.core.tools import (
     CallablePrerequisite,
+    Tool,
     Toolset,
     ToolsetStatusEnum,
     ToolsetTag,
     ToolsetType,
     ToolsetYamlFromConfig,
+    YAMLTool,
     YAMLToolset,
 )
+from holmes.core.tools_utils.tool_executor import ToolExecutor
 from holmes.core.toolset_manager import ToolsetManager
 from holmes.plugins.toolsets import load_toolsets_from_config
+from holmes.plugins.toolsets.multi_instance import multi_instance
+from holmes.plugins.toolsets.prometheus.prometheus import PrometheusToolset
 
 
 @pytest.fixture
@@ -174,6 +179,7 @@ def test_load_toolset_with_status_reads_cache(mock_list_all_toolsets, toolset_ma
     toolset.enabled = True
     toolset.status = ToolsetStatusEnum.ENABLED
     toolset.type = ToolsetType.BUILTIN
+    toolset.tools = [MagicMock(spec=Tool)]
     toolset.path = None
     toolset.error = None
     mock_list_all_toolsets.return_value = [toolset]
@@ -484,6 +490,81 @@ def test_load_toolset_with_status_null_type_in_cache(mock_list_all_toolsets, too
         result = toolset_manager.load_toolset_with_status()
         assert result[0].type == ToolsetType.MCP
 
+
+def _load_console_tools(config: dict, status_path, builtin_toolsets: list) -> set:
+    manager = ToolsetManager(toolsets=config, toolset_status_location=status_path)
+    with patch(
+        "holmes.core.toolset_manager.load_builtin_toolsets",
+        return_value=builtin_toolsets,
+    ):
+        toolsets = manager.list_console_toolsets()
+    return set(ToolExecutor(toolsets).tools_by_name)
+
+
+def test_cached_start_keeps_multi_instance_tools(tmp_path, responses):
+    """Multi-instance toolsets only get their tools from the prerequisite check."""
+    responses.get(
+        "http://prometheus.test:9090/api/v1/query",
+        json={"status": "success", "data": {"resultType": "vector", "result": []}},
+    )
+    status_path = tmp_path / "toolsets_status.json"
+
+    def load() -> set:
+        config = {
+            "prometheus/metrics": {
+                "enabled": True,
+                "config": {"prometheus_url": "http://prometheus.test:9090"},
+            }
+        }
+        return _load_console_tools(
+            config, status_path, [multi_instance(PrometheusToolset)]
+        )
+
+    first_start = load()
+    assert "execute_prometheus_instant_query" in first_start
+    assert status_path.exists()
+    assert load() == first_start
+
+
+def test_cached_start_keeps_http_toolset_tools(tmp_path):
+    """HTTP toolsets only get their tool from the prerequisite check."""
+    status_path = tmp_path / "toolsets_status.json"
+
+    def load() -> set:
+        config = {
+            "my-api": {
+                "type": "http",
+                "enabled": True,
+                "config": {"endpoints": [{"hosts": ["api.example.com"]}]},
+            }
+        }
+        return _load_console_tools(config, status_path, [])
+
+    assert load() == {"my_api_request"}
+    assert load() == {"my_api_request"}
+
+
+def test_cached_start_defers_checks_of_toolsets_with_tools(tmp_path):
+    """Toolsets that already have their tools keep lazy initialization."""
+    status_path = tmp_path / "toolsets_status.json"
+    check = MagicMock(return_value=(True, ""))
+
+    def load() -> set:
+        toolset = YAMLToolset(
+            name="static",
+            description="static",
+            enabled=True,
+            tags=[ToolsetTag.CORE],
+            tools=[YAMLTool(name="static_tool", description="d", command="true")],
+            prerequisites=[CallablePrerequisite(callable=check)],
+        )
+        return _load_console_tools({}, status_path, [toolset])
+
+    assert load() == {"static_tool"}
+    assert check.called
+    check.reset_mock()
+    assert load() == {"static_tool"}
+    check.assert_not_called()
 
 
 # ---- Tests for Toolset.override_with ----------------------------------------
