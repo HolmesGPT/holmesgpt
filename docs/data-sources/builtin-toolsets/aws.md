@@ -237,7 +237,7 @@ curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/ma
     1. **Creates OIDC Providers**: Sets up OIDC providers for each cluster in the target account
     2. **Creates IAM Role**: Creates a role with trust policy allowing `assume_role_with_web_identity` from all configured clusters
     3. **Attaches Permissions**: Applies the read-only permissions policy to the role as an inline policy; if the role already exists, its trust policy is overwritten
-    4. **Generates `holmes_config.yaml`**: After `setup` succeeds for every account, lists a profile per target account to copy into the Step 4 values
+    4. **Generates `holmes_config.yaml`**: After `setup` succeeds for every account, writes the Helm values for Step 4, with a profile per target account
 
 ### Step 2: Create Configuration File
 
@@ -306,13 +306,6 @@ aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.is
 # Verify the setup (add your config file's name if it is not the default)
 ./setup-multi-account-iam.sh verify
 
-# `setup` and `verify` do not report a role policy that failed to update, so check each target account.
-# The role and policy names are iam.role_name and iam.policy_name in the config file.
-# The permissions policy should match your permissions file:
-aws iam get-role-policy --role-name <role-name> --policy-name <policy-name> --query PolicyDocument --profile <profile>
-# The trust policy should have a statement for every cluster's OIDC issuer ID:
-aws iam get-role --role-name <role-name> --query Role.AssumeRolePolicyDocument --profile <profile>
-
 # Teardown: removes the role from each target account. The OIDC providers, which
 # other roles may use, are removed only with TEARDOWN_OIDC=true
 ./setup-multi-account-iam.sh teardown
@@ -320,7 +313,7 @@ aws iam get-role --role-name <role-name> --query Role.AssumeRolePolicyDocument -
 
 ### Step 4: Configure Helm Chart
 
-Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script also writes `holmes_config.yaml`, with a profile for each target account. Do not deploy that file as it is: it lacks `hosted.enabled: true`, without which the chart deploys the previous `aws-api-mcp-server` pod, whose service account the roles do not trust, and it nests the values under `holmes:`, which only the Robusta chart reads. Use the block below instead, copying each profile's `account_id`, `role_arn` and `description` from the file. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`, each entry with its `account_id` and `description`.
+Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script writes the values for this to `holmes_config.yaml`, which works with both the Holmes and the Robusta chart: add `-f holmes_config.yaml` after your own values file when you upgrade. The block below shows the same values with the optional settings. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`, each entry with its `account_id` and `description`.
 
 ```yaml-helm-values
 # No IRSA annotation needed: by default each role is assumed with the pod's projected token
