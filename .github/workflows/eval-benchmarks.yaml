@@ -138,28 +138,38 @@ jobs:
           ${{ secrets.MODEL_LIST_YAML }}
           EOF
 
-      # Values in the model list are multi-line secret content, which the log
-      # filter only covers line by line. Register each one on its own.
+      # The model list is multi-line content, which the log filter only covers
+      # line by line. Register each value on its own.
       - name: Register model list values with the log filter
         shell: bash
         run: |
           python3 - << 'PY'
           import re
 
-          pattern = re.compile(
-              r"^\s*[\w.-]*(key|token|secret|password)[\w.-]*\s*:\s*(.+?)\s*$", re.I
-          )
+          line_pattern = re.compile(r"^\s*(?:-\s*)?([\w.-]+)\s*:\s*(.+?)\s*$")
+          by_name = re.compile(r"key|token|secret|password", re.I)
+          readable = re.compile(r"model|name|region|version|base|url|endpoint|provider|deployment", re.I)
           seen = set()
           with open("/tmp/model_list.yaml", encoding="utf-8") as f:
               for line in f:
-                  match = pattern.match(line)
+                  match = line_pattern.match(line)
                   if not match:
                       continue
+                  name = match.group(1)
                   value = match.group(2).split(" #")[0].strip().strip("'\"")
-                  if len(value) < 8 or value.startswith(("{{", "os.environ")) or value in seen:
+                  if len(value) < 8 or value in seen:
                       continue
-                  seen.add(value)
-                  print(f"::add-mask::{value}")
+                  if value.startswith(("{{", "os.environ")):
+                      continue
+                  long_opaque = (
+                      len(value) >= 20
+                      and not re.search(r"\s", value)
+                      and not value.startswith(("http://", "https://"))
+                      and not readable.search(name)
+                  )
+                  if by_name.search(name) or long_opaque:
+                      seen.add(value)
+                      print(f"::add-mask::{value}")
           PY
 
       - name: Verify models
@@ -214,6 +224,11 @@ jobs:
           echo "Running: ./run_benchmarks_local.py ${ARGS[*]}"
           set -o pipefail
           ./run_benchmarks_local.py "${ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/eval-output.log"
+
+      - name: Remove model list file
+        if: always()
+        shell: bash
+        run: rm -f /tmp/model_list.yaml
 
       # The Braintrust SDK drops a whole upload batch when the API rejects one
       # record in it, so results vanish from the experiment while every test
