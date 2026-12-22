@@ -3,6 +3,7 @@
 Runs the step's script from each workflow file against a made-up model list.
 """
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -84,10 +85,7 @@ def test_step_registers_string_values_only(workflow, tmp_path):
         ["bash", "-eo", "pipefail", "-c", _step_script(workflow)],
         capture_output=True,
         text=True,
-        env={
-            "PATH": "/usr/local/bin:/usr/bin:/bin",
-            "MODEL_LIST_FILE": str(model_list),
-        },
+        env={**os.environ, "MODEL_LIST_FILE": str(model_list)},
         stdin=subprocess.DEVNULL,
         timeout=60,
     )
