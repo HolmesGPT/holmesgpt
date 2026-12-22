@@ -193,7 +193,7 @@ cli: |
 
     For several accounts, keep Pod Identity for the Holmes pod and set `credential_source: EcsContainer` in place of `source_profile` on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), so each profile assumes its `role_arn` from the Pod Identity credentials. `setup-multi-account-iam.sh` writes OIDC (IRSA) trust policies, so each target role instead needs a trust policy for the Pod Identity role that allows `sts:AssumeRole` and `sts:TagSession`. The Pod Identity role also needs a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. Both are described in Step 1 of [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html); do not follow its Step 2, which sets a target role on the Pod Identity association.
 
-    The helper scripts only set up IRSA.
+    The helper scripts only set up IRSA, so do not run them with Pod Identity: `setup-multi-account-iam.sh` replaces the trust policy of a target role that already exists.
 
 **Step 3: Verify the deployment**
 
