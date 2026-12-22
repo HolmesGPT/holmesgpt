@@ -38,4 +38,4 @@ def test_helm_list_covers_every_namespace_unless_one_is_given(
 ):
     result = helm_list.invoke(params, create_mock_tool_invoke_context())
     assert result.status == StructuredToolResultStatus.SUCCESS
-    assert result.data == f"list --max 0 {scope}"
+    assert result.data == f"list --all --max 0 {scope}"
