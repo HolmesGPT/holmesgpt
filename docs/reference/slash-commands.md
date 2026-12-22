@@ -102,7 +102,7 @@ User: /last
 ### `/show [number|text]`
 Opens a scrollable modal to view full tool output. You can specify outputs by:
 - Number: `/show 3` (shows 3rd tool output)
-- Text: `/show kubectl describe` (shows the first tool output whose command or description contains that text)
+- Text: `/show kubectl describe` (shows the first tool output whose description contains that text; for `bash`, the description is the first 200 characters of the command)
 
 ```
 User: /show 1
