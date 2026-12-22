@@ -781,10 +781,30 @@ def test_a_non_string_environment_value_is_set_as_a_string_and_the_process_envir
             12,
             "instance `dev`",
         ),
+        # An `instances` Holmes cannot split.
+        (
+            "toolsets:\n  prometheus/metrics:\n    enabled: true\n    config:\n      instances: prod\n",
+            8,
+            "`instances` must be a list",
+        ),
+        (
+            "toolsets:\n  prometheus/metrics:\n    enabled: true\n    config:\n      instances:\n"
+            "        - name: prod\n          prometheus_url: http://p:9090\n        - dev\n",
+            11,
+            "`instances[1]` must be a dict",
+        ),
+        (
+            "toolsets:\n  prometheus/metrics:\n    enabled: true\n    config:\n      instances:\n"
+            "        - name: prod\n          prometheus_url: http://p:9090\n"
+            "        - prometheus_url: http://d:9090\n          name: prod\n",
+            12,
+            "Duplicate instance name",
+        ),
     ],
     ids=[
         "chart-key", "toolset-config-key", "model-entry", "model-entry-field", "config-field", "helm-names-a-key", "kubernetes-schema-env-entry",
         "kubernetes-schema-undeclared-field", "addon-mcp-server", "instance-key", "key-shared-by-instances", "instance-field",
+        "instances-not-a-list", "instance-not-a-mapping", "duplicate-instance-name",
     ],
 )
 def test_an_error_names_the_line_of_the_key_it_refuses(values, line, message):

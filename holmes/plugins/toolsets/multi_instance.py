@@ -89,6 +89,14 @@ def _merge_instance_config(globals_: Dict[str, Any], entry: Dict[str, Any]) -> D
     return {**inherited, **entry}
 
 
+class InstancesError(ValueError):
+    """An `instances` value that cannot be split; `path` is the key path of the config at fault."""
+
+    def __init__(self, message: str, path: tuple):
+        super().__init__(message)
+        self.path = path
+
+
 def _parse_instances(config: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
     """Decompose a wrapper config into ordered (instance_name, flat_child_config) pairs.
 
@@ -99,16 +107,18 @@ def _parse_instances(config: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]
         flat = {k: v for k, v in config.items() if k != "instances"}
         return [("default", flat)]
     if not isinstance(raw, list):
-        raise ValueError("`instances` must be a list")
+        raise InstancesError("`instances` must be a list", ("instances",))
     globals_ = {k: v for k, v in config.items() if k != "instances"}
     seen: set = set()
     out: List[Tuple[str, Dict[str, Any]]] = []
     for idx, entry in enumerate(raw):
         if not isinstance(entry, dict):
-            raise ValueError(f"`instances[{idx}]` must be a dict, got {type(entry).__name__}")
+            raise InstancesError(
+                f"`instances[{idx}]` must be a dict, got {type(entry).__name__}", ("instances", idx)
+            )
         name = entry.get("name") or f"instance-{idx}"
         if name in seen:
-            raise ValueError(f"Duplicate instance name: '{name}'")
+            raise InstancesError(f"Duplicate instance name: '{name}'", ("instances", idx, "name"))
         seen.add(name)
         # `name` is the wrapper's routing key, not part of the child config.
         child_entry = {k: v for k, v in entry.items() if k != "name"}

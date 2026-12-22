@@ -7,10 +7,11 @@ A deployment tab group has only the tabs `Holmes CLI`, `Holmes Helm Chart` and
 the service account line (when the page needs it), the secret step (when the
 values read a secret), the values step, and the upgrade step with
 `helm upgrade holmes robusta/holmes -f values.yaml`. A fence whose values
-reference `{{ env.X }}` or whose `secret` field lists a key of its own, and that is
-not `{reuse}`, has a secret step creating the group's secret. Every deployment tab group is a deployment fence, checked
-in the fence's expansion with its errors naming the fence's line; a group
-written by hand in the page fails with one error naming the page and line.
+reference `{{ env.X }}` or whose `secret` field lists a key of its own, and that
+is not `{reuse}`, has a secret step creating the group's secret. Every
+deployment tab group is a deployment fence, checked in the fence's expansion
+with its errors naming the fence's line; a group written by hand in the page
+fails with one error naming the page and line.
 test_deployment_fences.py checks that every fence renders, and that the chart
 and the Kubernetes schemas take the values of every Holmes Helm Chart tab.
 """

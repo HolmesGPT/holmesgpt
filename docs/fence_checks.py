@@ -25,12 +25,20 @@ from typing import Dict, Iterator, List, Optional, Tuple
 import yaml  # type: ignore
 from pydantic import BaseModel, ValidationError
 
+# Ahead of `holmes`, so that a missing package fails before the slow import.
+try:
+    import kubernetes_validate.utils
+except ImportError as e:
+    raise ImportError(
+        "the chart checks need kubernetes-validate, a dev dependency: run `poetry install --with dev`"
+    ) from e
+
 from docs.custom_fences import empty_value, key_path
 from holmes.core.llm import ModelEntry
 from holmes.core.tools import Toolset, ToolsetStatusEnum
 from holmes.core.toolset_manager import ToolsetManager, handle_deprecated_toolset_name
 from holmes.plugins.toolsets import load_builtin_toolsets
-from holmes.plugins.toolsets.multi_instance import MultiInstanceToolset, _parse_instances
+from holmes.plugins.toolsets.multi_instance import InstancesError, MultiInstanceToolset, _parse_instances
 from holmes.utils.env import replace_env_vars_values
 
 # A placeholder the reader replaces, such as `<namespace>`.
@@ -66,13 +74,6 @@ RELEASE = "holmes"
 # The values the chart passes on to Holmes, which reads the keys under them.
 PASSED_TO_HOLMES = ("toolsets", "mcp_servers", "modelList")
 
-
-try:
-    import kubernetes_validate.utils
-except ImportError as e:
-    raise ImportError(
-        "the chart checks need kubernetes-validate, a dev dependency: run `poetry install --with dev`"
-    ) from e
 
 # The Kubernetes version whose API schemas, as kubernetes-validate bundles them, the rendered
 # objects are checked against.
@@ -313,8 +314,10 @@ def _config_errors(toolset: Toolset, at: tuple) -> List[FenceError]:
         classes = owner._child_cls.config_classes
         try:
             instances = _parse_instances(toolset.config)
-        except ValueError as e:
-            return [FenceError(f"custom_toolset.yaml `{where}.config`: Holmes refuses its instances: {e}", at + ("config",))]
+        except InstancesError as e:
+            return [
+                FenceError(f"custom_toolset.yaml `{where}.config`: Holmes refuses its instances: {e}", at + ("config",) + e.path)
+            ]
     else:
         classes = type(owner).config_classes
         instances = [("default", toolset.config)]
