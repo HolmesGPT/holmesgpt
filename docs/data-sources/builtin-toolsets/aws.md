@@ -8,7 +8,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 - **CLI users**: Holmes uses your local AWS credentials (`~/.aws`, environment variables or a named profile)
 
 !!! warning "Migrating from the AWS API MCP server pod"
-    Without `mcpAddons.aws.hosted.enabled: true` the chart still deploys the previous `aws-api-mcp-server` pod with the `aws-api-mcp-sa` service account, so existing values keep working. That server is [deprecated by AWS](https://github.com/awslabs/mcp/blob/main/src/aws-api-mcp-server/MIGRATION.md) and will be removed from the chart in an upcoming release: to switch, set `hosted.enabled: true`, point the IAM role's trust policy at the **Holmes service account** instead ([Step 1](#step-1-set-up-iam-permissions) says which account that is) and annotate it as shown below. In hosted mode `mcpAddons.aws.serviceAccount`, `image`, `networkPolicy` and `resources` are ignored. Export your current values with `helm get values RELEASE -n NAMESPACE > values.yaml` before upgrading.
+    Without `mcpAddons.aws.hosted.enabled: true` the chart still deploys the previous `aws-api-mcp-server` pod with the `aws-api-mcp-sa` service account, so existing values keep working. That server is [deprecated by AWS](https://github.com/awslabs/mcp/blob/main/src/aws-api-mcp-server/MIGRATION.md) and will be removed from the chart in an upcoming release: to switch, set `hosted.enabled: true`, point the IAM role's trust policy at the **Holmes service account** instead ([Step 2](#step-2-deploy-aws-mcp) names it for your chart) and annotate it as shown below. In hosted mode `mcpAddons.aws.serviceAccount`, `image`, `networkPolicy` and `resources` are ignored. Export your current values with `helm get values <release> -n <namespace> > values.yaml` before upgrading.
 
 ## Single Account Setup
 
@@ -17,7 +17,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 !!! tip "CLI users can skip this step"
     Holmes CLI uses your local AWS credentials directly. Skip to [Step 2](#step-2-deploy-aws-mcp).
 
-Holmes needs an IAM role with read-only permissions that its Kubernetes service account can assume. That service account is `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`); if you set `customServiceAccountName`, use that name instead. We provide a default IAM policy that works for most users; restrict it if needed. Read-only access is enforced by this policy - the MCP server itself exposes write operations too, so attach only read permissions.
+Holmes needs an IAM role with read-only permissions that its Kubernetes service account can assume. That service account is the one Holmes runs as, `<service-account>`, which [Step 2](#step-2-deploy-aws-mcp) names for your chart. We provide a default IAM policy that works for most users; restrict it if needed. Read-only access is enforced by this policy - the MCP server itself exposes write operations too, so attach only read permissions.
 
 === "Helper Scripts (recommended)"
 
@@ -30,23 +30,23 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
 
     # 1. Enable OIDC provider for your EKS cluster (if not already enabled)
     # This script takes no flags: it reads the CLUSTER_NAME and AWS_REGION environment variables
-    CLUSTER_NAME=YOUR_CLUSTER_NAME AWS_REGION=YOUR_REGION ./enable-oidc-provider.sh
+    CLUSTER_NAME=<cluster-name> AWS_REGION=<region> ./enable-oidc-provider.sh
 
     # 2. Create the IAM policy and role, trusting the Holmes service account
     # --cluster-name is the EKS cluster Holmes runs in
     # --namespace must match the namespace where Holmes is deployed
-    ./setup-irsa.sh --cluster-name YOUR_CLUSTER_NAME --region YOUR_REGION --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account
+    ./setup-irsa.sh --cluster-name <cluster-name> --region <region> --namespace <namespace> --service-account <service-account>
     ```
 
     Both scripts need the AWS CLI and [eksctl](https://eksctl.io/installation/) (the latter only to create the cluster's IAM OIDC provider). `enable-oidc-provider.sh` checks that the cluster exists, then creates and associates the cluster's IAM OIDC provider with `eksctl utils associate-iam-oidc-provider`. `setup-irsa.sh` creates the same provider if it is still missing, and then:
 
     - creates the IAM policy `holmes-aws-mcp-policy` from `aws-mcp-iam-policy.json` (the file must sit next to the script), or reuses it if it already exists
-    - creates the IAM role `holmes-aws-mcp-role-YOUR_CLUSTER_NAME`, adding a numeric suffix (`-1`, `-2`, ...) if that name is taken, with a trust policy that lets only `YOUR_NAMESPACE/YOUR_RELEASE-holmes-service-account` assume it
+    - creates the IAM role `holmes-aws-mcp-role-<cluster-name>`, adding a numeric suffix (`-1`, `-2`, ...) if that name is taken, with a trust policy that lets only `<namespace>/<service-account>` assume it
     - attaches the policy to the role
 
     It does not annotate the service account; you do that in Step 2. The script outputs the role ARN at the end. Save it for Step 2:
     ```
-    Role ARN: arn:aws:iam::123456789012:role/holmes-aws-mcp-role-YOUR_CLUSTER_NAME
+    Role ARN: arn:aws:iam::123456789012:role/holmes-aws-mcp-role-<cluster-name>
     ```
 
 === "Manual Setup"
@@ -69,7 +69,7 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
 
     ```bash
     # Get your OIDC provider URL
-    OIDC_PROVIDER=$(aws eks describe-cluster --name YOUR_CLUSTER_NAME --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
+    OIDC_PROVIDER=$(aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
 
     # Create the trust policy
     cat > trust-policy.json << EOF
@@ -85,7 +85,7 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
           "Condition": {
             "StringEquals": {
               "${OIDC_PROVIDER}:aud": "sts.amazonaws.com",
-              "${OIDC_PROVIDER}:sub": "system:serviceaccount:YOUR_NAMESPACE:YOUR_RELEASE-holmes-service-account"
+              "${OIDC_PROVIDER}:sub": "system:serviceaccount:<namespace>:<service-account>"
             }
           }
         }
@@ -123,6 +123,7 @@ mcpAddons:
     config:
       region: "us-east-1"  # Change to your AWS region
 ---
+deployment-values: [service-account, holmes-deployment]
 cli: |
   **Prerequisites:** working AWS credentials (`aws sts get-caller-identity` should succeed). Set `AWS_PROFILE` or `profile` below to use a named profile, including `aws sso login` / `aws login` profiles.
 
@@ -187,7 +188,7 @@ cli: |
 
     1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
     2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
-    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)): `aws eks create-pod-identity-association --cluster-name YOUR_CLUSTER_NAME --role-arn ROLE_ARN --namespace YOUR_NAMESPACE --service-account YOUR_RELEASE-holmes-service-account`
+    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)): `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
     4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
     For several accounts, keep Pod Identity for the Holmes pod and set `credential_source: EcsContainer` in place of `source_profile` on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), so each profile assumes its `role_arn` from the Pod Identity credentials. `setup-multi-account-iam.sh` writes OIDC (IRSA) trust policies, so each target role instead needs a trust policy for the Pod Identity role that allows `sts:AssumeRole` and `sts:TagSession`. The Pod Identity role also needs a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. Both are described in Step 1 of [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html); do not follow its Step 2, which sets a target role on the Pod Identity association.
@@ -246,7 +247,7 @@ Copy `multi-cluster-config-example.yaml` to `multi-cluster-config.yaml`, the fil
 cp multi-cluster-config-example.yaml multi-cluster-config.yaml
 ```
 
-Edit `multi-cluster-config.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account, `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`).
+Edit `multi-cluster-config.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that [Step 2](#step-2-deploy-aws-mcp) of Single Account Setup names for your chart.
 
 ??? example "Example Configuration"
     ```yaml
@@ -262,8 +263,8 @@ Edit `multi-cluster-config.yaml` with your cluster and account details. `kuberne
         oidc_issuer_id: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 
     kubernetes:
-      namespace: YOUR_NAMESPACE  # Must match the namespace where Holmes is deployed
-      service_account: YOUR_RELEASE-holmes-service-account
+      namespace: <namespace>  # Must match the namespace where Holmes is deployed
+      service_account: <service-account>
 
     iam:
       role_name: EKSMultiAccountMCPRole
@@ -374,11 +375,11 @@ mcpAddons:
 ```bash
 # "AWS credentials check failed" in holmes toolset list / Holmes logs:
 # verify the pod's identity is the IAM role, not the node role
-kubectl exec deploy/holmes-holmes -- python -c "import boto3; print(boto3.client('sts').get_caller_identity()['Arn'])"
+kubectl exec deploy/<holmes-deployment> -n <namespace> -- python -c "import boto3; print(boto3.client('sts').get_caller_identity()['Arn'])"
 
 # Trust policy mismatch (AccessDenied on AssumeRoleWithWebIdentity):
 # the `sub` condition must name the Holmes service account
-kubectl get deploy -l app=holmes -o jsonpath='{.items[0].spec.template.spec.serviceAccountName}'
+kubectl get deploy -l app=holmes -n <namespace> -o jsonpath='{.items[0].spec.template.spec.serviceAccountName}'
 
 # 401 from https://aws-mcp.<region>.api.aws/mcp: credentials expired or the
 # region in config.region does not exist; re-run `aws sso login` for CLI profiles
