@@ -32,22 +32,17 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
 
 #### Using a Personal Access Token
 
-The Secret commands below read the token from a file, which keeps it out of shell history. Write the file without a trailing newline, since `kubectl create secret --from-file` keeps it in the value and Holmes sends the value as is, which fails authentication:
-
-```bash
-printf 'Token: '; rm -f pat-file; IFS= read -rs TOKEN && (umask 077; printf '%s' "$TOKEN" > pat-file); unset TOKEN
-```
-
-Then pass it as `--from-file=token=pat-file`. In the chart tabs, delete the file once the Secret exists.
+The commands below prompt for the token, which keeps it out of shell history and off disk.
 
 === "Holmes Helm Chart"
 
     **1. Create a Secret with a GitHub Personal Access Token.** Use a fine-grained PAT scoped to a single repo with `Contents: Read`:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <holmes-namespace> \
-      --from-file=token=pat-file
+    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+      kubectl create secret generic holmes-skills-git-credentials \
+        -n <holmes-namespace> \
+        --from-file=token=/dev/stdin; unset TOKEN
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -71,9 +66,10 @@ Then pass it as `--from-file=token=pat-file`. In the chart tabs, delete the file
     **1. Create a Secret with a GitHub Personal Access Token.** Use a fine-grained PAT scoped to a single repo with `Contents: Read`:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <robusta-namespace> \
-      --from-file=token=pat-file
+    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+      kubectl create secret generic holmes-skills-git-credentials \
+        -n <robusta-namespace> \
+        --from-file=token=/dev/stdin; unset TOKEN
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -107,8 +103,8 @@ Then pass it as `--from-file=token=pat-file`. In the chart tabs, delete the file
     ```
 
     ```bash
-    export GITHUB_SKILLS_TOKEN="$(cat pat-file)"
-    holmes ask "why is my pod crashing?"
+    printf 'Token: '; IFS= read -rs GITHUB_SKILLS_TOKEN && export GITHUB_SKILLS_TOKEN && \
+      holmes ask "why is my pod crashing?"
     ```
 
     Alternatively, clone the repo yourself and point `custom_skill_paths` at the clone — then `git pull` manually whenever you want updates.
@@ -205,12 +201,13 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
 
 === "Holmes Helm Chart"
 
-    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. Write it to `pat-file` as shown under [Using a Personal Access Token](#using-a-personal-access-token):
+    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. The command prompts for it:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <holmes-namespace> \
-      --from-file=token=pat-file
+    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+      kubectl create secret generic holmes-skills-git-credentials \
+        -n <holmes-namespace> \
+        --from-file=token=/dev/stdin; unset TOKEN
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
@@ -232,12 +229,13 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
 
 === "Robusta Helm Chart"
 
-    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. Write it to `pat-file` as shown under [Using a Personal Access Token](#using-a-personal-access-token):
+    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. The command prompts for it:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <robusta-namespace> \
-      --from-file=token=pat-file
+    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+      kubectl create secret generic holmes-skills-git-credentials \
+        -n <robusta-namespace> \
+        --from-file=token=/dev/stdin; unset TOKEN
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
@@ -272,11 +270,9 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
         token_env: BITBUCKET_SKILLS_TOKEN   # env var holding the token; omit for public repos
     ```
 
-    Write the token to `pat-file` as shown under [Using a Personal Access Token](#using-a-personal-access-token), then:
-
     ```bash
-    export BITBUCKET_SKILLS_TOKEN="$(cat pat-file)"
-    holmes ask "why is my pod crashing?"
+    printf 'Token: '; IFS= read -rs BITBUCKET_SKILLS_TOKEN && export BITBUCKET_SKILLS_TOKEN && \
+      holmes ask "why is my pod crashing?"
     ```
 
 ### Inline in Helm Values
