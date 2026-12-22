@@ -1,7 +1,6 @@
 """helm_list runs through the real YAMLTool against a recording ``helm`` stub."""
 
 import os
-import stat
 from pathlib import Path
 
 import pytest
@@ -12,8 +11,6 @@ from holmes.plugins.toolsets import load_toolsets_from_file
 from tests.conftest import create_mock_tool_invoke_context
 
 HELM_YAML = Path(toolsets_pkg.__file__).parent / "helm.yaml"
-
-
 OPTS = "--deployed --failed --pending --superseded --uninstalled --uninstalling --max 0"
 
 
@@ -21,7 +18,7 @@ OPTS = "--deployed --failed --pending --superseded --uninstalled --uninstalling 
 def helm_list(tmp_path, monkeypatch):
     stub = tmp_path / "helm"
     stub.write_text('#!/bin/bash\necho "$@"\n')
-    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     (toolset,) = load_toolsets_from_file(str(HELM_YAML), strict_check=True)
     return next(t for t in toolset.tools if t.name == "helm_list")

@@ -33,7 +33,7 @@ customClusterRoleRules:
 
 ### Release namespace only
 
-With `namespaceScopedRBAC: true`, the chart renders all of Holmes's RBAC rules, not only these, as a Role and RoleBinding in the release namespace. Holmes can then read Secrets, Helm releases and every other resource only in that namespace, and cluster-scoped resources such as nodes not at all.
+With `namespaceScopedRBAC: true`, the chart renders all of Holmes's RBAC rules, not only these, as a Role and RoleBinding in the release namespace. Holmes can then read Secrets, Helm releases and every other resource only in that namespace, and cluster-scoped resources such as nodes not at all. `helm_list` then needs the `namespace` parameter; without it, the call returns a forbidden error.
 
 ```yaml-helm-values
 namespaceScopedRBAC: true
