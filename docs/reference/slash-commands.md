@@ -53,16 +53,17 @@ Lists all toolsets and their current status, with the error for each one that fa
 
 ```
 User: /tools
-┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Name               ┃ Status   ┃ Type     ┃ Path ┃ Error                          ┃
-┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ grafana/dashboards │ disabled │ built-in │      │                                │
-│ kubernetes/core    │ enabled  │ built-in │      │                                │
-│ prometheus/metrics │ enabled  │ built-in │      │                                │
-│ kubernetes/logs    │ enabled  │ built-in │      │                                │
-│ argocd/core        │ failed   │ built-in │      │ Environment variable           │
-│                    │          │          │      │ ARGOCD_AUTH_TOKEN was not set  │
-└────────────────────┴──────────┴──────────┴──────┴────────────────────────────────┘
+┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Name               ┃ Status   ┃ Type     ┃ Path ┃ Error                        ┃
+┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ grafana/dashboards │ disabled │ built-in │      │                              │
+│ kubernetes/core    │ enabled  │ built-in │      │                              │
+│ prometheus/metrics │ enabled  │ built-in │      │                              │
+│ kubernetes/logs    │ enabled  │ built-in │      │                              │
+│ argocd/core        │ failed   │ built-in │      │ Environment variable         │
+│                    │          │          │      │ ARGOCD_AUTH_TOKEN was not    │
+│                    │          │          │      │ set                          │
+└────────────────────┴──────────┴──────────┴──────┴──────────────────────────────┘
 ```
 
 ### `/context`
@@ -123,14 +124,14 @@ Runs a shell command and optionally shares the output with the AI.
 User: /run kubectl get pods -n production
 Running: kubectl get pods -n production
 ✓ Command succeeded (exit code: 0)
-╭─ Command Output ─────────────────────────────────────────────────────────────────╮
-│                                                                                  │
-│  NAME                               READY   STATUS             RESTARTS   AGE    │
-│  payment-service-7b9c5d4-xyz        0/1     CrashLoopBackOff   12         38m    │
-│  frontend-6d4cf56-abc               1/1     Running            0          2d     │
-│                                                                                  │
-│                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────╯
+╭─ Command Output ───────────────────────────────────────────────────────────────╮
+│                                                                                │
+│  NAME                               READY   STATUS             RESTARTS   AGE  │
+│  payment-service-7b9c5d4-xyz        0/1     CrashLoopBackOff   12         38m  │
+│  frontend-6d4cf56-abc               1/1     Running            0          2d   │
+│                                                                                │
+│                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────╯
 Share ran a command with LLM? (Y/n): y
 Optional comment/question (press Enter to skip): why are some pods in CrashLoopBackOff?
 ```
