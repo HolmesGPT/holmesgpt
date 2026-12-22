@@ -4,9 +4,14 @@ import uuid
 import warnings
 from io import StringIO
 
+import httpx
+import litellm
+import openai
+import pytest
 from urllib3.exceptions import InsecureRequestWarning
 
 from holmes.utils.log import (
+    QUIET_LOGGER_LEVELS,
     EndpointFilter,
     build_json_formatter,
     suppress_noisy_third_party_logs,
@@ -41,24 +46,37 @@ def test_endpoint_filter_drops_matching_path():
     assert filt.filter(other) is True
 
 
-def test_suppress_noisy_third_party_logs_quiets_mcp_client_info():
-    mcp_logger = logging.getLogger("mcp")
-    httpx_logger = logging.getLogger("httpx")
-    saved_levels = (mcp_logger.level, httpx_logger.level)
-    try:
-        with warnings.catch_warnings():
-            suppress_noisy_third_party_logs()
-
-        # "Received session ID" / "Negotiated protocol version" are INFO on this logger.
-        streamable_http = logging.getLogger("mcp.client.streamable_http")
-        assert streamable_http.getEffectiveLevel() == logging.WARNING
-        assert httpx_logger.level == logging.WARNING
-    finally:
-        mcp_logger.setLevel(saved_levels[0])
-        httpx_logger.setLevel(saved_levels[1])
+@pytest.fixture
+def quiet_loggers_restored():
+    """Restore the logger levels and warning filters suppress_noisy_third_party_logs changes."""
+    loggers = [logging.getLogger(name) for name in QUIET_LOGGER_LEVELS]
+    saved_levels = [lg.level for lg in loggers]
+    with warnings.catch_warnings():
+        yield loggers
+    for lg, level in zip(loggers, saved_levels):
+        lg.setLevel(level)
 
 
-def test_suppress_noisy_third_party_logs_warns_once_per_insecure_host():
+def test_suppress_noisy_third_party_logs_quiets_mcp_client_info(quiet_loggers_restored):
+    suppress_noisy_third_party_logs()
+
+    # "Received session ID" / "Negotiated protocol version" are INFO on this logger.
+    streamable_http = logging.getLogger("mcp.client.streamable_http")
+    assert streamable_http.getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger("httpx").level == logging.WARNING
+
+
+def test_suppress_noisy_third_party_logs_keeps_a_stricter_root_level(
+    caplog, quiet_loggers_restored
+):
+    caplog.set_level(logging.ERROR)
+    suppress_noisy_third_party_logs()
+    assert {lg.level for lg in quiet_loggers_restored} == {logging.ERROR}
+
+
+def test_suppress_noisy_third_party_logs_warns_once_per_insecure_host(
+    quiet_loggers_restored,
+):
     # Python's "once" registry is process-wide, so use hosts no other test warned about.
     host_a, host_b = f"a-{uuid.uuid4().hex}.example", f"b-{uuid.uuid4().hex}.example"
 
@@ -76,3 +94,63 @@ def test_suppress_noisy_third_party_logs_warns_once_per_insecure_host():
         f"Unverified HTTPS request is being made to host '{host_a}'.",
         f"Unverified HTTPS request is being made to host '{host_b}'.",
     ]
+
+
+@pytest.fixture
+def debug_logging(caplog, quiet_loggers_restored):
+    """Root logging at DEBUG, as LOG_LEVEL=DEBUG gives the server, with the loggers
+    suppress_noisy_third_party_logs sets unset as in a fresh process."""
+    for lg in quiet_loggers_restored:
+        lg.setLevel(logging.NOTSET)
+    caplog.set_level(logging.DEBUG)
+    return caplog
+
+
+def _litellm_completion() -> None:
+    litellm.completion(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": "prompt-marker-litellm"}],
+        mock_response="ok",
+    )
+
+
+def _openai_completion() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "x",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "gpt-4o-mini",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    client = openai.OpenAI(
+        api_key="test",
+        http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+    )
+    client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": "prompt-marker-openai"}],
+    )
+
+
+@pytest.mark.parametrize(
+    "call, marker",
+    [
+        (_litellm_completion, "prompt-marker-litellm"),
+        (_openai_completion, "prompt-marker-openai"),
+    ],
+)
+def test_debug_logging_leaves_out_llm_request_bodies(debug_logging, call, marker):
+    suppress_noisy_third_party_logs()
+    call()
+    assert marker not in debug_logging.text

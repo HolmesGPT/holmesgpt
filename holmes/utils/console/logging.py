@@ -28,7 +28,6 @@ def cli_flags_to_verbosity(verbose_flags: List[bool]) -> Verbosity:
 
 
 def suppress_noisy_logs():
-    # disable INFO logs from httpx (OpenAI) and the MCP client, and repeated urllib3 TLS warnings
     suppress_noisy_third_party_logs()
     # disable INFO logs from LiteLLM
     logging.getLogger("LiteLLM").setLevel(logging.WARNING)
@@ -36,7 +35,6 @@ def suppress_noisy_logs():
     logging.getLogger("boto3").setLevel(logging.WARNING)
     logging.getLogger("botocore").setLevel(logging.WARNING)
     # when running in --verbose mode we don't want to see DEBUG logs from these libraries
-    logging.getLogger("openai._base_client").setLevel(logging.INFO)
     logging.getLogger("httpcore").setLevel(logging.INFO)
     logging.getLogger("markdown_it").setLevel(logging.INFO)
     # suppress UserWarnings from the slack_sdk module
