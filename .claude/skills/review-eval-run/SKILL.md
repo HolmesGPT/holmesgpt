@@ -12,11 +12,11 @@ Goal: separate real model failures from broken evals, harness bugs and judge mis
 
 The run's pytest report (`eval_results.json`) is the source of truth for pass/fail, answers, the judge's rationale (`judge_rationale`), provider errors and skill-check failures. Braintrust (experiment `ci-benchmark-<run_id>`) only adds trace links and tool spans: it drops rows, and the script warns which runs it is missing.
 
-The `eval-results-<run_id>` artifact of a CI run holds its reports, not `eval_results.json`. Given a run id whose artifact has no such file, the script stops and says so. Do not review another run's report in its place; ask the user for an `eval_results.json` from a local run of the same benchmark (`run_benchmarks_local.py` writes it to the repo root).
+The `eval-results-<run_id>` artifact of a CI run holds its markdown report, not `eval_results.json`, and is kept for one day. Given a run id, the script reviews that report, which carries status and cost per run only: no answers, judge rationale or error text. For those, ask the user for an `eval_results.json` from a local run of the same benchmark (`run_benchmarks_local.py` writes it to the repo root). Do not review another run's report in its place.
 
 ```bash
-# A path to eval_results.json, or a run id
-# (cached under $TMPDIR/review-eval-run/<run_id>/).
+# A path to eval_results.json, or a run id (reviews the run's markdown report,
+# cached under $TMPDIR/review-eval-run/<run_id>/).
 poetry run python .claude/skills/review-eval-run/review_eval_run.py <run_id> \
   --baseline <previous_run_id | eval_results.json | committed report .md> \
   --exclude-tests 101_loki_historical_logs_pod_deleted,... \

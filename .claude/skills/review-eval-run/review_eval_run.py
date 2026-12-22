@@ -53,20 +53,30 @@ def gh_api(path: str) -> bytes:
 
 
 def download_results(run_id: str, repo: str) -> Path:
-    """Fetch eval_results.json from the run's eval-results-<run_id> artifact (cached)."""
-    target = Path(tempfile.gettempdir()) / "review-eval-run" / run_id / RESULTS_FILE
-    if target.exists():
-        return target
+    """Fetch the run's results from its eval-results-<run_id> artifact (cached).
+
+    Returns eval_results.json when the artifact has one, otherwise the run's
+    markdown report, which carries status and cost per run only.
+    """
+    cache = Path(tempfile.gettempdir()) / "review-eval-run" / run_id
+    for cached in (cache / RESULTS_FILE, cache / "report.md"):
+        if cached.exists():
+            return cached
     artifacts = json.loads(gh_api(f"repos/{repo}/actions/runs/{run_id}/artifacts"))["artifacts"]
     artifact = next((a for a in artifacts if a["name"] == f"eval-results-{run_id}"), None)
     if not artifact or artifact.get("expired"):
         names = ", ".join(a["name"] for a in artifacts) or "none"
         sys.exit(f"Run {run_id} has no unexpired eval-results-{run_id} artifact (artifacts: {names})")
     with zipfile.ZipFile(io.BytesIO(gh_api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"))) as archive:
-        member = next((n for n in archive.namelist() if Path(n).name == RESULTS_FILE), None)
+        names = archive.namelist()
+        member = next((n for n in names if Path(n).name == RESULTS_FILE), None)
+        target = cache / RESULTS_FILE
+        if not member:
+            reports = sorted(n for n in names if Path(n).name.startswith("results_") and n.endswith(".md"))
+            member, target = (reports[-1] if reports else None), cache / "report.md"
         if not member:
             sys.exit(
-                f"Run {run_id} did not publish {RESULTS_FILE}: its artifact holds reports only. "
+                f"The eval-results-{run_id} artifact has neither {RESULTS_FILE} nor a results_*.md report. "
                 f"Pass a path to the {RESULTS_FILE} written by a local run of the same benchmark."
             )
         target.parent.mkdir(parents=True, exist_ok=True)

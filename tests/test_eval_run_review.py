@@ -239,3 +239,79 @@ def test_markdown_report_as_baseline():
     assert comparison.baseline and comparison.baseline.cost == 0.47
     assert (comparison.baseline.clean_passed, comparison.baseline.clean_runs) == (1, 1)
     assert comparison.cost_spike
+
+
+def _review_script():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parent.parent / ".claude/skills/review-eval-run/review_eval_run.py"
+    spec = importlib.util.spec_from_file_location("review_eval_run_script", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _artifact_zip(files):
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+def _fake_gh_api(files):
+    import json
+
+    def gh_api(path):
+        if path.endswith("/artifacts"):
+            return json.dumps({"artifacts": [{"name": "eval-results-123", "id": 7, "expired": False}]}).encode()
+        return _artifact_zip(files)
+
+    return gh_api
+
+
+def test_run_id_reviews_the_markdown_report_of_an_artifact_without_results_json(tmp_path, monkeypatch):
+    script = _review_script()
+    monkeypatch.setattr(script.tempfile, "gettempdir", lambda: str(tmp_path))
+    files = {
+        "docs/development/evaluations/latest-results.md": "# Latest Results\n",
+        "docs/development/evaluations/history/results_20261018_101010.md": MARKDOWN_REPORT,
+    }
+    monkeypatch.setattr(script, "gh_api", _fake_gh_api(files))
+
+    runs, run_id, total_costs = script.load_runs("123", "HolmesGPT/holmesgpt")
+
+    assert run_id == "123"
+    assert len(runs) == 5
+    assert total_costs == {"m1": 0.47, "m2": 0.20}
+
+
+def test_run_id_prefers_results_json_when_the_artifact_has_it(tmp_path, monkeypatch):
+    import json
+
+    script = _review_script()
+    monkeypatch.setattr(script.tempfile, "gettempdir", lambda: str(tmp_path))
+    files = {
+        "eval_results.json": json.dumps(_report(_answered("a", "m1"))),
+        "docs/development/evaluations/history/results_20261018_101010.md": MARKDOWN_REPORT,
+    }
+    monkeypatch.setattr(script, "gh_api", _fake_gh_api(files))
+
+    runs, _, total_costs = script.load_runs("123", "HolmesGPT/holmesgpt")
+
+    assert len(runs) == 1 and total_costs == {}
+
+
+def test_run_id_with_no_results_in_the_artifact_stops(tmp_path, monkeypatch):
+    import pytest
+
+    script = _review_script()
+    monkeypatch.setattr(script.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(script, "gh_api", _fake_gh_api({"docs/development/evaluations/latest-results.md": "x"}))
+
+    with pytest.raises(SystemExit, match="neither eval_results.json nor a results_"):
+        script.load_runs("123", "HolmesGPT/holmesgpt")
