@@ -104,13 +104,13 @@ def test_renders_disabled_toolsets():
         ),
     ]
     result = load_and_render_prompt(template, {"toolsets": toolsets})
-    expected = """
+    expected = f"""
 * Toolset1: this is tool 1 [no docs]
 * default/core: default/core
-* other/core: other/core [setup: other-page/#anchor]
+* other/core: other/core [setup: {DOCS_BASE}other-page/#anchor]
 * Toolset2 (FAILED, error: Health check failed): this is tool 2 [setup: https://example.com]
 """.strip()
     print(f"** result:\n{result}")
     print(f"** expected:\n{expected}")
     assert expected in result
-    assert f"`{DOCS_BASE}<path>`" in result
+    assert f"`{DOCS_BASE}<name before any slash>/`" in result
