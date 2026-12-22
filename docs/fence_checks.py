@@ -197,9 +197,11 @@ def _config_errors(toolset: Toolset, where: str) -> List[str]:
     if isinstance(owner, MultiInstanceToolset):
         classes = owner._child_cls.config_classes
         try:
+            # Holmes reads `expose_remotely` off the shared config and off each instance before
+            # the config class sees it (`MultiInstanceToolset.prerequisites_callable`) and
+            # refuses a non-bool.
+            _pop_exposure("config", dict(toolset.config))
             instances = _parse_instances(toolset.config)
-            # Holmes reads `expose_remotely` off each instance before the config class sees it
-            # (`MultiInstanceToolset.prerequisites_callable`) and refuses a non-bool.
             for name, config in instances:
                 _pop_exposure(f"instance '{name}'", config)
         except ValueError as e:
