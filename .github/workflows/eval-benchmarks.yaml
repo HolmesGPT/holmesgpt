@@ -291,10 +291,12 @@ jobs:
                   out.update(part for part in lines if len(part) >= 8)
                   return
               if "://" in value:
-                  parts = urlsplit(value)
-                  if parts.password:
-                      out.add(parts.password)
-                  out.update(v for _, v in parse_qsl(parts.query) if len(v) >= 8)
+                  try:
+                      parts = urlsplit(value)
+                      inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+                  except ValueError:
+                      inner = []
+                  out.update(part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8)
               if len(value) < 8:
                   return
               if READABLE.search(key) and not BY_NAME.search(key):
@@ -352,9 +354,10 @@ jobs:
               return found
 
 
-          def report(clean):
+          def report(clean, empty=False):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                   f.write(f"clean={'true' if clean else 'false'}\n")
+                  f.write(f"empty={'true' if empty else 'false'}\n")
 
 
           def collect():
@@ -404,6 +407,9 @@ jobs:
                       "Reports are not uploaded and no results PR is opened."
                   )
                   return False
+              if not paths:
+                  print("::warning title=No report::This run wrote no report file.")
+                  return None
               for path in paths:
                   target = os.path.join(out, path)
                   os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -435,7 +441,7 @@ jobs:
           except Exception as error:  # any failure holds the reports back
               print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
               result = False
-          report(result)
+          report(bool(result), empty=result is None)
           PY
 
       - name: Upload eval results
@@ -514,7 +520,9 @@ jobs:
         run: |
           PR_URL="${{ steps.create-pr.outputs.pr_url }}"
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          if [ "${{ steps.collect-reports.outputs.clean }}" != "true" ]; then
+          if [ "${{ steps.collect-reports.outputs.empty }}" = "true" ]; then
+            TEXT="Eval benchmarks ran, but wrote no report. See the run: ${RUN_URL}"
+          elif [ "${{ steps.collect-reports.outputs.clean }}" != "true" ]; then
             TEXT="Eval benchmarks ran, but the reports were not published. See the run: ${RUN_URL}"
           elif [ -n "$PR_URL" ]; then
             TEXT="Weekly eval benchmarks finished! Here is the PR: ${PR_URL}"
@@ -547,11 +555,17 @@ jobs:
             -d "{\"channel\": \"#backend-oncall\", \"text\": \"Weekly eval benchmarks ${STATUS}! See the run: ${RUN_URL}\"}")
           jq -e '.ok' <<< "$RESPONSE" > /dev/null 2>&1 || echo "::warning title=Notification not accepted::$(jq -r '.error // "unknown"' <<< "$RESPONSE" 2>/dev/null)"
 
-      # Ends the job red when the reports were held back, so the run does not
-      # look like one that published its results.
-      - name: Fail when reports were held back
-        if: always() && steps.collect-reports.outputs.clean == 'false'
+      # Ends the job red when the run published no report, so it does not look
+      # like one that published its results.
+      - name: Fail when no report was published
+        if: always() && steps.collect-reports.outputs.clean != 'true'
         shell: bash
+        env:
+          EMPTY: ${{ steps.collect-reports.outputs.empty }}
         run: |
-          echo "::error title=Reports held back::The reports of this run did not pass the content check and were not published."
+          if [ "$EMPTY" = "true" ]; then
+            echo "::error title=No report::This run wrote no report file, so nothing was published."
+          else
+            echo "::error title=Reports held back::The reports of this run did not pass the content check and were not published."
+          fi
           exit 1
