@@ -509,7 +509,7 @@ Otherwise, in order of preference:
 | Helm value (`config.*`) | Default | Purpose |
 |-------------------------|---------|---------|
 | `allowedCommands` | `edit,patch,delete,scale,rollout,cordon,uncordon,drain,taint,label,annotate,run,exec` | Hard verb allowlist for `run_kubectl_command` |
-| `dangerousFlags` | `--kubeconfig,--context,--cluster,--user,--token,--as,--as-group,--as-uid` | Blocked flags |
+| `dangerousFlags` | `--kubeconfig,--context,--cluster,--user,--token,--as,--as-group,--as-uid` | Flags to block, on top of the server's built-in list |
 | `diagnosticImages` | `nicolaka/netshoot:v0.13,busybox:1.37.0,curlimages/curl:8.11.1` | `run_preapproved_diagnostic_image` allowlist |
 | `preapprovedExecDisabledBinaries` | `""` | built-in exec binaries to stop auto-approving ([details](#exec-argument-allowlists)) |
 | `preapprovedExecArgvAllowlists` | `nvidia-smi` and `dmesg` forms | auto-approved exec binaries, binary → argument regex ([details](#exec-argument-allowlists)) |
@@ -521,6 +521,9 @@ Otherwise, in order of preference:
 | `fileReadRequireCanonicalization` | `true` | refuse reads the container cannot resolve with `readlink -f` (server >= 1.4.0); `false` restores fail-open |
 | `allowArbitraryKubectlCommands` | `true` | enable the approval-gated fallback |
 | `timeout` | `60` | per-command timeout (s) |
+| `logLevel` | `INFO` | server log level |
+| `gpuDiagnosticsEnabled` | `false` | enable `run_gpu_node_diagnostics` ([details](#gpu-node-diagnostics)) |
+| `dcgmEnabled` | `false` | enable the `dcgm_*` GPU checks |
 
 ## Common Use Cases
 

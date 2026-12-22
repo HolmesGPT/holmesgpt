@@ -27,7 +27,7 @@ In this example, the AI independently investigates and diagnoses an issue using 
 ```bash
 holmes ask
 
-> why is the payment-service in production namespace not responding to requests?
+User: why is the payment-service in production namespace not responding to requests?
 
 ╭─ Tools 5 ────────────────────────────────────────────────────────────────────────╮
 │   1. kubectl get deployments -A | grep payment [bash] 1.3s 223 tokens            │
@@ -39,15 +39,21 @@ holmes ask
 ╰──────────────────────────────────────────────────────────────────────────────────╯
   Analyzed 3,282 tokens across 5 queries
 
-Based on my investigation, the payment-service is not responding due to:
+╭─ AI Response ────────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  Based on my investigation, the payment-service is not responding due to:        │
+│                                                                                  │
+│   1 Database Connection Failures: The logs show repeated "connection refused"    │
+│     errors to payment-db:5432                                                    │
+│   2 StatefulSet Down: The payment-db StatefulSet has 0/1 replicas running        │
+│   3 PVC Pending: The database's PersistentVolumeClaim is stuck in Pending        │
+│     status                                                                       │
+│                                                                                  │
+│  Root cause appears to be storage-related. Let me check the PVC status.          │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
 
-1. **Database Connection Failures**: The logs show repeated "connection refused" errors to `payment-db:5432`
-2. **StatefulSet Down**: The payment-db StatefulSet has 0/1 replicas running
-3. **PVC Pending**: The database's PersistentVolumeClaim is stuck in Pending status
-
-Root cause appears to be storage-related. Let me check the PVC status.
-
-> can you check why the PVC is pending?
+User: can you check why the PVC is pending?
 
 ╭─ Tools 3 ────────────────────────────────────────────────────────────────────────╮
 │   6. kubectl describe pvc payment-db-pvc-0 -n production [bash] 1.3s 391 tokens  │
@@ -57,16 +63,21 @@ Root cause appears to be storage-related. Let me check the PVC status.
 ╰──────────────────────────────────────────────────────────────────────────────────╯
   Analyzed 539 tokens across 3 queries
 
-The PVC is pending because the requested StorageClass doesn't exist:
-
-
-  Error from server (NotFound): storageclasses.storage.k8s.io "fast-ssd" not found
-
-Available StorageClasses in the cluster:
-- **gp2** (default) - EBS General Purpose SSD
-- **gp3** - EBS General Purpose SSD (newer generation)
-- **io1** - EBS Provisioned IOPS SSD
-- **standard** - EBS Magnetic volumes
+╭─ AI Response ────────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  The PVC is pending because the requested StorageClass doesn't exist:            │
+│                                                                                  │
+│  Error from server (NotFound): storageclasses.storage.k8s.io "fast-ssd" not      │
+│  found                                                                           │
+│                                                                                  │
+│  Available StorageClasses in the cluster:                                        │
+│                                                                                  │
+│   • gp2 (default) - EBS General Purpose SSD                                      │
+│   • gp3 - EBS General Purpose SSD (newer generation)                             │
+│   • io1 - EBS Provisioned IOPS SSD                                               │
+│   • standard - EBS Magnetic volumes                                              │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 ### Human-in-the-Loop Investigation
@@ -75,6 +86,8 @@ In this example, the human provides additional context and runs commands the AI 
 
 ```bash
 holmes ask "users are reporting intermittent 502 errors on the checkout page but I don't see any pod failures"
+
+User: users are reporting intermittent 502 errors on the checkout page but I don't see any pod failures
 
 ╭─ Tools 4 ────────────────────────────────────────────────────────────────────────╮
 │   1. kubectl get pods -n production -o wide [bash] 1.4s 808 tokens               │
@@ -85,13 +98,20 @@ holmes ask "users are reporting intermittent 502 errors on the checkout page but
 ╰──────────────────────────────────────────────────────────────────────────────────╯
   Analyzed 1,450 tokens across 4 queries
 
-All pods are healthy with normal resource usage. The 502 errors in the logs show "upstream connect error". The errors spike every 10 minutes. I need access to:
-- Load balancer/ingress controller logs
-- Corporate proxy or WAF logs if you use one
-- Database connection pool metrics from inside the app
-- Any recent network or firewall changes
+╭─ AI Response ────────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  All pods are healthy with normal resource usage. The 502 errors in the logs     │
+│  show "upstream connect error". The errors spike every 10 minutes. I need        │
+│  access to:                                                                      │
+│                                                                                  │
+│   • Load balancer/ingress controller logs                                        │
+│   • Corporate proxy or WAF logs if you use one                                   │
+│   • Database connection pool metrics from inside the app                         │
+│   • Any recent network or firewall changes                                       │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
 
-> /run aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:us-east-1:123456:targetgroup/prod-tg/abc123
+User: /run aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:us-east-1:123456:targetgroup/prod-tg/abc123
 Running: aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:us-east-1:123456:targetgroup/prod-tg/abc123
 ✓ Command succeeded (exit code: 0)
 ╭─ Command Output ─────────────────────────────────────────────────────────────────╮
@@ -115,10 +135,16 @@ Running: aws elbv2 describe-target-health --target-group-arn arn:aws:elasticload
 Share ran a command with LLM? (Y/n): y
 Optional comment/question (press Enter to skip): This is our ALB target group
 
-The issue is clearer now. The ALB target `i-0abc123` is failing health checks with timeouts. This EC2 instance appears to be outside your Kubernetes cluster.
+╭─ AI Response ────────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  The issue is clearer now. The ALB target i-0abc123 is failing health checks     │
+│  with timeouts. This EC2 instance appears to be outside your Kubernetes          │
+│  cluster.                                                                        │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
 
-> /run ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'too many' | head -5 | cut -d' ' -f1,2,6-"
-Running: ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'too many' | head -5 | cut -d' ' -f1,2,6-"
+User: /run ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'limiting' | head -5 | cut -d' ' -f1,2,6-"
+Running: ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'limiting' | head -5 | cut -d' ' -f1,2,6-"
 ✓ Command succeeded (exit code: 0)
 ╭─ Command Output ─────────────────────────────────────────────────────────────────╮
 │                                                                                  │
@@ -133,20 +159,29 @@ Running: ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 
 Share ran a command with LLM? (Y/n): y
 Optional comment/question (press Enter to skip): This is the nginx rate limiting on the EC2 instance. 10.0.2.100 is our k8s cluster NAT gateway
 
-**Root Cause Found**: The 502 errors are caused by Nginx rate limiting on the EC2 instance:
-
-1. **Every 10 minutes** your Kubernetes pods hit the rate limit
-2. **Source IP problem**: All K8s traffic appears as one IP (10.0.2.100 - NAT Gateway)
-3. **Nginx configuration**: `limit_req_zone $binary_remote_addr zone=perip` treats all K8s traffic as one client
-
-**Solution**:
-```nginx
-# Update nginx config to use X-Forwarded-For for K8s traffic
-map $remote_addr $limit_key {
-    "10.0.2.100" $http_x_forwarded_for;  # K8s NAT Gateway
-    default      $binary_remote_addr;
-}
-limit_req_zone $limit_key zone=perip:10m rate=100r/s;
+╭─ AI Response ────────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  Root Cause Found: The 502 errors are caused by Nginx rate limiting on the EC2   │
+│  instance:                                                                       │
+│                                                                                  │
+│   1 Every 10 minutes your Kubernetes pods hit the rate limit                     │
+│   2 Source IP problem: All K8s traffic appears as one IP (10.0.2.100 - NAT       │
+│     Gateway)                                                                     │
+│   3 Nginx configuration: limit_req_zone $binary_remote_addr zone=perip treats    │
+│     all K8s traffic as one client                                                │
+│                                                                                  │
+│  Solution:                                                                       │
+│                                                                                  │
+│                                                                                  │
+│   # Update nginx config to use X-Forwarded-For for K8s traffic                   │
+│   map $remote_addr $limit_key {                                                  │
+│       "10.0.2.100" $http_x_forwarded_for;  # K8s NAT Gateway                     │
+│       default      $binary_remote_addr;                                          │
+│   }                                                                              │
+│   limit_req_zone $limit_key zone=perip:10m rate=100r/s;                          │
+│                                                                                  │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 ### Scenarios to Consider Using /run or /shell

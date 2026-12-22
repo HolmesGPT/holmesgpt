@@ -179,7 +179,7 @@ The `ENABLED_PROMPTS` env var accepts a comma-separated list of section keys (e.
 | `intro`                   | System   | Introduction and identity                   |
 | `ask_user`                | System   | Instructions for asking clarifying questions |
 | `todowrite_instructions`  | System   | TodoWrite planning tool instructions (disabled by default) |
-| `ai_safety`               | System   | Safety guidelines (disabled by default)      |
+| `ai_safety`               | System   | Safety guidelines                            |
 | `toolset_instructions`    | System   | Tool definitions and usage instructions      |
 | `permission_errors`       | System   | Permission error handling guidance           |
 | `general_instructions`    | System   | General investigation instructions           |
@@ -733,7 +733,7 @@ Streaming endpoints (e.g., `/api/chat` with `stream: true`) emit Server-Sent Eve
 
 ### Metadata Object Reference
 
-Many events include a `metadata` object that provides detailed information about token usage and context window limits. This section describes the complete structure of the metadata object.
+Many events include a `metadata` object that provides detailed information about token usage and context window limits. This section describes those fields.
 
 #### Token Usage Information
 
@@ -770,11 +770,11 @@ Many events include a `metadata` object that provides detailed information about
 
 - `tokens` (object): HolmesGPT's detailed token count breakdown by message role
   - `total_tokens` (integer): Total tokens in the conversation
-  - `tools_tokens` (integer): Tokens used by tool definitions
+  - `tools_tokens` (integer): Tokens in tool results
   - `system_tokens` (integer): Tokens in system messages
   - `user_tokens` (integer): Tokens in user messages
-  - `tools_to_call_tokens` (integer): Tokens used for tool call requests from the assistant
-  - `assistant_tokens` (integer): Tokens in assistant messages (excluding tool calls)
+  - `tools_to_call_tokens` (integer): Tokens used by tool definitions
+  - `assistant_tokens` (integer): Tokens in assistant messages
   - `other_tokens` (integer): Tokens from other message types
 
 - `max_tokens` (integer): Maximum context window size for the model
@@ -813,6 +813,8 @@ Emitted when a tool execution completes. Contains the tool's output and metadata
   "tool_call_id": "call_abc123",
   "role": "tool",
   "description": "kubectl describe pod my-pod -n default",
+  "tool_name": "bash",
+  "toolset_name": "bash",
   "name": "bash",
   "result": {
     "status": "success",
@@ -828,10 +830,12 @@ Emitted when a tool execution completes. Contains the tool's output and metadata
 - `tool_call_id` (string): Unique identifier matching the `start_tool_calling` event
 - `role` (string): Always "tool"
 - `description` (string): Human-readable description of what the tool did
-- `name` (string): The name of the tool that was called
-- `result` (object): Tool execution result
+- `tool_name` (string): The name of the tool that was called
+- `toolset_name` (string, optional): The toolset the tool belongs to
+- `name` (string): Same as `tool_name`, kept for older clients
+- `result` (object): Tool execution result. The main fields are:
   - `status` (string): One of "success", "error", "no_data", "approval_required"
-  - `data` (string|object): The tool's output data (stringified if complex)
+  - `data` (string): The tool's output, with structured data as a JSON string
   - `error` (string|null): Error message if the tool failed
   - `params` (object): Parameters that were passed to the tool
 
@@ -854,7 +858,7 @@ Emitted when the AI has a text message or reasoning to share (typically before t
 
 - `content` (string|null): The AI's message content
 - `reasoning` (string|null): The AI's internal reasoning (only present for models that support reasoning like o1)
-- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for complete structure
+- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for its fields
 
 ---
 
@@ -877,7 +881,7 @@ Emitted when the chat is complete. This is the final event in the stream.
 
 **Fields:**
 
-- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for complete structure including token usage and compaction info
+- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for its fields
 - `analysis` (string): The AI's response (markdown format)
 - `conversation_history` (array): Complete conversation history including the latest response
 

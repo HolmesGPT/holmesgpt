@@ -79,8 +79,8 @@ toolsets:
 
 ### Live Metrics
 
-!!! note "Not Enabled by Default"
-    This toolset is only available when `kubectl top` is supported (requires [Metrics Server](https://github.com/kubernetes-sigs/metrics-server)).
+!!! note "Not Enabled by Default with Helm"
+    With Helm, this toolset must be explicitly enabled. The CLI enables it by default. It is only available when `kubectl top` is supported (requires [Metrics Server](https://github.com/kubernetes-sigs/metrics-server)).
 
 This toolset retrieves real-time CPU and memory usage for pods and nodes.
 
@@ -101,8 +101,8 @@ toolsets:
 
 ### Kube Prometheus Stack
 
-!!! note "Not Enabled by Default"
-    This toolset must be explicitly enabled.
+!!! note "Not Enabled by Default with Helm"
+    With Helm, this toolset must be explicitly enabled. The CLI enables it by default.
 
 This toolset uses `kubectl` to proxy into a Prometheus service running in-cluster and fetch target definitions. This is different from the [Prometheus toolset](prometheus.md), which connects directly to a Prometheus server for metrics querying.
 

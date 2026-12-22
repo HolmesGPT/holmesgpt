@@ -24,51 +24,52 @@ Slash commands provide special actions in HolmesGPT's interactive mode. Type any
 Displays all available slash commands and their descriptions.
 
 ```
-> /help
+User: /help
 ```
 
 ### `/config`
 Opens an interactive editor for enabling and configuring toolsets.
 
 ```
-> /config
+User: /config
 ```
 
 ### `/exit`
 Exits the interactive session and returns to your shell. Alternative: press `Ctrl+C` twice.
 
 ```
-> /exit
+User: /exit
 ```
 
 ### `/clear`
 Clears all conversation history and starts fresh. Useful when switching topics or when context becomes too large.
 
 ```
-> /clear
+User: /clear
 ```
 
 ### `/tools`
-Lists all toolsets and their current status, with the error for each one that isn't enabled.
+Lists all toolsets and their current status, with the error for each one that failed its checks.
 
 ```
-> /tools
-┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Name               ┃ Status       ┃ Type     ┃ Path ┃ Error                      ┃
-┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ kubernetes/core    │ enabled      │ built-in │      │                            │
-│ prometheus/metrics │ enabled      │ built-in │      │                            │
-│ kubernetes/logs    │ enabled      │ built-in │      │                            │
-│ grafana/dashboards │ unconfigured │ built-in │      │ The toolset is missing its │
-│                    │              │          │      │ configuration              │
-└────────────────────┴──────────────┴──────────┴──────┴────────────────────────────┘
+User: /tools
+┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Name               ┃ Status   ┃ Type     ┃ Path ┃ Error                          ┃
+┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ grafana/dashboards │ disabled │ built-in │      │                                │
+│ kubernetes/core    │ enabled  │ built-in │      │                                │
+│ prometheus/metrics │ enabled  │ built-in │      │                                │
+│ kubernetes/logs    │ enabled  │ built-in │      │                                │
+│ argocd/core        │ failed   │ built-in │      │ Environment variable           │
+│                    │          │          │      │ ARGOCD_AUTH_TOKEN was not set  │
+└────────────────────┴──────────┴──────────┴──────┴────────────────────────────────┘
 ```
 
 ### `/context`
 Displays detailed information about token usage and context size.
 
 ```
-> /context
+User: /context
 Conversation Context:
   Context used: 15,061 / 200,000 tokens (7.5%)
   Space remaining: 120,939 for input (60.5%) + 64,000 reserved for output (32.0%)
@@ -86,7 +87,7 @@ Conversation Context:
 Controls whether tool outputs are automatically shown after each AI response. When disabled, use `/last` to view outputs.
 
 ```
-> /auto
+User: /auto
 Auto-display of tool outputs enabled.
 ```
 
@@ -94,7 +95,7 @@ Auto-display of tool outputs enabled.
 Displays all tool outputs from the most recent AI response. Useful when auto-display is off or to review outputs again.
 
 ```
-> /last
+User: /last
 ```
 
 ### `/show [number|text]`
@@ -103,8 +104,8 @@ Opens a scrollable modal to view full tool output. You can specify outputs by:
 - Text: `/show kubectl describe` (shows the first tool output whose command or description contains that text)
 
 ```
-> /show 1
-> /show kubectl describe
+User: /show 1
+User: /show kubectl describe
 ```
 
 #### Modal Navigation
@@ -119,7 +120,7 @@ Opens a scrollable modal to view full tool output. You can specify outputs by:
 Runs a shell command and optionally shares the output with the AI.
 
 ```
-> /run kubectl get pods -n production
+User: /run kubectl get pods -n production
 Running: kubectl get pods -n production
 ✓ Command succeeded (exit code: 0)
 ╭─ Command Output ─────────────────────────────────────────────────────────────────╮
@@ -138,7 +139,7 @@ Optional comment/question (press Enter to skip): why are some pods in CrashLoopB
 Starts an interactive shell session. When you exit, you can share the entire session with the AI.
 
 ```
-> /shell
+User: /shell
 Starting interactive shell. Type 'exit' to return to HolmesGPT.
 Shell session will be recorded and can be shared with LLM when you exit.
 $ kubectl logs failing-pod-xyz
