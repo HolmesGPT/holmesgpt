@@ -82,7 +82,7 @@ written by hand above the fence:
 
 Above a yaml-helm-values fence, which has no CLI tab, it reads "Reuses the ...".
 
-Fields, declared in `ToolsetConfigFields` and `HelmValuesFields`. Each is optional, and a field
+Fields, declared in `Fields` and `ToolsetConfigFields`. Each is optional, and a field
 that is written has a value.
 
 - `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret.
@@ -92,9 +92,9 @@ that is written has a value.
   `extraEnvVarsSecrets`: a file mounted through `additionalVolumes`, or a secret an addon reads by
   `secretName`. A list of `name` and `keys`, `keys` being arguments as in `secret`. Their commands
   follow the group's secret in the same secret step.
-- `deployment-values`: `[service-account]`, or
-  `[service-account, holmes-deployment]`. Each Helm tab opens with the line that states the
-  chart's names for them, for the placeholders the page's steps use.
+- `deployment-values`: `[service-account]`, or `[service-account, holmes-deployment]`. Each Helm tab
+  opens with the line that states the chart's names for them, for the placeholders the page's
+  steps use.
 - `cli` (yaml-toolset-config only): the Holmes CLI tab's markdown, for a CLI setup that is a
   different procedure. Without it the CLI tab is derived: the exports, the values' Holmes config
   keys for ~/.holmes/config.yaml, and the refresh warning. A fence with `cli` and no values has the
@@ -310,9 +310,9 @@ SERVICE_ACCOUNT_LINE = (
 SERVICE_ACCOUNT_NOTE = (
     "With `createServiceAccount: false` the chart creates and annotates no account, so "
     "`serviceAccount.annotations` does nothing: Holmes runs as `customServiceAccountName`, or "
-    "as the namespace's `default` service account when none is set. Annotating `default` gives "
-    "the role to every pod that runs as `default`; set `customServiceAccountName` to an "
-    "existing service account that already carries the annotation instead."
+    "as the namespace's `default` service account when none is set. Annotating `default` lets "
+    "every pod that runs as `default` use the identity the annotation names; set "
+    "`customServiceAccountName` to an existing service account that already carries the annotation instead."
 )
 
 # A key set twice in one values file keeps only its last copy, and a list in the
@@ -506,10 +506,6 @@ class ToolsetConfigFields(Fields):
         return self
 
 
-class HelmValuesFields(Fields):
-    pass
-
-
 def _secret_command(name: str, keys: dict) -> str:
     return " \\\n".join(
         [f"kubectl create secret generic {name}"]
@@ -597,7 +593,7 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
         return None
     toolset_config = opening["deployment"] == TOOLSET_CONFIG_FENCE
     try:
-        fields = (ToolsetConfigFields if toolset_config else HelmValuesFields).model_validate(fields_data)
+        fields = (ToolsetConfigFields if toolset_config else Fields).model_validate(fields_data)
     except ValidationError:
         return None
     if opening["option"] == "reuse" and fields.model_fields_set - {"cli"}:
