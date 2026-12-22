@@ -306,9 +306,12 @@ aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.is
 # Verify the setup (add your config file's name if it is not the default)
 ./setup-multi-account-iam.sh verify
 
-# `setup` and `verify` do not report a permissions policy that failed to attach, so check each
-# target account: this prints the policy name (iam.policy_name in the config file)
-aws iam list-role-policies --role-name <role-name> --profile <profile>
+# `setup` and `verify` do not report a role policy that failed to update, so check each target account.
+# The role and policy names are iam.role_name and iam.policy_name in the config file.
+# The permissions policy should match your permissions file:
+aws iam get-role-policy --role-name <role-name> --policy-name <policy-name> --query PolicyDocument --profile <profile>
+# The trust policy should have a statement for every cluster's OIDC issuer ID:
+aws iam get-role --role-name <role-name> --query Role.AssumeRolePolicyDocument --profile <profile>
 
 # Teardown: removes the role from each target account. The OIDC providers, which
 # other roles may use, are removed only with TEARDOWN_OIDC=true
