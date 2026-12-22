@@ -568,7 +568,7 @@ class ToolsetManager:
             for toolset in enabled_toolsets_from_cache:
                 if toolset.type == ToolsetType.MCP or not toolset.tools:
                     # MCP servers and toolsets that build their tools in the
-                    # prerequisite check (multi-instance, HTTP) must be eagerly
+                    # prerequisite check (e.g. multi-instance, HTTP) must be eagerly
                     # initialized, or the LLM never sees their tools
                     eager_toolsets.append(toolset)
                 else:
