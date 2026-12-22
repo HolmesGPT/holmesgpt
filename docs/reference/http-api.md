@@ -793,7 +793,7 @@ When messages are truncated to fit within context limits, the metadata includes 
         "tool_call_id": "call_abc123",
         "start_index": 0,
         "end_index": 5000,
-        "tool_name": "kubectl_logs",
+        "tool_name": "fetch_pod_logs",
         "original_token_count": 15000
       }
     ]
@@ -823,7 +823,7 @@ Emitted when the AI begins executing a tool. This event is sent before the tool 
 **Payload:**
 ```json
 {
-  "tool_name": "kubectl_describe",
+  "tool_name": "bash",
   "id": "call_abc123"
 }
 ```
@@ -845,12 +845,12 @@ Emitted when a tool execution completes. Contains the tool's output and metadata
   "tool_call_id": "call_abc123",
   "role": "tool",
   "description": "kubectl describe pod my-pod -n default",
-  "name": "kubectl_describe",
+  "name": "bash",
   "result": {
     "status": "success",
     "data": "...",
     "error": null,
-    "params": {"pod": "my-pod", "namespace": "default"}
+    "params": {"command": "kubectl describe pod my-pod -n default", "suggested_prefixes": ["kubectl describe"]}
   }
 }
 ```
@@ -928,9 +928,9 @@ Emitted when the stream needs to pause for external action — either tool appro
   "pending_approvals": [
     {
       "tool_call_id": "call_xyz789",
-      "tool_name": "kubectl_delete",
+      "tool_name": "bash",
       "description": "kubectl delete pod failed-pod -n default",
-      "params": {"pod": "failed-pod", "namespace": "default"}
+      "params": {"command": "kubectl delete pod failed-pod -n default", "suggested_prefixes": ["kubectl delete"]}
     }
   ],
   "pending_frontend_tool_calls": [

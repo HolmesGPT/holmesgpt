@@ -13,7 +13,7 @@ Slash commands provide special actions in HolmesGPT's interactive mode. Type any
 | `/context` | Display token usage and context size information |
 | `/auto` | Toggle automatic display of tool outputs |
 | `/last` | Show tool outputs from the most recent AI response |
-| `/show [number\|name]` | View specific tool output in scrollable modal |
+| `/show [number\|text]` | View specific tool output in scrollable modal |
 | `/run <command>` | Execute shell command and optionally share with AI |
 | `/shell` | Start interactive shell session |
 
@@ -41,14 +41,18 @@ Clears all conversation history and starts fresh. Useful when switching topics o
 ```
 
 ### `/tools`
-Lists all configured toolsets and their current status (enabled/disabled).
+Lists all toolsets and their current status, with the error for each one that isn't enabled.
 
 ```
 > /tools
-Available toolsets:
-✓ kubernetes (enabled)
-✓ prometheus (enabled)
-✗ grafana (disabled - no URL configured)
+┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Name               ┃ Status       ┃ Type     ┃ Path ┃ Error                                    ┃
+┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ kubernetes/core    │ enabled      │ built-in │      │                                          │
+│ prometheus/metrics │ enabled      │ built-in │      │                                          │
+│ kubernetes/logs    │ enabled      │ built-in │      │                                          │
+│ grafana/dashboards │ unconfigured │ built-in │      │ The toolset is missing its configuration │
+└────────────────────┴──────────────┴──────────┴──────┴──────────────────────────────────────────┘
 ```
 
 ### `/context`
@@ -56,16 +60,17 @@ Displays detailed information about token usage and context size.
 
 ```
 > /context
-Context Usage:
-- System: 1,250 tokens
-- User: 3,421 tokens
-- Assistant: 2,156 tokens
-- Tools: 5,234 tokens
-Total: 12,061 / 128,000 tokens (9.4%)
-
-Top tools by token usage:
-1. kubernetes_get_pod_logs: 2,341 tokens
-2. kubernetes_describe_pod: 1,893 tokens
+Conversation Context:
+  Context used: 15,061 / 200,000 tokens (7.5%)
+  Space remaining: 120,939 for input (60.5%) + 64,000 reserved for output (32.0%)
+  Token breakdown:
+    system prompt: 8,250 tokens (54.8%)
+    user messages: 421 tokens (2.8%)
+    assistant replies: 1,156 tokens (7.7%)
+    tool responses: 5,234 tokens (34.8%)
+      fetch_pod_logs: 2,341 tokens (44.7%) from 1 tool calls
+      bash: 1,893 tokens (36.2%) from 3 tool calls
+      kubernetes_jq_query: 1,000 tokens (19.1%) from 1 tool calls
 ```
 
 ### `/auto`
@@ -73,7 +78,7 @@ Controls whether tool outputs are automatically shown after each AI response. Wh
 
 ```
 > /auto
-Auto-display tool outputs: ON
+Auto-display of tool outputs enabled.
 ```
 
 ### `/last`
@@ -83,14 +88,14 @@ Displays all tool outputs from the most recent AI response. Useful when auto-dis
 > /last
 ```
 
-### `/show [number|name]`
+### `/show [number|text]`
 Opens a scrollable modal to view full tool output. You can specify outputs by:
 - Number: `/show 3` (shows 3rd tool output)
-- Name: `/show kubernetes_get_pod_logs` (shows specific tool output)
+- Text: `/show kubectl describe` (shows the first tool output whose line in the Tools list contains that text)
 
 ```
 > /show 1
-> /show kubernetes_get_pod_logs
+> /show kubectl describe
 ```
 
 #### Modal Navigation

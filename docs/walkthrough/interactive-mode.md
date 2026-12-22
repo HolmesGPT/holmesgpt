@@ -29,20 +29,15 @@ holmes ask
 
 > why is the payment-service in production namespace not responding to requests?
 
-Running tool #1 kubectl_find_resource: kubectl get -A --show-labels -o wide deployment | grep payment
-  Finished #1 in 1.32s, output length: 894 characters - /show 1 to view contents
-
-Running tool #2 kubectl_describe: kubectl describe deployment payment-service -n production
-  Finished #2 in 1.45s, output length: 2,341 characters - /show 2 to view contents
-
-Running tool #3 kubectl_get_by_kind_in_namespace: kubectl get pod -n production -o wide --show-labels | grep -E 'NAME|payment'
-  Finished #3 in 1.28s, output length: 456 characters - /show 3 to view contents
-
-Running tool #4 fetch_pod_logs: Fetching logs for pod payment-service-7b9c5d4-xyz in namespace production
-  Finished #4 in 2.87s, output length: 8,234 characters - /show 4 to view contents
-
-Running tool #5 kubectl_events: kubectl get events -n production --field-selector involvedObject.name=payment-service-7b9c5d4-xyz
-  Finished #5 in 1.19s, output length: 1,203 characters - /show 5 to view contents
+╭─ Tools 5 ──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│   1. kubectl get deployment -A --show-labels -o wide | grep payment [bash] 1.3s 223 tokens                 │
+│   2. kubectl describe deployment payment-service -n production [bash] 1.4s 585 tokens                      │
+│   3. kubectl get pod -n production -o wide --show-labels | grep -E 'NAME|payment' [bash] 1.2s 114 tokens   │
+│   4. Fetch Logs (pod=payment-service-7b9c5d4-xyz, namespace=productio… [kubernetes/logs] 2.8s 2,058 tokens │
+│   5. kubectl get events -n production --field-selector involvedObject.name=payment… [bash] 1.1s 300 tokens │
+│   /show <number> to view full output                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  Analyzed 3,282 tokens across 5 queries
 
 Based on my investigation, the payment-service is not responding due to:
 
@@ -54,14 +49,13 @@ Root cause appears to be storage-related. Let me check the PVC status.
 
 > can you check why the PVC is pending?
 
-Running tool #1 kubectl_describe: kubectl describe pvc payment-db-pvc-0 -n production
-  Finished #1 in 1.38s, output length: 1,567 characters - /show 1 to view contents
-
-Running tool #2 kubectl_get: kubectl get storageclass fast-ssd -o yaml
-  Finished #2 in 1.14s, output length: 134 characters - /show 2 to view contents
-
-Running tool #3 kubectl_get_by_kind_in_namespace: kubectl get storageclass
-  Finished #3 in 1.23s, output length: 456 characters - /show 3 to view contents
+╭─ Tools 3 ──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│   6. kubectl describe pvc payment-db-pvc-0 -n production [bash] 1.3s 391 tokens                            │
+│   7. kubectl get storageclass fast-ssd -o yaml [bash] 1.1s 33 tokens (error)                               │
+│   8. kubectl get storageclass [bash] 1.2s 114 tokens                                                       │
+│   /show <number> to view full output                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  Analyzed 539 tokens across 3 queries
 
 The PVC is pending because the requested StorageClass doesn't exist:
 
@@ -82,17 +76,14 @@ In this example, the human provides additional context and runs commands the AI 
 ```bash
 holmes ask "users are reporting intermittent 502 errors on the checkout page but I don't see any pod failures"
 
-Running tool #1 kubectl_get_by_kind_in_namespace: kubectl get pod -n production -o wide --show-labels
-  Finished #1 in 1.41s, output length: 3,234 characters - /show 1 to view contents
-
-Running tool #2 kubectl_top_pods: kubectl top pods -n production --containers
-  Finished #2 in 2.18s, output length: 1,876 characters - /show 2 to view contents
-
-Running tool #3 fetch_pod_logs: Fetching logs for pod frontend-6d4cf56-abc in namespace production. filter=502|error
-  Finished #3 in 3.21s, output length: 456 characters - /show 3 to view contents
-
-Running tool #4 prometheus_query: query='rate(http_requests_total{status="502"}[5m])'
-  Finished #4 in 1.92s, output length: 234 characters - /show 4 to view contents
+╭─ Tools 4 ──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│   1. kubectl get pod -n production -o wide --show-labels [bash] 1.4s 808 tokens                            │
+│   2. kubectl top pods -n production --containers [bash] 2.1s 469 tokens                                    │
+│   3. Fetch Logs (pod=frontend-6d4cf56-abc, namespace=production) [kubernetes/logs] 3.2s 114 tokens         │
+│   4. Prometheus: Query (Rate of 502 responses) [prometheus/metrics] 1.9s 58 tokens                         │
+│   /show <number> to view full output                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  Analyzed 1,450 tokens across 4 queries
 
 All pods are healthy with normal resource usage. The 502 errors in the logs show "upstream connect error". The errors spike every 10 minutes. I need access to:
 - Load balancer/ingress controller logs
