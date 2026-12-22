@@ -1,6 +1,6 @@
 services:
   holmes:
-    image: us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes
+    image: us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes:0.50.0
     ports:
       - "127.0.0.1:5050:5050"
     extra_hosts:

@@ -14,7 +14,7 @@ Configuration reference for HolmesGPT Helm chart.
 # values.yaml
 # Image settings
 image: holmes:0.0.0
-registry: robustadev
+registry: us-central1-docker.pkg.dev/genuine-flight-317411/public-releases
 
 # Logging level
 logLevel: INFO
@@ -289,7 +289,7 @@ modelList: {}
 ```yaml
 # values.yaml
 image: holmes:0.0.0
-registry: robustadev
+registry: us-central1-docker.pkg.dev/genuine-flight-317411/public-releases
 logLevel: INFO
 enableTelemetry: false
 
