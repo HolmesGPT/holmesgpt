@@ -39,10 +39,12 @@ The commands below prompt for the token, which keeps it out of shell history and
     **1. Create a Secret with a GitHub Personal Access Token.** Use a fine-grained PAT scoped to a single repo with `Contents: Read`:
 
     ```bash
-    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
-      kubectl create secret generic holmes-skills-git-credentials \
-        -n <holmes-namespace> \
-        --from-file=token=/dev/stdin; unset TOKEN
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <holmes-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -66,10 +68,12 @@ The commands below prompt for the token, which keeps it out of shell history and
     **1. Create a Secret with a GitHub Personal Access Token.** Use a fine-grained PAT scoped to a single repo with `Contents: Read`:
 
     ```bash
-    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
-      kubectl create secret generic holmes-skills-git-credentials \
-        -n <robusta-namespace> \
-        --from-file=token=/dev/stdin; unset TOKEN
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <robusta-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -204,10 +208,12 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
     **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. The command prompts for it:
 
     ```bash
-    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
-      kubectl create secret generic holmes-skills-git-credentials \
-        -n <holmes-namespace> \
-        --from-file=token=/dev/stdin; unset TOKEN
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <holmes-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
@@ -232,10 +238,12 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
     **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. The command prompts for it:
 
     ```bash
-    printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
-      kubectl create secret generic holmes-skills-git-credentials \
-        -n <robusta-namespace> \
-        --from-file=token=/dev/stdin; unset TOKEN
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <robusta-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
