@@ -62,7 +62,7 @@ customClusterRoleRules:
 
 | Tool Name | Description |
 |-----------|-------------|
-| helm_list | Use to get all the current helm releases |
+| helm_list | List the Helm releases in every namespace, or in one namespace when given |
 | helm_values | Use to gather Helm values or any released helm chart |
 | helm_status | Check the status of a Helm release |
 | helm_history | Get the revision history of a Helm release |
