@@ -12,18 +12,18 @@ Goal: separate real model failures from broken evals, harness bugs and judge mis
 
 The run's pytest report (`eval_results.json`) is the source of truth for pass/fail, answers, the judge's rationale (`judge_rationale`), provider errors and skill-check failures. Braintrust (experiment `ci-benchmark-<run_id>`) only adds trace links and tool spans: it drops rows, and the script warns which runs it is missing.
 
-CI runs publish reports only, not `eval_results.json`: the `eval-results-<run_id>` artifact of a current run has no file this skill can review. Given such a run id the script stops and says so. Do not review another run's report in its place; tell the user the run's results are not published and ask for an `eval_results.json` from a local run of the same benchmark (`run_benchmarks_local.py` writes it to the repo root).
+The `eval-results-<run_id>` artifact of a CI run holds its reports, not `eval_results.json`. Given a run id whose artifact has no such file, the script stops and says so. Do not review another run's report in its place; ask the user for an `eval_results.json` from a local run of the same benchmark (`run_benchmarks_local.py` writes it to the repo root).
 
 ```bash
-# A path to eval_results.json, or the id of an older run whose artifact still holds it
+# A path to eval_results.json, or a run id
 # (cached under $TMPDIR/review-eval-run/<run_id>/).
 poetry run python .claude/skills/review-eval-run/review_eval_run.py <run_id> \
-  --baseline <older_run_id | eval_results.json | committed report .md> \
+  --baseline <previous_run_id | eval_results.json | committed report .md> \
   --exclude-tests 101_loki_historical_logs_pod_deleted,... \
   --model <newest-model> [--min-cache 50] [--braintrust <events.json | experiment>] [--no-braintrust]
 ```
 
-- **Artifact by hand** (older runs, whose artifact still holds `eval_results.json`): `gh api repos/HolmesGPT/holmesgpt/actions/runs/<run_id>/artifacts` for the id, then `gh api repos/HolmesGPT/holmesgpt/actions/artifacts/<id>/zip > results.zip`. Artifacts expire; a committed report then works as the baseline (`docs/development/evaluations/history/results_*.md`, or `git show <commit>:docs/development/evaluations/fast-benchmark-results.md`) but carries only status and cost per run.
+- **Artifact by hand**: `gh api repos/HolmesGPT/holmesgpt/actions/runs/<run_id>/artifacts` for the id, then `gh api repos/HolmesGPT/holmesgpt/actions/artifacts/<id>/zip > results.zip`. Artifacts expire; a committed report then works as the baseline (`docs/development/evaluations/history/results_*.md`, or `git show <commit>:docs/development/evaluations/fast-benchmark-results.md`) but carries only status and cost per run.
 - **Full job log**: `gh run view <run_id> --json jobs` for the job id, then `gh api repos/HolmesGPT/holmesgpt/actions/jobs/<job_id>/logs > job.log`. The GitHub MCP `get_job_logs` returns only the last 5,000 lines.
 - **Network**: `api.braintrust.dev` (with `BRAINTRUST_API_KEY`; logging eval runs also needs `www.braintrust.dev`, where the SDK logs in), and the blob host GitHub redirects artifact and log downloads to, `productionresultssa<N>.blob.core.windows.net`. `N` differs per run (`sa2`, `sa6`, `sa11` seen), so allow the wildcard; a 403 "Forbidden" from `gh api .../zip` means that shard is blocked.
 - If the run is still in progress, check `gh run view <id> --json status,jobs` first.
