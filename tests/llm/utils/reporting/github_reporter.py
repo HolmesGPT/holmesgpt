@@ -15,7 +15,6 @@ from tests.llm.utils.braintrust_history import (
     BenchmarkMetrics,
     HistoricalComparisonDetails,
     get_benchmark_baseline,
-    get_master_baseline,
 )
 from tests.llm.utils.test_env_vars import GITHUB_REF_NAME
 from tests.llm.utils.test_results import TestStatus
@@ -183,100 +182,68 @@ def _render_metric_table(
     title: str,
     rows: List[dict],
     current_key: str,
-    master_key: str,
     benchmark_key: str,
     formatter,
-    master_label: str,
     benchmark_label: str,
 ) -> List[str]:
-    """Render a six-column comparison table with two baselines and average rows.
+    """Render a comparison table against the benchmark, with average rows.
 
-    Columns: Test case | This branch | master (abs) | Δ vs master | benchmark (abs) | Δ vs benchmark
+    Columns: Test case | This branch | benchmark (abs) | Δ vs benchmark
 
-    Skips the table entirely when no row has either master or benchmark data.
+    Skips the table entirely when no row has benchmark data.
 
     Emits two summary rows:
     - **Total (all)** — each column averages over its own non-null subset.
-      Δ cells are intentionally empty because the subsets may differ
-      (e.g. a test missing from master vs present in benchmark) and the
-      delta would be apples-to-oranges.
-    - **Comparable (m=N, b=N)** — per-baseline matched subsets only:
-      Δ vs master and the master column are computed across rows where
-      both this-branch and master have a value; same for benchmark.
-      Use this row to read deltas; use the Total row to read absolutes.
+      The Δ cell is intentionally empty because the subsets may differ.
+    - **Comparable (n=N)** — rows where both this branch and the benchmark
+      have a value. Use this row to read the delta.
     """
-    has_master = any(r[master_key] is not None for r in rows)
-    has_bench = any(r[benchmark_key] is not None for r in rows)
-    if not has_master and not has_bench:
+    if not any(r[benchmark_key] is not None for r in rows):
         return []
 
     out: List[str] = [
         f"\n**{title}:**\n",
-        f"| Test case | This branch | {master_label} | Δ vs master | {benchmark_label} | Δ vs benchmark |",
-        "| --- | --- | --- | --- | --- | --- |",
+        f"| Test case | This branch | {benchmark_label} | Δ vs benchmark |",
+        "| --- | --- | --- | --- |",
     ]
-    cur_sum_m = base_sum_m = 0.0
-    matched_m = 0
-    cur_sum_b = base_sum_b = 0.0
-    matched_b = 0
+    cur_sum = base_sum = 0.0
+    matched = 0
     cur_all: List[float] = []
-    mast_all: List[float] = []
     bench_all: List[float] = []
 
     for r in rows:
         cur = r[current_key]
-        mast = r[master_key]
         bench = r[benchmark_key]
         cur_s = formatter(cur) if cur else "—"
-        mast_s = formatter(mast) if mast else "—"
         bench_s = formatter(bench) if bench else "—"
-        out.append(
-            f"| {r['name']} | {cur_s} | {mast_s} | {_diff_cell(cur, mast)} "
-            f"| {bench_s} | {_diff_cell(cur, bench)} |"
-        )
+        out.append(f"| {r['name']} | {cur_s} | {bench_s} | {_diff_cell(cur, bench)} |")
         if cur is not None:
             cur_all.append(float(cur))
-        if mast is not None:
-            mast_all.append(float(mast))
         if bench is not None:
             bench_all.append(float(bench))
-        if cur and mast:
-            cur_sum_m += float(cur); base_sum_m += float(mast); matched_m += 1
         if cur and bench:
-            cur_sum_b += float(cur); base_sum_b += float(bench); matched_b += 1
+            cur_sum += float(cur)
+            base_sum += float(bench)
+            matched += 1
 
-    # Total (all): each column averaged over its own non-null subset.
-    # Δ cells stay empty — the subsets may differ, so a delta would compare
-    # different sets of tests.
-    if cur_all or mast_all or bench_all:
+    if cur_all or bench_all:
         all_cur_avg = sum(cur_all) / len(cur_all) if cur_all else None
-        all_mast_avg = sum(mast_all) / len(mast_all) if mast_all else None
         all_bench_avg = sum(bench_all) / len(bench_all) if bench_all else None
         out.append(
             f"| **Total (all, n={len(cur_all)})** "
             f"| **{formatter(all_cur_avg) if all_cur_avg is not None else '—'}** "
-            f"| **{formatter(all_mast_avg) if all_mast_avg is not None else '—'}** "
-            f"| **—** "
             f"| **{formatter(all_bench_avg) if all_bench_avg is not None else '—'}** "
             f"| **—** |"
         )
 
-    # Comparable: per-baseline matched subsets only. Apples-to-apples deltas.
-    if matched_m or matched_b:
-        avg_cur_m = (cur_sum_m / matched_m) if matched_m else None
-        avg_mast = (base_sum_m / matched_m) if matched_m else None
-        avg_cur_b = (cur_sum_b / matched_b) if matched_b else None
-        avg_bench = (base_sum_b / matched_b) if matched_b else None
-        # Show whichever current-mean we have; prefer master's matched set for the
-        # "This branch" column when both exist (it's the more recent comparison).
-        avg_cur = avg_cur_m if avg_cur_m is not None else avg_cur_b
+    if matched:
+        avg_cur = cur_sum / matched
+        avg_bench = base_sum / matched
         out.append(
-            f"| **Comparable (m={matched_m}, b={matched_b})** "
-            f"| **{formatter(avg_cur) if avg_cur is not None else '—'}** "
-            f"| **{formatter(avg_mast) if avg_mast is not None else '—'}** "
-            f"| **{_diff_cell(avg_cur_m, avg_mast)}** "
-            f"| **{formatter(avg_bench) if avg_bench is not None else '—'}** "
-            f"| **{_diff_cell(avg_cur_b, avg_bench)}** |"
+            f"| **Comparable (n={matched})** "
+            f"| **{formatter(avg_cur)}** "
+            f"| **{formatter(avg_bench)}** "
+            f"| **{_diff_cell(avg_cur, avg_bench)}** |"
         )
     out.append("")
     return out
@@ -302,22 +269,17 @@ def _format_age(created: Optional[str]) -> str:
 def _generate_comparison_tables(
     sorted_results: List[dict],
     benchmark: Dict[str, BenchmarkMetrics],
-    master: Dict[str, BenchmarkMetrics],
     benchmark_age: str = "",
-    master_age: str = "",
 ) -> str:
-    """Generate six-column comparison tables (master + benchmark)."""
+    """Generate the comparison tables against the benchmark."""
     lines: List[str] = []
-    master_label = f"master ({master_age})" if master_age else "master"
     benchmark_label = f"benchmark ({benchmark_age})" if benchmark_age else "benchmark"
 
     rows: List[dict] = []
     for result in sorted_results:
         test_name = result.get("test_case_name", "")
         model = result.get("model", "")
-        key = f"{test_name}:{model}"
-        m = master.get(key)
-        b = benchmark.get(key)
+        b = benchmark.get(f"{test_name}:{model}")
 
         display_name = f"{test_name} ({model})" if model else test_name
         source_url = _get_eval_source_url(result.get("test_type", ""), test_name)
@@ -327,44 +289,38 @@ def _generate_comparison_tables(
         rows.append({
             "name": display_name,
             "current_time": result.get("holmes_duration"),
-            "master_time": m.duration if m else None,
             "benchmark_time": b.duration if b else None,
             "current_cost": result.get("cost"),
-            "master_cost": m.cost if m else None,
             "benchmark_cost": b.cost if b else None,
             "current_total_tokens": result.get("total_tokens", 0) or 0,
-            "master_total_tokens": m.total_tokens if m else None,
             "benchmark_total_tokens": b.total_tokens if b else None,
             "current_cached_tokens": result.get("cached_tokens"),
-            "master_cached_tokens": m.cached_tokens if m else None,
             "benchmark_cached_tokens": b.cached_tokens if b else None,
             "current_turns": result.get("num_llm_calls"),
-            "master_turns": m.num_llm_calls if m else None,
             "benchmark_turns": b.num_llm_calls if b else None,
             "current_tool_calls": result.get("tool_call_count"),
-            "master_tool_calls": m.tool_call_count if m else None,
             "benchmark_tool_calls": b.tool_call_count if b else None,
         })
 
-    def render(title, ckey, mkey, bkey, fmt):
-        return _render_metric_table(title, rows, ckey, mkey, bkey, fmt, master_label, benchmark_label)
+    def render(title, ckey, bkey, fmt):
+        return _render_metric_table(title, rows, ckey, bkey, fmt, benchmark_label)
 
-    lines += render("Time comparison (seconds)", "current_time", "master_time", "benchmark_time", lambda v: f"{v:.1f}s")
-    lines += render("Cost comparison", "current_cost", "master_cost", "benchmark_cost", lambda v: f"${v:.4f}")
-    lines += render("Total tokens comparison", "current_total_tokens", "master_total_tokens", "benchmark_total_tokens", lambda v: f"{int(round(v)):,}")
-    lines += render("Cached tokens comparison", "current_cached_tokens", "master_cached_tokens", "benchmark_cached_tokens", lambda v: f"{int(round(v)):,}")
-    lines += render("Turns comparison", "current_turns", "master_turns", "benchmark_turns", lambda v: f"{v:.1f}" if isinstance(v, float) else str(int(v)))
-    lines += render("Tool calls comparison", "current_tool_calls", "master_tool_calls", "benchmark_tool_calls", lambda v: f"{v:.1f}" if isinstance(v, float) else str(int(v)))
+    lines += render("Time comparison (seconds)", "current_time", "benchmark_time", lambda v: f"{v:.1f}s")
+    lines += render("Cost comparison", "current_cost", "benchmark_cost", lambda v: f"${v:.4f}")
+    lines += render("Total tokens comparison", "current_total_tokens", "benchmark_total_tokens", lambda v: f"{int(round(v)):,}")
+    lines += render("Cached tokens comparison", "current_cached_tokens", "benchmark_cached_tokens", lambda v: f"{int(round(v)):,}")
+    lines += render("Turns comparison", "current_turns", "benchmark_turns", lambda v: f"{v:.1f}" if isinstance(v, float) else str(int(v)))
+    lines += render("Tool calls comparison", "current_tool_calls", "benchmark_tool_calls", lambda v: f"{v:.1f}" if isinstance(v, float) else str(int(v)))
 
     if not lines:
         current_models = sorted({r.get("model", "") for r in sorted_results if r.get("model")})
-        all_baseline = {b.model for b in benchmark.values() if b.model} | {m.model for m in master.values() if m.model}
+        all_baseline = {b.model for b in benchmark.values() if b.model}
         overlap = set(current_models) & all_baseline
         lines.append("\n_No baseline data available for comparison._\n")
         if current_models and all_baseline and not overlap:
             lines.append(
                 f"_Model mismatch: current run uses {current_models} but the "
-                f"master/benchmark experiments were run against {sorted(all_baseline)}. "
+                f"benchmark experiment was run against {sorted(all_baseline)}. "
                 "Align the model lists so at least one model is shared._\n"
             )
 
@@ -373,15 +329,13 @@ def _generate_comparison_tables(
 
 def _generate_historical_details_section(
     benchmark_details: HistoricalComparisonDetails,
-    master_details: Optional[HistoricalComparisonDetails],
     sorted_results: Optional[List[dict]] = None,
     benchmark: Optional[Dict[str, BenchmarkMetrics]] = None,
-    master: Optional[Dict[str, BenchmarkMetrics]] = None,
 ) -> str:
     """Render the collapsible "Benchmark Comparison Details" section.
 
-    Shows status + experiment links for both the master post-merge experiment
-    and the weekly ci-benchmark, then renders six-column metric tables.
+    Shows status + experiment links for the weekly ci-benchmark, then renders
+    the metric tables.
     """
     lines = ["<details>", "<summary><b>Benchmark Comparison Details</b></summary>\n"]
 
@@ -400,33 +354,18 @@ def _generate_historical_details_section(
                 lines.append(f"- [{exp.name}]({exp_url}){created_info}")
         lines.append("")
 
-    render_source("Master baseline", master_details)
     render_source("Benchmark baseline", benchmark_details)
 
-    # Comparison tables — only render if we have at least one baseline with data
-    if sorted_results and (benchmark or master):
+    # Comparison tables — only render if the baseline has data
+    if sorted_results and benchmark:
         bench_age = ""
-        master_age = ""
         if benchmark_details and benchmark_details.experiments:
             bench_age = _format_age(benchmark_details.experiments[0].created)
-        if master_details and master_details.experiments:
-            master_age = _format_age(master_details.experiments[0].created)
-        lines.append(
-            _generate_comparison_tables(
-                sorted_results,
-                benchmark or {},
-                master or {},
-                benchmark_age=bench_age,
-                master_age=master_age,
-            )
-        )
+        lines.append(_generate_comparison_tables(sorted_results, benchmark, benchmark_age=bench_age))
 
-    # Errors from either source
     errors: List[str] = []
     if benchmark_details and benchmark_details.errors:
         errors.extend(benchmark_details.errors)
-    if master_details and master_details.errors:
-        errors.extend(master_details.errors)
     if errors:
         lines.append("\n**Errors:**\n")
         lines.append("```")
@@ -477,11 +416,9 @@ def generate_markdown_report(
     else:
         markdown = "## Results of HolmesGPT evals\n\n"
 
-    # Fetch both baselines: post-merge master eval (recent) + weekly ci-benchmark (stable)
+    # Fetch the baseline: the weekly ci-benchmark
     benchmark: Dict[str, BenchmarkMetrics] = {}
-    master: Dict[str, BenchmarkMetrics] = {}
     benchmark_details: Optional[HistoricalComparisonDetails] = None
-    master_details: Optional[HistoricalComparisonDetails] = None
     if include_historical:
         try:
             benchmark, benchmark_details = get_benchmark_baseline()
@@ -490,13 +427,6 @@ def generate_markdown_report(
         except Exception as e:
             benchmark_details = HistoricalComparisonDetails(status=f"API error: {e}")
             logging.warning(f"Failed to fetch benchmark baseline: {e}")
-        try:
-            master, master_details = get_master_baseline()
-            if master:
-                logging.info(f"Loaded master baseline: {len(master)} test/model combinations")
-        except Exception as e:
-            master_details = HistoricalComparisonDetails(status=f"API error: {e}")
-            logging.warning(f"Failed to fetch master baseline: {e}")
 
     # Count results by test type and status
     ask_holmes_total = 0
@@ -850,23 +780,15 @@ def generate_markdown_report(
     markdown += _generate_skills_summary(sorted_results)
 
     # Add footer explaining when no baseline available
-    if not benchmark and not master:
-        msgs = []
-        if benchmark_details and benchmark_details.status:
-            msgs.append(f"benchmark: {benchmark_details.status}")
-        if master_details and master_details.status:
-            msgs.append(f"master: {master_details.status}")
-        if msgs:
-            markdown += f"\n_No baseline available for comparison ({'; '.join(msgs)})_\n"
+    if not benchmark and benchmark_details and benchmark_details.status:
+        markdown += f"\n_No baseline available for comparison (benchmark: {benchmark_details.status})_\n"
 
     # Add collapsible details section with comparison tables
-    if benchmark_details or master_details:
+    if benchmark_details:
         markdown += _generate_historical_details_section(
-            benchmark_details or HistoricalComparisonDetails(),
-            master_details=master_details,
-            sorted_results=sorted_results if (benchmark or master) else None,
+            benchmark_details,
+            sorted_results=sorted_results if benchmark else None,
             benchmark=benchmark or None,
-            master=master or None,
         )
 
     return (

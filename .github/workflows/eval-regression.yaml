@@ -34,9 +34,7 @@ on:
         required: false
         default: '1'
 
-permissions:
-  pull-requests: write
-  contents: read
+permissions: {}
 
 env:
   # Tool commands run under `ulimit -v`, which caps virtual address space,
@@ -49,6 +47,11 @@ env:
 jobs:
   llm_evals:
     runs-on: ubuntu-latest
+    # pull-requests: write is for the progress and result comments, which this
+    # job posts itself. contents: read is for the two checkouts.
+    permissions:
+      contents: read
+      pull-requests: write
     if: |
       github.event_name == 'pull_request' ||
       github.event_name == 'workflow_dispatch'
@@ -402,18 +405,8 @@ jobs:
               core.setOutput('is_persistent', 'false');
             }
 
-      # Cache KIND infrastructure: binaries, Docker images, Helm charts, manifests
-      - name: Cache KIND infrastructure
-        if: steps.check-tests.outputs.should-run == 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: kind-cache
-        with:
-          path: ~/kind-cache
-          key: kind-infra-v1-kind0.31.0-calico3.31.3-prom72.6.2-metrics0.7.2-helm3.22.2
-
       # Write KIND setup script to a file, then run it in background
       # This runs in parallel with HolmesGPT environment setup, saving ~70s
-      # Caching saves an additional ~60s on subsequent runs
       - name: Start KIND cluster setup (background)
         if: steps.check-tests.outputs.should-run == 'true'
         shell: bash
@@ -423,32 +416,22 @@ jobs:
           #!/bin/bash
           set -e
 
-          CACHE_DIR="$HOME/kind-cache"
-          mkdir -p "$CACHE_DIR/bin" "$CACHE_DIR/manifests" "$CACHE_DIR/images" "$CACHE_DIR/helm-cache" "$CACHE_DIR/helm-data"
+          # Downloads of this run; nothing is kept between runs.
+          DOWNLOAD_DIR="$RUNNER_TEMP/kind-downloads"
+          mkdir -p "$DOWNLOAD_DIR/bin" "$DOWNLOAD_DIR/manifests" "$DOWNLOAD_DIR/images" "$DOWNLOAD_DIR/helm-cache" "$DOWNLOAD_DIR/helm-data"
 
-          # Use cached Helm repository and chart data
-          export HELM_CACHE_HOME="$CACHE_DIR/helm-cache"
-          export HELM_DATA_HOME="$CACHE_DIR/helm-data"
+          # Keep Helm's repository and chart data with this run's downloads
+          export HELM_CACHE_HOME="$DOWNLOAD_DIR/helm-cache"
+          export HELM_DATA_HOME="$DOWNLOAD_DIR/helm-data"
 
-          # === Install KIND binary (cached or download) ===
-          if [ -f "$CACHE_DIR/bin/kind" ]; then
-            echo "Using cached KIND binary"
-            sudo cp "$CACHE_DIR/bin/kind" /usr/local/bin/kind
-            sudo chmod +x /usr/local/bin/kind
-          else
-            echo "Downloading KIND binary"
-            curl -sLo "$CACHE_DIR/bin/kind" https://kind.sigs.k8s.io/dl/v0.31.0/kind-linux-amd64
-            chmod +x "$CACHE_DIR/bin/kind"
-            sudo cp "$CACHE_DIR/bin/kind" /usr/local/bin/kind
-          fi
+          # === Install KIND binary ===
+          echo "Downloading KIND binary"
+          curl -sLo "$DOWNLOAD_DIR/bin/kind" https://kind.sigs.k8s.io/dl/v0.31.0/kind-linux-amd64
+          chmod +x "$DOWNLOAD_DIR/bin/kind"
+          sudo cp "$DOWNLOAD_DIR/bin/kind" /usr/local/bin/kind
           kind version
 
-          # === Load cached KIND node image if available ===
           KIND_NODE_IMAGE="kindest/node:v1.35.0"
-          if [ -f "$CACHE_DIR/images/kind-node.tar" ]; then
-            echo "Loading cached KIND node image"
-            docker load -i "$CACHE_DIR/images/kind-node.tar"
-          fi
 
           # Same inotify limits as .github/actions/setup-kind-cluster: every
           # pod on the KIND node shares them, and the runner default of 128
@@ -488,23 +471,9 @@ jobs:
           kind create cluster --name kind --config /tmp/kind-config.yaml --image "$KIND_NODE_IMAGE"
           kubectl cluster-info --context kind-kind
 
-          # Save KIND node image in background for cache (first run only)
-          if [ ! -f "$CACHE_DIR/images/kind-node.tar" ]; then
-            echo "Saving KIND node image for cache"
-            docker save "$KIND_NODE_IMAGE" -o "$CACHE_DIR/images/kind-node.tar" &
-            SAVE_NODE_PID=$!
-          fi
-
-          # === Load cached workload images into KIND (Calico, Prometheus, etc.) ===
-          if [ -f "$CACHE_DIR/images/workload-images.tar" ]; then
-            echo "Loading cached workload images into KIND"
-            kind load image-archive "$CACHE_DIR/images/workload-images.tar" --name kind
-            echo "Cached workload images loaded"
-          fi
-
           # === Install Calico CNI ===
           CALICO_VERSION="v3.31.3"
-          CALICO_MANIFEST="$CACHE_DIR/manifests/calico-operator-${CALICO_VERSION}.yaml"
+          CALICO_MANIFEST="$DOWNLOAD_DIR/manifests/calico-operator-${CALICO_VERSION}.yaml"
           if [ ! -f "$CALICO_MANIFEST" ]; then
             echo "Downloading Calico operator manifest"
             curl -sLo "$CALICO_MANIFEST" "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/tigera-operator.yaml"
@@ -548,24 +517,17 @@ jobs:
           kubectl wait --for=condition=Ready nodes --all --timeout=300s
           kubectl wait --for=condition=Ready pods --all -n kube-system --timeout=300s
 
-          # === Install Helm (cached or download) ===
-          if [ -f "$CACHE_DIR/bin/helm" ]; then
-            echo "Using cached Helm binary"
-            sudo cp "$CACHE_DIR/bin/helm" /usr/local/bin/helm
-            sudo chmod +x /usr/local/bin/helm
-          else
-            echo "Downloading Helm"
-            HELM_VERSION=v3.22.2
-            HELM_SHA256=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
-            curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-            echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
-            tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
-            sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
-            cp "$(which helm)" "$CACHE_DIR/bin/helm"
-          fi
+          # === Install Helm ===
+          echo "Downloading Helm"
+          HELM_VERSION=v3.22.2
+          HELM_SHA256=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+          curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
 
           # === Install kube-prometheus-stack and metrics-server in parallel ===
-          METRICS_MANIFEST="$CACHE_DIR/manifests/metrics-server-v0.7.2.yaml"
+          METRICS_MANIFEST="$DOWNLOAD_DIR/manifests/metrics-server-v0.7.2.yaml"
           if [ ! -f "$METRICS_MANIFEST" ]; then
             echo "Downloading metrics-server manifest"
             curl -sLo "$METRICS_MANIFEST" "https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml"
@@ -606,38 +568,6 @@ jobs:
           wait $PROM_PID
           wait $METRICS_PID
 
-          # === Save workload images from KIND for cache (first run only) ===
-          # ctr export doesn't work in KIND (content digest errors on manifest lists),
-          # so we pull images on the host Docker daemon and use docker save instead.
-          if [ ! -f "$CACHE_DIR/images/workload-images.tar" ]; then
-            echo "Saving workload images for cache (first run only)"
-            IMAGES=$(docker exec kind-control-plane crictl images -o json \
-              | jq -r '.images[].repoTags[]' \
-              | grep -v '<none>' \
-              | grep -v 'kindest' \
-              | sort)
-            if [ -n "$IMAGES" ]; then
-              echo "Pulling $(echo "$IMAGES" | wc -l) images on host for caching..."
-              for img in $IMAGES; do
-                docker pull "$img" >/dev/null 2>&1 &
-              done
-              wait
-              # Save only images that were successfully pulled
-              SAVE_LIST=""
-              for img in $IMAGES; do
-                if docker image inspect "$img" >/dev/null 2>&1; then
-                  SAVE_LIST="$SAVE_LIST $img"
-                fi
-              done
-              if [ -n "$SAVE_LIST" ]; then
-                docker save $SAVE_LIST -o "$CACHE_DIR/images/workload-images.tar"
-                echo "Saved workload images for cache"
-              fi
-            fi
-          fi || true  # Never fail the build for caching
-
-          # Wait for background KIND node image save
-          [ -n "${SAVE_NODE_PID:-}" ] && wait $SAVE_NODE_PID || true
 
           echo "KIND_SETUP_COMPLETE"
           SCRIPT_EOF
@@ -930,6 +860,22 @@ jobs:
               body: body
             });
 
+      # Finds the recent successful benchmark runs for the "vs benchmark" columns
+      # of the report, so the test step needs no GitHub token. On any failure
+      # the list is empty and the report shows no comparison.
+      - name: Find recent benchmark runs
+        id: benchmark-runs
+        if: steps.check-tests.outputs.should-run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IDS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/eval-benchmarks.yaml/runs?status=success&per_page=20" --jq '[.workflow_runs[].id] | join(",")' || true)
+          if [[ ! "$IDS" =~ ^[0-9,]*$ ]]; then
+            IDS=""
+          fi
+          echo "ids=$IDS" >> "$GITHUB_OUTPUT"
+
       - name: Run tests
         if: steps.check-tests.outputs.should-run == 'true'
         id: evals
@@ -964,12 +910,8 @@ jobs:
           DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
           DATADOG_APP_KEY: ${{ secrets.DATADOG_APP_KEY }}
           BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
-          # Needed by tests/llm/utils/braintrust_history.py to authenticate the
-          # GitHub Actions API lookup that finds recent master-* / ci-benchmark-*
-          # workflow runs. Without it the unauthenticated 60 req/h rate limit is
-          # exhausted within minutes on shared runners and the "vs master" /
-          # "vs benchmark" columns silently come back empty.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Read by tests/llm/utils/braintrust_history.py for the "vs benchmark" columns.
+          BENCHMARK_RUN_IDS: ${{ steps.benchmark-runs.outputs.ids }}
           MODEL_LIST_FILE_LOCATION: /tmp/model_list.yaml
           UPLOAD_DATASET: "true"
           EXPERIMENT_ID: github-${{ github.run_id }}.${{ github.run_number }}.${{ github.run_attempt }}

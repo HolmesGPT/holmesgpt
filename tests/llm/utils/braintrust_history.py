@@ -20,10 +20,6 @@ BRAINTRUST_API_URL = "https://api.braintrust.dev/v1"
 
 # CI benchmark experiment name prefix (set by eval-benchmarks.yaml workflow)
 BENCHMARK_EXPERIMENT_PREFIX = "ci-benchmark-"
-# Post-merge eval that runs the regression set on every master push.
-# Workflow: .github/workflows/eval-master.yaml. Experiment name pattern: master-<run_id>.
-MASTER_EXPERIMENT_PREFIX = "master-"
-MASTER_WORKFLOW = "eval-master.yaml"
 
 __all__ = [
     "BRAINTRUST_ORG",
@@ -33,7 +29,6 @@ __all__ = [
     "HistoricalComparisonDetails",
     "ExperimentInfo",
     "get_benchmark_baseline",
-    "get_master_baseline",
     "compare_with_benchmark",
 ]
 
@@ -157,6 +152,7 @@ BENCHMARK_WORKFLOW = "eval-benchmarks.yaml"
 # have a corresponding experiment (e.g. the eval step failed or didn't log),
 # so we walk back through recent runs until we find one that does.
 BENCHMARK_RUN_LOOKBACK = 20
+BENCHMARK_RUN_IDS_ENV = "BENCHMARK_RUN_IDS"
 
 
 def _find_recent_workflow_run_ids(
@@ -169,9 +165,6 @@ def _find_recent_workflow_run_ids(
     """
     url = f"https://api.github.com/repos/{GITHUB_REPO}/actions/workflows/{workflow_file}/runs"
     headers = {"Accept": "application/vnd.github+json"}
-    github_token = os.environ.get("GITHUB_TOKEN")
-    if github_token:
-        headers["Authorization"] = f"token {github_token}"
     try:
         response = requests.get(
             url,
@@ -196,6 +189,15 @@ def _find_recent_workflow_run_ids(
 
 
 def _find_recent_benchmark_run_ids(limit: int = BENCHMARK_RUN_LOOKBACK) -> List[int]:
+    """Recent successful benchmark run IDs, newest first.
+
+    BENCHMARK_RUN_IDS (comma-separated) takes the place of the GitHub lookup
+    when it is set, so CI can do the lookup in a step of its own.
+    """
+    given = [part.strip() for part in os.environ.get(BENCHMARK_RUN_IDS_ENV, "").split(",")]
+    run_ids = [int(part) for part in given if part.isdigit()]
+    if run_ids:
+        return run_ids[:limit]
     return _find_recent_workflow_run_ids(BENCHMARK_WORKFLOW, limit)
 
 
@@ -239,48 +241,6 @@ def _find_latest_benchmark_experiment(
     logging.warning(
         f"No ci-benchmark experiment found in Braintrust for the last "
         f"{len(run_ids)} successful workflow runs (tried: {', '.join(tried[:5])}"
-        f"{'...' if len(tried) > 5 else ''})"
-    )
-    return None
-
-
-def _find_latest_master_experiment(
-    project_id: str,
-) -> Optional[Dict[str, Any]]:
-    """Find the most recent master-* experiment from the post-merge workflow.
-
-    Mirrors _find_latest_benchmark_experiment but against eval-master.yaml, which
-    runs the regression set on every push to master. Falls back to None if the
-    workflow has never run successfully (e.g. before the workflow was deployed).
-    """
-    run_ids = _find_recent_workflow_run_ids(MASTER_WORKFLOW)
-    if not run_ids:
-        logging.info(
-            f"No recent successful runs for workflow '{MASTER_WORKFLOW}' in {GITHUB_REPO}"
-        )
-        return None
-
-    tried: List[str] = []
-    for run_id in run_ids:
-        experiment_name = f"{MASTER_EXPERIMENT_PREFIX}{run_id}"
-        tried.append(experiment_name)
-        result = _make_api_request(
-            "/experiment",
-            params={
-                "project_id": project_id,
-                "experiment_name": experiment_name,
-            },
-        )
-        if not result:
-            continue
-        objects = result.get("objects", [])
-        if objects:
-            logging.info(f"Found master experiment: {experiment_name}")
-            return objects[0]
-
-    logging.warning(
-        f"No master experiment found in Braintrust for the last "
-        f"{len(run_ids)} successful master runs (tried: {', '.join(tried[:5])}"
         f"{'...' if len(tried) > 5 else ''})"
     )
     return None
@@ -440,23 +400,6 @@ def get_benchmark_baseline() -> (
         finder=_find_latest_benchmark_experiment,
         filter_description="latest ci-benchmark experiment on master",
         missing_status="No ci-benchmark experiments found",
-    )
-
-
-def get_master_baseline() -> (
-    Tuple[Dict[str, BenchmarkMetrics], HistoricalComparisonDetails]
-):
-    """Fetch metrics from the latest master-* experiment (post-merge eval).
-
-    Populated by .github/workflows/eval-master.yaml, which runs the regression
-    set on every push to master and logs as `master-<run_id>`. Returns an empty
-    map with a populated `details.status` if no such experiment exists yet
-    (e.g. before the workflow is deployed).
-    """
-    return _load_baseline_from_experiment(
-        finder=_find_latest_master_experiment,
-        filter_description="latest master-* experiment (post-merge regression eval)",
-        missing_status="No master-* experiments found (eval-master.yaml may not have run yet)",
     )
 
 
