@@ -317,9 +317,9 @@ export LOG_LEVEL="DEBUG"
 python -m holmes_operator.operator
 ```
 
-In cluster:
+In cluster, set the log level in `values-dev.yaml` and [upgrade the release](#installing-with-local-image):
 
-```yaml-helm-values
+```yaml
 operator:
   logLevel: DEBUG
 ```

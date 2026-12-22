@@ -48,7 +48,7 @@ USER_EXTENSIBLE = (
 
 # Values the templates read that `values.yaml` leaves unset (`resources.limits.cpu` is read by
 # helm/holmes/templates/holmes.yaml, `enableTelemetry` by `holmes.enableTelemetry` in
-# helm/holmes/templates/_helpers.tpl), so they are known keys of the chart.
+# helm/holmes/templates/_helpers.tpl), so they are known keys of the chart. Each is a scalar.
 UNSET_IN_VALUES_YAML = (("resources", "limits", "cpu"), ("enableTelemetry",))
 
 
@@ -85,7 +85,7 @@ def _render(values: dict, chart_dir: Path) -> subprocess.CompletedProcess:
 def chart_defaults(chart_dir: Path) -> dict:
     """The chart's `values.yaml`, with each value it passes on to Holmes (`PASSED_TO_HOLMES`) and each
     user-extensible map (`USER_EXTENSIBLE`) free-form, and each value the templates read that
-    `values.yaml` leaves unset (`UNSET_IN_VALUES_YAML`) declared."""
+    `values.yaml` leaves unset (`UNSET_IN_VALUES_YAML`) declared as a scalar."""
     defaults = yaml.safe_load((chart_dir / "values.yaml").read_text()) or {}
     defaults = {**defaults, **dict.fromkeys(PASSED_TO_HOLMES, {})}
     for path in USER_EXTENSIBLE:
@@ -100,7 +100,7 @@ def chart_defaults(chart_dir: Path) -> dict:
         node = defaults
         for key in path[:-1]:
             node = node.setdefault(key, {})
-        node.setdefault(path[-1], None)
+        node.setdefault(path[-1], "")
     return defaults
 
 
