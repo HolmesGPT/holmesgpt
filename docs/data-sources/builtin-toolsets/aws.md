@@ -229,18 +229,24 @@ curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/ma
 ```
 
 ??? info "What the Script Does"
-    The script requires `aws`, `jq` and `yq`, and runs every AWS call with the `--profile` set for that account in the configuration file (`target_accounts[].profile`), so you need a local AWS CLI profile for each target account.
+    The script requires `aws`, `jq` and [mikefarah's `yq`](https://github.com/mikefarah/yq) (the Python package also named `yq` does not work with it), and runs every AWS call with the `--profile` set for that account in the configuration file (`target_accounts[].profile`), so you need a local AWS CLI profile for each target account.
 
     For each target account, the script:
 
     1. **Creates OIDC Providers**: Sets up OIDC providers for each cluster in the target account
     2. **Creates IAM Role**: Creates a role with trust policy allowing `assume_role_with_web_identity` from all configured clusters
     3. **Attaches Permissions**: Applies the read-only permissions policy to the role as an inline policy; if the role already exists, its trust policy is overwritten
-    4. **Generates `holmes_config.yaml`**: The Helm values for Step 4
+    4. **Generates `holmes_config.yaml`**: After `setup` succeeds for every account, lists a profile per target account to copy into the Step 4 values
 
 ### Step 2: Create Configuration File
 
-Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account, `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`).
+Copy `multi-cluster-config-example.yaml` to `multi-cluster-config.yaml`, the file the script reads by default:
+
+```bash
+cp multi-cluster-config-example.yaml multi-cluster-config.yaml
+```
+
+Edit `multi-cluster-config.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account, `YOUR_RELEASE-holmes-service-account`, where `YOUR_RELEASE` is the Helm release Holmes is installed as (`robusta` for the Robusta Helm chart installed as `robusta`).
 
 ??? example "Example Configuration"
     ```yaml
@@ -296,16 +302,17 @@ aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.is
 # With custom permissions file
 ./setup-multi-account-iam.sh setup my-config.yaml ./aws-mcp-iam-policy.json
 
-# Verify the setup
-./setup-multi-account-iam.sh verify my-config.yaml
+# Verify the setup (add your config file's name if it is not the default)
+./setup-multi-account-iam.sh verify
 
-# Teardown (removes all created resources)
-./setup-multi-account-iam.sh teardown my-config.yaml
+# Teardown: removes the role from each target account. The OIDC providers, which
+# other roles may use, are removed only with TEARDOWN_OIDC=true
+./setup-multi-account-iam.sh teardown
 ```
 
 ### Step 4: Configure Helm Chart
 
-Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script writes this block to `holmes_config.yaml` for you. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`.
+Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script also writes `holmes_config.yaml`, with a profile for each target account. Do not deploy that file as it is: it lacks `hosted.enabled: true`, without which the chart deploys the previous `aws-api-mcp-server` pod, whose service account the roles do not trust, and it nests the values under `holmes:`, which only the Robusta chart reads. Use the block below instead, copying each profile's `role_arn` and `description` from the file. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`.
 
 ```yaml-helm-values
 # No IRSA annotation needed: by default each role is assumed with the pod's projected token
