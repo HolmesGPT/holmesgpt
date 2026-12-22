@@ -733,7 +733,7 @@ Streaming endpoints (e.g., `/api/chat` with `stream: true`) emit Server-Sent Eve
 
 ### Metadata Object Reference
 
-Many events include a `metadata` object that provides detailed information about token usage, context window limits, and message truncation. This section describes the complete structure of the metadata object.
+Many events include a `metadata` object that provides detailed information about token usage and context window limits. This section describes the complete structure of the metadata object.
 
 #### Token Usage Information
 
@@ -779,38 +779,6 @@ Many events include a `metadata` object that provides detailed information about
 
 - `max_tokens` (integer): Maximum context window size for the model
 - `max_output_tokens` (integer): Maximum tokens reserved for model output
-
-#### Truncation Information
-
-When messages are truncated to fit within context limits, the metadata includes truncation details:
-
-**Structure:**
-```json
-{
-  "metadata": {
-    "truncations": [
-      {
-        "tool_call_id": "call_abc123",
-        "start_index": 0,
-        "end_index": 5000,
-        "tool_name": "fetch_pod_logs",
-        "original_token_count": 15000
-      }
-    ]
-  }
-}
-```
-
-**Fields:**
-
-- `truncations` (array): List of truncated tool results
-  - `tool_call_id` (string): ID of the truncated tool call
-  - `start_index` (integer): Character index where truncation starts (always 0)
-  - `end_index` (integer): Character index where content was cut off
-  - `tool_name` (string): Name of the tool whose output was truncated
-  - `original_token_count` (integer): Original token count before truncation
-
-Truncated content will include a `[TRUNCATED]` marker at the end.
 
 ---
 
@@ -862,7 +830,7 @@ Emitted when a tool execution completes. Contains the tool's output and metadata
 - `description` (string): Human-readable description of what the tool did
 - `name` (string): The name of the tool that was called
 - `result` (object): Tool execution result
-  - `status` (string): One of "success", "error", "approval_required"
+  - `status` (string): One of "success", "error", "no_data", "approval_required"
   - `data` (string|object): The tool's output data (stringified if complex)
   - `error` (string|null): Error message if the tool failed
   - `params` (object): Parameters that were passed to the tool
@@ -909,7 +877,7 @@ Emitted when the chat is complete. This is the final event in the stream.
 
 **Fields:**
 
-- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for complete structure including token usage, truncations, and compaction info
+- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for complete structure including token usage and compaction info
 - `analysis` (string): The AI's response (markdown format)
 - `conversation_history` (array): Complete conversation history including the latest response
 
@@ -922,7 +890,7 @@ Emitted when the stream needs to pause for external action — either tool appro
 **Payload:**
 ```json
 {
-  "content": null,
+  "analysis": null,
   "conversation_history": [...],
   "requires_approval": true,
   "pending_approvals": [
@@ -945,7 +913,7 @@ Emitted when the stream needs to pause for external action — either tool appro
 
 **Fields:**
 
-- `content` (null): No AI content when approval is required
+- `analysis` (null): No AI response when approval is required
 - `conversation_history` (array): Current conversation state
 - `requires_approval` (boolean): Always true for this event
 - `pending_approvals` (array): List of tools awaiting user approval

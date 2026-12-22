@@ -147,7 +147,7 @@ cli: |
         serviceAccountName: k8s-remediation-mcp-sa
         containers:
         - name: k8s-remediation-mcp
-          image: us-central1-docker.pkg.dev/genuine-flight-317411/mcp/kubernetes-remediation-mcp:1.5.1
+          image: us-central1-docker.pkg.dev/genuine-flight-317411/mcp/kubernetes-remediation-mcp:1.6.0
           imagePullPolicy: IfNotPresent
           ports:
           - containerPort: 8000
@@ -237,7 +237,7 @@ cli: |
         - "run_kubectl_command"
   ```
 
-  Only the mutating fallback (`run_kubectl_command`) is listed under `approval_required_tools`, so it requires confirmation before execution. The four read-only tools run immediately.
+  Only the mutating fallback (`run_kubectl_command`) is listed under `approval_required_tools`, so it requires confirmation before execution. The other tools run immediately.
 
   In a new shell, set the token again from the secret:
 
@@ -255,7 +255,7 @@ cli: |
 
 !!! warning "Requires MCP server image 1.3.0 or newer"
 
-Holmes can debug GPU nodes with `run_gpu_node_diagnostics` (server >= 1.3.0): it launches a short-lived pod pinned to the node and runs the **node's own binaries** through a read-only host-filesystem mount — nvidia-smi, dmesg, lspci, journalctl; no GPU is allocated and no GPU-specific image is pulled, so it works even on fully-utilized or cordoned nodes. The caller picks checks by name only (`overview`, `details`, `throttling`, `utilization_samples`, `ecc`, `page_retirement`, `row_remapper`, `compute_processes`, `kernel_gpu_errors`, `kernel_log_journal`, `driver_info`, `pci`, `pci_link`, `fabric_manager`, `gpu_device_holders`, `process_info`, `dcgm_*`) — every command is fixed in the server, which is why the tool is auto-approved.
+Holmes can debug GPU nodes with `run_gpu_node_diagnostics` (server >= 1.3.0): it launches a short-lived pod pinned to the node and runs the **node's own binaries** through a read-only host-filesystem mount — nvidia-smi, dmesg, lspci, journalctl; no GPU is allocated and no GPU-specific image is pulled, so it works even on fully-utilized or cordoned nodes. The caller picks checks by name only (`overview`, `details`, `throttling`, `utilization_samples`, `ecc`, `page_retirement`, `row_remapper`, `compute_processes`, `nvlink_status`, `kernel_gpu_errors`, `kernel_log_journal`, `driver_info`, `pci`, `pci_link`, `fabric_manager`, `fabric_manager_log`, `kubelet_journal`, `containerd_journal`, `crictl`, `ib`, `gpu_device_holders`, `process_info`, `dcgm_*`) — every command is fixed in the server, which is why the tool is auto-approved.
 
 It is **off by default** — enable it via `gpuDiagnosticsEnabled`:
 
@@ -276,7 +276,7 @@ holmes ask "Training jobs on node gpu-worker-3 are slow - check the GPUs for thr
 
 ## Exec argument allowlists
 
-`run_preapproved_kubectl_exec_command` runs these binaries inside the target container without approval; `ps`, `nvidia-smi` and `dmesg` only with allowed arguments (`nvidia-smi` and `dmesg` need server >= 1.5.0). Any other argument is refused before execution and falls back to the approval-gated `run_kubectl_command`. You decide which binaries and arguments run without approval; Holmes can never run an argument outside what you configured.
+`run_preapproved_kubectl_exec_command` runs these binaries inside the target container without approval; `ps`, `nvidia-smi` and `dmesg` only with allowed arguments (`nvidia-smi` and `dmesg` need server >= 1.5.0). The Helm chart allows `nvidia-smi` and `dmesg` by default; on a server you deploy yourself, set their argument patterns in the `KUBECTL_PREAPPROVED_EXEC_ARGV_ALLOWLISTS` environment variable, a JSON map of binary to regex. Any other argument is refused before execution and falls back to the approval-gated `run_kubectl_command`. You decide which binaries and arguments run without approval; Holmes can never run an argument outside what you configured.
 
 | Binary | Allowed forms |
 |--------|---------------|
@@ -362,7 +362,7 @@ increase `mcpAddons.auth.rotation`.
 
     The `config` keys in this section are read by the MCP server, not by Holmes.
     On an older image they are passed through and ignored, and probe targets are
-    unrestricted. The Helm chart pins 1.4.0 by default.
+    unrestricted. The Helm chart pins 1.6.0 by default.
 
 `run_preapproved_diagnostic_image` is auto-approved, and the images it launches
 are network-probing tools (`curl`, `dig`, `wget`, `tcpdump`). The image allowlist

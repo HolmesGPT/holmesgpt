@@ -29,14 +29,14 @@ holmes ask
 
 > why is the payment-service in production namespace not responding to requests?
 
-╭─ Tools 5 ──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│   1. kubectl get deployment -A --show-labels -o wide | grep payment [bash] 1.3s 223 tokens                 │
-│   2. kubectl describe deployment payment-service -n production [bash] 1.4s 585 tokens                      │
-│   3. kubectl get pod -n production -o wide --show-labels | grep -E 'NAME|payment' [bash] 1.2s 114 tokens   │
-│   4. Fetch Logs (pod=payment-service-7b9c5d4-xyz, namespace=productio… [kubernetes/logs] 2.8s 2,058 tokens │
-│   5. kubectl get events -n production --field-selector involvedObject.name=payment… [bash] 1.1s 300 tokens │
-│   /show <number> to view full output                                                                       │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Tools 5 ────────────────────────────────────────────────────────────────────────╮
+│   1. kubectl get deployments -A | grep payment [bash] 1.3s 223 tokens            │
+│   2. kubectl describe deploy payment-service -n producti… [bash] 1.4s 585 tokens │
+│   3. kubectl get pods -n production | grep payment [bash] 1.2s 114 tokens        │
+│   4. Fetch Logs (pod=payment-service-7b9c5d… [kubernetes/logs] 2.8s 2,058 tokens │
+│   5. kubectl get events -n production | grep payment [bash] 1.1s 300 tokens      │
+│   /show <number> to view full output                                             │
+╰──────────────────────────────────────────────────────────────────────────────────╯
   Analyzed 3,282 tokens across 5 queries
 
 Based on my investigation, the payment-service is not responding due to:
@@ -49,12 +49,12 @@ Root cause appears to be storage-related. Let me check the PVC status.
 
 > can you check why the PVC is pending?
 
-╭─ Tools 3 ──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│   6. kubectl describe pvc payment-db-pvc-0 -n production [bash] 1.3s 391 tokens                            │
-│   7. kubectl get storageclass fast-ssd -o yaml [bash] 1.1s 33 tokens (error)                               │
-│   8. kubectl get storageclass [bash] 1.2s 114 tokens                                                       │
-│   /show <number> to view full output                                                                       │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Tools 3 ────────────────────────────────────────────────────────────────────────╮
+│   6. kubectl describe pvc payment-db-pvc-0 -n production [bash] 1.3s 391 tokens  │
+│   7. kubectl get storageclass fast-ssd -o yaml [bash] 1.1s 33 tokens (error)     │
+│   8. kubectl get storageclass [bash] 1.2s 114 tokens                             │
+│   /show <number> to view full output                                             │
+╰──────────────────────────────────────────────────────────────────────────────────╯
   Analyzed 539 tokens across 3 queries
 
 The PVC is pending because the requested StorageClass doesn't exist:
@@ -76,13 +76,13 @@ In this example, the human provides additional context and runs commands the AI 
 ```bash
 holmes ask "users are reporting intermittent 502 errors on the checkout page but I don't see any pod failures"
 
-╭─ Tools 4 ──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│   1. kubectl get pod -n production -o wide --show-labels [bash] 1.4s 808 tokens                            │
-│   2. kubectl top pods -n production --containers [bash] 2.1s 469 tokens                                    │
-│   3. Fetch Logs (pod=frontend-6d4cf56-abc, namespace=production) [kubernetes/logs] 3.2s 114 tokens         │
-│   4. Prometheus: Query (Rate of 502 responses) [prometheus/metrics] 1.9s 58 tokens                         │
-│   /show <number> to view full output                                                                       │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Tools 4 ────────────────────────────────────────────────────────────────────────╮
+│   1. kubectl get pods -n production -o wide [bash] 1.4s 808 tokens               │
+│   2. kubectl top pods -n production --containers [bash] 2.1s 469 tokens          │
+│   3. Fetch Logs (pod=frontend-6d4cf56-abc, na… [kubernetes/logs] 3.2s 114 tokens │
+│   4. Prometheus: Query (502 error rate) [prometheus/metrics] 1.9s 58 tokens      │
+│   /show <number> to view full output                                             │
+╰──────────────────────────────────────────────────────────────────────────────────╯
   Analyzed 1,450 tokens across 4 queries
 
 All pods are healthy with normal resource usage. The 502 errors in the logs show "upstream connect error". The errors spike every 10 minutes. I need access to:
@@ -92,38 +92,46 @@ All pods are healthy with normal resource usage. The 502 errors in the logs show
 - Any recent network or firewall changes
 
 > /run aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:us-east-1:123456:targetgroup/prod-tg/abc123
-Running command: aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:us-east-1:123456:targetgroup/prod-tg/abc123
-
-{
-  "TargetHealthDescriptions": [
-    {
-      "Target": {"Id": "i-0abc123", "Port": 80},
-      "HealthCheckPort": "80",
-      "TargetHealth": {
-        "State": "unhealthy",
-        "Reason": "Target.Timeout",
-        "Description": "Request timed out"
-      }
-    }
-  ]
-}
-
-Share output with AI? (Y/n): y
-Add a comment or question (optional): This is our ALB target group
+Running: aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:us-east-1:123456:targetgroup/prod-tg/abc123
+✓ Command succeeded (exit code: 0)
+╭─ Command Output ─────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  {                                                                               │
+│    "TargetHealthDescriptions": [                                                 │
+│      {                                                                           │
+│        "Target": {"Id": "i-0abc123", "Port": 80},                                │
+│        "HealthCheckPort": "80",                                                  │
+│        "TargetHealth": {                                                         │
+│          "State": "unhealthy",                                                   │
+│          "Reason": "Target.Timeout",                                             │
+│          "Description": "Request timed out"                                      │
+│        }                                                                         │
+│      }                                                                           │
+│    ]                                                                             │
+│  }                                                                               │
+│                                                                                  │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
+Share ran a command with LLM? (Y/n): y
+Optional comment/question (press Enter to skip): This is our ALB target group
 
 The issue is clearer now. The ALB target `i-0abc123` is failing health checks with timeouts. This EC2 instance appears to be outside your Kubernetes cluster.
 
-> /run ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'too many' | head -5"
-Running command: ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'too many' | head -5"
-
-2024/11/20 10:00:01 [error] 1234#1234: *456789 limiting connections by zone "perip", client: 10.0.2.100
-2024/11/20 10:10:02 [error] 1234#1234: *456790 limiting connections by zone "perip", client: 10.0.2.100
-2024/11/20 10:20:01 [error] 1234#1234: *456791 limiting connections by zone "perip", client: 10.0.2.100
-2024/11/20 10:30:03 [error] 1234#1234: *456792 limiting connections by zone "perip", client: 10.0.2.100
-2024/11/20 10:40:02 [error] 1234#1234: *456793 limiting connections by zone "perip", client: 10.0.2.100
-
-Share output with AI? (Y/n): y
-Add a comment or question (optional): This is the nginx rate limiting on the EC2 instance. 10.0.2.100 is our k8s cluster NAT gateway
+> /run ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'too many' | head -5 | cut -d' ' -f1,2,6-"
+Running: ssh admin@10.0.1.50 "sudo tail -100 /var/log/nginx/error.log | grep -i 'too many' | head -5 | cut -d' ' -f1,2,6-"
+✓ Command succeeded (exit code: 0)
+╭─ Command Output ─────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  2024/11/20 10:00:01 limiting connections by zone "perip", client: 10.0.2.100    │
+│  2024/11/20 10:10:02 limiting connections by zone "perip", client: 10.0.2.100    │
+│  2024/11/20 10:20:01 limiting connections by zone "perip", client: 10.0.2.100    │
+│  2024/11/20 10:30:03 limiting connections by zone "perip", client: 10.0.2.100    │
+│  2024/11/20 10:40:02 limiting connections by zone "perip", client: 10.0.2.100    │
+│                                                                                  │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
+Share ran a command with LLM? (Y/n): y
+Optional comment/question (press Enter to skip): This is the nginx rate limiting on the EC2 instance. 10.0.2.100 is our k8s cluster NAT gateway
 
 **Root Cause Found**: The 502 errors are caused by Nginx rate limiting on the EC2 instance:
 

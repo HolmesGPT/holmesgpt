@@ -7,6 +7,7 @@ Slash commands provide special actions in HolmesGPT's interactive mode. Type any
 | Command | Description |
 |---------|-------------|
 | `/help` | Show all available commands and their descriptions |
+| `/config` | Open the interactive toolset configuration editor |
 | `/exit` | Exit interactive mode and return to shell |
 | `/clear` | Clear conversation history and start fresh |
 | `/tools` | Show available toolsets and their status |
@@ -24,6 +25,13 @@ Displays all available slash commands and their descriptions.
 
 ```
 > /help
+```
+
+### `/config`
+Opens an interactive editor for enabling and configuring toolsets.
+
+```
+> /config
 ```
 
 ### `/exit`
@@ -45,14 +53,15 @@ Lists all toolsets and their current status, with the error for each one that is
 
 ```
 > /tools
-┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Name               ┃ Status       ┃ Type     ┃ Path ┃ Error                                    ┃
-┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ kubernetes/core    │ enabled      │ built-in │      │                                          │
-│ prometheus/metrics │ enabled      │ built-in │      │                                          │
-│ kubernetes/logs    │ enabled      │ built-in │      │                                          │
-│ grafana/dashboards │ unconfigured │ built-in │      │ The toolset is missing its configuration │
-└────────────────────┴──────────────┴──────────┴──────┴──────────────────────────────────────────┘
+┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Name               ┃ Status       ┃ Type     ┃ Path ┃ Error                      ┃
+┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ kubernetes/core    │ enabled      │ built-in │      │                            │
+│ prometheus/metrics │ enabled      │ built-in │      │                            │
+│ kubernetes/logs    │ enabled      │ built-in │      │                            │
+│ grafana/dashboards │ unconfigured │ built-in │      │ The toolset is missing its │
+│                    │              │          │      │ configuration              │
+└────────────────────┴──────────────┴──────────┴──────┴────────────────────────────┘
 ```
 
 ### `/context`
@@ -91,7 +100,7 @@ Displays all tool outputs from the most recent AI response. Useful when auto-dis
 ### `/show [number|text]`
 Opens a scrollable modal to view full tool output. You can specify outputs by:
 - Number: `/show 3` (shows 3rd tool output)
-- Text: `/show kubectl describe` (shows the first tool output whose line in the Tools list contains that text)
+- Text: `/show kubectl describe` (shows the first tool output whose command or description contains that text)
 
 ```
 > /show 1
@@ -101,8 +110,8 @@ Opens a scrollable modal to view full tool output. You can specify outputs by:
 #### Modal Navigation
 - `j`/`k` or ↑/↓ - Move up/down
 - `g`/`G` - Go to top/bottom
-- `d`/`u` - Half page down/up
-- `f`/`b` or PgDn/PgUp - Full page down/up
+- `d`/`u` or PgDn/PgUp - Half page down/up
+- `f`/`b` - Full page down/up
 - `w` - Toggle word wrap
 - `q` or Esc - Close modal
 
@@ -111,9 +120,18 @@ Runs a shell command and optionally shares the output with the AI.
 
 ```
 > /run kubectl get pods -n production
-# Output displayed...
-Share output with AI? (Y/n): y
-Add a comment or question (optional): why are some pods in CrashLoopBackOff?
+Running: kubectl get pods -n production
+✓ Command succeeded (exit code: 0)
+╭─ Command Output ─────────────────────────────────────────────────────────────────╮
+│                                                                                  │
+│  NAME                               READY   STATUS             RESTARTS   AGE    │
+│  payment-service-7b9c5d4-xyz        0/1     CrashLoopBackOff   12         38m    │
+│  frontend-6d4cf56-abc               1/1     Running            0          2d     │
+│                                                                                  │
+│                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────╯
+Share ran a command with LLM? (Y/n): y
+Optional comment/question (press Enter to skip): why are some pods in CrashLoopBackOff?
 ```
 
 ### `/shell`
@@ -121,9 +139,12 @@ Starts an interactive shell session. When you exit, you can share the entire ses
 
 ```
 > /shell
+Starting interactive shell. Type 'exit' to return to HolmesGPT.
+Shell session will be recorded and can be shared with LLM when you exit.
 $ kubectl logs failing-pod-xyz
 $ kubectl describe pod failing-pod-xyz
 $ exit
-Share shell session with AI? (Y/n): y
-Add a comment or question (optional): The pod keeps failing with OOM errors
+Shell session ended.
+Share had an interactive shell session with LLM? (Y/n): y
+Optional comment/question (press Enter to skip): The pod keeps failing with OOM errors
 ```

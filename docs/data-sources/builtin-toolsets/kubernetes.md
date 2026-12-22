@@ -75,14 +75,7 @@ toolsets:
 
 | Tool Name | Description |
 |-----------|-------------|
-| kubectl_logs | Fetch logs from a specific pod |
-| kubectl_logs_all_containers | Fetch logs from all containers in a pod |
-| kubectl_previous_logs | Fetch previous logs from a crashed pod |
-| kubectl_previous_logs_all_containers | Fetch previous logs from all containers in a crashed pod |
-| kubectl_container_previous_logs | Fetch previous logs from a specific container in a crashed pod |
-| kubectl_container_logs | Fetch logs from a specific container in a pod |
-| kubectl_logs_grep | Search for specific patterns in pod logs |
-| kubectl_logs_all_containers_grep | Search for patterns in logs from all containers |
+| fetch_pod_logs | Fetch logs from a Kubernetes pod, including its previous containers, with filters for time range and text |
 
 ### Live Metrics
 
