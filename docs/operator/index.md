@@ -45,9 +45,9 @@ Before installing Holmes Operator, ensure you have:
 
 ## Installation
 
-### 1. Update Helm Values
+### 1. Upgrade Holmes with the Operator
 
-Add the operator configuration to the Helm values of your existing deployment:
+Run `helm repo update`, then add the operator configuration to the Helm values of your existing deployment:
 
 ```yaml-helm-values
 operator:
@@ -68,11 +68,7 @@ operator:
 
 For a complete list of configuration options, see the [Configuration](configuration.md) page.
 
-### 2. Upgrade Holmes with the Operator
-
-Run the upgrade command shown on the tab for your chart in step 1, after `helm repo update`.
-
-### 3. Verify Installation
+### 2. Verify Installation
 
 Check that the operator pod is running:
 
