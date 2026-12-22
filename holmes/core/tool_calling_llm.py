@@ -1322,10 +1322,11 @@ class ToolCallingLLM:
 
             # Final step: tools are withheld, so tell the model to wrap up. Without this,
             # models like Kimi emit their native tool-call markup as plain text and that
-            # garbage becomes the final answer. Included in the context limit but not
-            # persisted to `messages` below.
+            # garbage becomes the final answer. Only counted in the context limit;
+            # it must not replace the real user request during compaction.
+            final_step_message = dict(FINAL_STEP_MESSAGE) if i == max_steps else None
             llm_messages = (
-                [*messages, FINAL_STEP_MESSAGE] if i == max_steps else messages
+                [*messages, final_step_message] if final_step_message else messages
             )
             compaction_start_event = check_compaction_needed(self.llm, llm_messages, tools)
             if compaction_start_event:
@@ -1334,7 +1335,10 @@ class ToolCallingLLM:
             try:
                 with rate_limit_retry_scope(cancel_event=cancel_event):
                     limit_result = compact_if_necessary(
-                        llm=self.llm, messages=llm_messages, tools=tools
+                        llm=self.llm,
+                        messages=messages,
+                        tools=tools,
+                        trailing_message=final_step_message,
                     )
             except CompactionInsufficientError as e:
                 yield from e.events
@@ -1343,8 +1347,10 @@ class ToolCallingLLM:
                 raise LLMInterruptedError() from e
 
             yield from limit_result.events
-            llm_messages = limit_result.messages
-            messages = llm_messages[:-1] if i == max_steps else llm_messages
+            messages = limit_result.messages
+            llm_messages = (
+                [*messages, final_step_message] if final_step_message else messages
+            )
             metadata = metadata | limit_result.metadata
 
             # After compaction, emit a fresh token count so clients can update

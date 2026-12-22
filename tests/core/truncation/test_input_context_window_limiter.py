@@ -69,6 +69,21 @@ def test_small_conversation_is_not_compacted():
     assert llm.calls == []
 
 
+def test_trailing_message_is_counted_but_not_compacted():
+    llm = CharCountingFakeLLM([], accept_up_to=10_000 - 2_000)
+    history = oversized_history()
+    trailing_message = {"role": "user", "content": "No tools remain. Write the final answer."}
+
+    result = compact_if_necessary(llm, history, _TOOLS, trailing_message=trailing_message)  # type: ignore
+
+    assert result.messages[-1] == history[-1]
+    assert all(trailing_message not in call["messages"] for call in llm.calls)
+    assert result.tokens.total_tokens == llm.count_tokens([*result.messages, trailing_message], _TOOLS).total_tokens
+    compacted = next(e for e in result.events if e.event == StreamEvents.CONVERSATION_HISTORY_COMPACTED)
+    assert compacted.data["messages"] == result.messages
+    assert trailing_message not in compacted.data["messages"]
+
+
 # --- Provider refusing compaction (ROB-1552) ---
 
 MODULE = "holmes.core.truncation.input_context_window_limiter"

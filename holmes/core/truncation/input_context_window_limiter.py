@@ -83,13 +83,17 @@ class ContextWindowLimiterOutput(BaseModel):
 
 @sentry_sdk.trace
 def compact_if_necessary(
-    llm: LLM, messages: list[dict], tools: Optional[list[dict[str, Any]]]
+    llm: LLM,
+    messages: list[dict],
+    tools: Optional[list[dict[str, Any]]],
+    trailing_message: Optional[dict] = None,
 ) -> ContextWindowLimiterOutput:
-    """Compact the conversation history when it approaches the context-window threshold."""
+    """Compact the history, reserving space for a transient final request message."""
     t0 = time.monotonic()
     events = []
     metadata = {}
-    initial_tokens = llm.count_tokens(messages=messages, tools=tools)  # type: ignore
+    counted_messages = [*messages, trailing_message] if trailing_message else messages
+    initial_tokens = llm.count_tokens(messages=counted_messages, tools=tools)  # type: ignore
     max_context_size = llm.get_context_window_size()
     maximum_output_token = llm.get_maximum_output_token()
     conversation_history_compacted = False
@@ -107,11 +111,15 @@ def compact_if_necessary(
                 original_conversation_history=messages, llm=llm, tools=tools
             )
         compaction_usage = compaction_result.usage
-        compacted_tokens = llm.count_tokens(compaction_result.messages_after_compaction, tools=tools)
+        compacted_messages = compaction_result.messages_after_compaction
+        compacted_tokens = llm.count_tokens(
+            [*compacted_messages, trailing_message] if trailing_message else compacted_messages, tools=tools
+        )
         compacted_total_tokens = compacted_tokens.total_tokens
 
         if compacted_total_tokens < initial_tokens.total_tokens:
-            messages = compaction_result.messages_after_compaction
+            messages = compacted_messages
+            counted_messages = [*messages, trailing_message] if trailing_message else messages
             num_messages_after = len(messages)
             compression_ratio = round((1 - compacted_total_tokens / initial_tokens.total_tokens) * 100, 1)
             compaction_message = f"The conversation history has been compacted from {initial_tokens.total_tokens} to {compacted_total_tokens} tokens"
@@ -170,7 +178,7 @@ def compact_if_necessary(
                 f"Failed to reduce token count when compacting conversation history. Original tokens:{initial_tokens.total_tokens}. Compacted tokens:{compacted_total_tokens}"
             )
 
-    tokens = llm.count_tokens(messages=messages, tools=tools)  # type: ignore
+    tokens = llm.count_tokens(messages=counted_messages, tools=tools)  # type: ignore
     if (tokens.total_tokens + maximum_output_token) > max_context_size:
         if ENABLE_CONVERSATION_HISTORY_COMPACTION:
             failure_msg = (
