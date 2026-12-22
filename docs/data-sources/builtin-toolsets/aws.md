@@ -121,7 +121,7 @@ mcpAddons:
     hosted:
       enabled: true
     config:
-      region: "us-east-1"  # Change to your AWS region
+      region: "us-east-1"  # Your region, or the closest one with an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
 ---
 deployment-values: [service-account, holmes-deployment]
 cli: |
@@ -137,7 +137,7 @@ cli: |
       description: "AWS MCP Server - query any AWS API for investigating infrastructure issues"
       config:
         mode: aws
-        region: "us-east-1"   # Change to your region
+        region: "us-east-1"   # Your region, or the closest one with an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
         # profile: "your-profile"  # Optional: AWS profile from ~/.aws/config
       llm_instructions: |
         IMPORTANT: When investigating issues related to AWS resources or Kubernetes workloads running on AWS, you MUST actively use this MCP server to gather data rather than providing manual instructions to the user.
@@ -331,7 +331,7 @@ mcpAddons:
     hosted:
       enabled: true
     config:
-      region: "us-east-1"  # Default region for all accounts
+      region: "us-east-1"  # Default region for all accounts; it must have an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
 
     multiAccount:
       enabled: true
