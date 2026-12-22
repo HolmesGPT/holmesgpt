@@ -299,13 +299,14 @@ CLI_CONFIG_KEYS = frozenset({"toolsets", "mcp_servers"})
 DEPLOYMENT_VALUES = {
     ("service-account",): ". Use it as `<service-account>` on this page.",
     ("service-account", "holmes-deployment"): (
-        " in the deployment `{release}-holmes`. Use them as `<service-account>` and "
+        " in the deployment `{release}-holmes`, also named for the release. Use them as `<service-account>` and "
         "`<holmes-deployment>` on this page."
     ),
 }
 SERVICE_ACCOUNT_LINE = (
     "Holmes runs as the service account `{release}-holmes-service-account` (the chart's "
-    "default; if you set `customServiceAccountName`, it runs as that name)"
+    "default, which starts with the release name, here `{release}`; if you set "
+    "`customServiceAccountName`, it runs as that name)"
 )
 SERVICE_ACCOUNT_NOTE = (
     "With `createServiceAccount: false` the chart creates and annotates no account, so "

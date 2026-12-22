@@ -29,16 +29,16 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
     chmod +x enable-oidc-provider.sh setup-irsa.sh
 
     # 1. Enable OIDC provider for your EKS cluster (if not already enabled)
-    ./enable-oidc-provider.sh --cluster-name YOUR_CLUSTER_NAME --region YOUR_REGION
+    ./enable-oidc-provider.sh --cluster-name <cluster-name> --region <region>
 
     # 2. Create the IAM policy and role, trusting the Holmes service account
     # --namespace must match the namespace where Holmes is deployed
-    ./setup-irsa.sh --cluster-name YOUR_CLUSTER_NAME --region YOUR_REGION --namespace <namespace> --service-account <service-account>
+    ./setup-irsa.sh --cluster-name <cluster-name> --region <region> --namespace <namespace> --service-account <service-account>
     ```
 
     The script outputs the role ARN at the end. Save it for Step 2:
     ```
-    Role ARN: arn:aws:iam::123456789012:role/holmes-aws-mcp-role-YOUR_CLUSTER_NAME
+    Role ARN: arn:aws:iam::123456789012:role/holmes-aws-mcp-role-<cluster-name>
     ```
 
 === "Manual Setup"
@@ -61,7 +61,7 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
 
     ```bash
     # Get your OIDC provider URL
-    OIDC_PROVIDER=$(aws eks describe-cluster --name YOUR_CLUSTER_NAME --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
+    OIDC_PROVIDER=$(aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
 
     # Create the trust policy
     cat > trust-policy.json << EOF
@@ -217,7 +217,7 @@ curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/ma
 
 ### Step 2: Create Configuration File
 
-Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that Step 1 of [Single Account Setup](#step-1-set-up-iam-permissions) names.
+Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that [Step 2](#step-2-deploy-aws-mcp) of Single Account Setup names for your chart.
 
 ??? example "Example Configuration"
     ```yaml
