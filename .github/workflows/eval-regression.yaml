@@ -1048,6 +1048,7 @@ jobs:
       # Checks the report before it is posted. A report that does not pass is
       # replaced by a one-line note.
       - name: Check the evaluation report
+        id: check-report
         if: always() && steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''
         shell: bash
         env:
@@ -1124,10 +1125,12 @@ jobs:
                   out.update(part for part in lines if len(part) >= 8)
                   return
               if "://" in value:
-                  parts = urlsplit(value)
-                  if parts.password:
-                      out.add(parts.password)
-                  out.update(v for _, v in parse_qsl(parts.query) if len(v) >= 8)
+                  try:
+                      parts = urlsplit(value)
+                      inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+                  except ValueError:
+                      inner = []
+                  out.update(part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8)
               if len(value) < 8:
                   return
               if READABLE.search(key) and not BY_NAME.search(key):
@@ -1185,9 +1188,10 @@ jobs:
               return found
 
 
-          def report(clean):
+          def report(clean, empty=False):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                   f.write(f"clean={'true' if clean else 'false'}\n")
+                  f.write(f"empty={'true' if empty else 'false'}\n")
 
 
           def collect():
@@ -1237,6 +1241,9 @@ jobs:
                       "Reports are not uploaded and no results PR is opened."
                   )
                   return False
+              if not paths:
+                  print("::warning title=No report::This run wrote no report file.")
+                  return None
               for path in paths:
                   target = os.path.join(out, path)
                   os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -1268,7 +1275,7 @@ jobs:
           except Exception as error:  # any failure holds the reports back
               print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
               result = False
-          report(result)
+          report(bool(result), empty=result is None)
           PY
 
       - name: Post evaluation results
@@ -1292,7 +1299,13 @@ jobs:
               triggered_by: ${{ toJSON(steps.eval-params.outputs.triggered_by) }}
             });
             const isPersistent = ${{ toJSON(steps.initial-comment.outputs.is_persistent) }} === 'true';
-            const report = fs.existsSync('code/evals_report.md') ? fs.readFileSync('code/evals_report.md', 'utf8') : '';
+            // The report is posted only after its check finished and passed it.
+            const reportChecked = ${{ toJSON(steps.check-report.outcome) }} === 'success' && ${{ toJSON(steps.check-report.outputs.clean) }} === 'true';
+            const report = !fs.existsSync('code/evals_report.md')
+              ? ''
+              : reportChecked
+                ? fs.readFileSync('code/evals_report.md', 'utf8')
+                : 'The report for this run was held back by the content check. See the workflow run for details.\n';
             const failures = fs.existsSync('code/regressions.txt') ? fs.readFileSync('code/regressions.txt', 'utf8').trim() : '';
             const hasFailures = failures && failures !== '0';
             const pytestError = ${{ toJSON(steps.evals.outputs.pytest_error) }} || '';

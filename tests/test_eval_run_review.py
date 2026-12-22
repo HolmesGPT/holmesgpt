@@ -5,6 +5,14 @@ stay out of the clean pass rate, and one-iteration runs are judged by how many
 models fail a test.
 """
 
+import importlib.util
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
 from tests.llm.utils.reporting.eval_run_review import (
     NotExecuted,
     compare_with_baseline,
@@ -242,9 +250,6 @@ def test_markdown_report_as_baseline():
 
 
 def _review_script():
-    import importlib.util
-    from pathlib import Path
-
     path = Path(__file__).parent.parent / ".claude/skills/review-eval-run/review_eval_run.py"
     spec = importlib.util.spec_from_file_location("review_eval_run_script", path)
     module = importlib.util.module_from_spec(spec)
@@ -253,9 +258,6 @@ def _review_script():
 
 
 def _artifact_zip(files):
-    import io
-    import zipfile
-
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for name, content in files.items():
@@ -264,8 +266,6 @@ def _artifact_zip(files):
 
 
 def _fake_gh_api(files):
-    import json
-
     def gh_api(path):
         if path.endswith("/artifacts"):
             return json.dumps({"artifacts": [{"name": "eval-results-123", "id": 7, "expired": False}]}).encode()
@@ -283,16 +283,14 @@ def test_run_id_reviews_the_markdown_report_of_an_artifact_without_results_json(
     }
     monkeypatch.setattr(script, "gh_api", _fake_gh_api(files))
 
-    runs, run_id, total_costs = script.load_runs("123", "HolmesGPT/holmesgpt")
+    runs, run_id, total_costs, from_markdown = script.load_runs("123", "HolmesGPT/holmesgpt")
 
-    assert run_id == "123"
+    assert run_id == "123" and from_markdown
     assert len(runs) == 5
     assert total_costs == {"m1": 0.47, "m2": 0.20}
 
 
 def test_run_id_prefers_results_json_when_the_artifact_has_it(tmp_path, monkeypatch):
-    import json
-
     script = _review_script()
     monkeypatch.setattr(script.tempfile, "gettempdir", lambda: str(tmp_path))
     files = {
@@ -301,17 +299,91 @@ def test_run_id_prefers_results_json_when_the_artifact_has_it(tmp_path, monkeypa
     }
     monkeypatch.setattr(script, "gh_api", _fake_gh_api(files))
 
-    runs, _, total_costs = script.load_runs("123", "HolmesGPT/holmesgpt")
+    runs, _, total_costs, from_markdown = script.load_runs("123", "HolmesGPT/holmesgpt")
 
-    assert len(runs) == 1 and total_costs == {}
+    assert len(runs) == 1 and total_costs == {} and not from_markdown
 
 
 def test_run_id_with_no_results_in_the_artifact_stops(tmp_path, monkeypatch):
-    import pytest
-
     script = _review_script()
     monkeypatch.setattr(script.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(script, "gh_api", _fake_gh_api({"docs/development/evaluations/latest-results.md": "x"}))
 
     with pytest.raises(SystemExit, match="neither eval_results.json nor a results_"):
         script.load_runs("123", "HolmesGPT/holmesgpt")
+
+
+STATUS_CELL_REPORT = """## Detailed Raw Results
+
+| Eval ID | m1 | m2 |
+|---------|-------|-------|
+| [a](https://x) | [⚠️ -](https://z) | ⏭️ - |
+| [b](https://x) | [🟢 100% (1/1)](https://z) / 💰 $0.20 | - |
+"""
+
+
+def test_markdown_cells_with_no_answer_count_as_not_executed():
+    runs, _ = parse_markdown_report(STATUS_CELL_REPORT)
+    by_key = {(r.test, r.model): r for r in runs}
+
+    assert len(runs) == 3
+    assert by_key[("a", "m1")].not_executed is NotExecuted.PROVIDER
+    assert by_key[("a", "m2")].not_executed is NotExecuted.SKIPPED
+    assert by_key[("b", "m1")].passed
+
+
+def test_markdown_total_costs_apply_to_the_current_run():
+    report = MARKDOWN_REPORT.replace("(1/1)](https://z) / ⏱️ 23.8s / 💰 $0.01", "(2/2)](https://z) / 💰 $0.20")
+    current, current_costs = parse_markdown_report(report)
+    baseline = parse_results(_report(_answered("a", "m1", cost=0.2)))
+
+    comparison = compare_with_baseline(current, baseline, set(), None, current_costs)[0]
+
+    assert comparison.model == "m1" and comparison.current.cost == 0.47
+    assert comparison.cost_spike
+
+
+def test_unordered_runs_skip_the_first_iteration_pattern():
+    report = """## Detailed Raw Results
+
+| Eval ID | m1 |
+|---------|-------|
+| [a](https://x) | [🟡 50% (1/2)](https://z) / 💰 $0.20 |
+"""
+    runs, _ = parse_markdown_report(report)
+
+    assert [s.pattern for s in suspect_tests(runs)] == ["passes only on first iteration (state decay?)"]
+    assert [s.pattern for s in suspect_tests(runs, ordered=False)] == ["no model passes every iteration"]
+
+
+def _review_output(script, monkeypatch, capsys, *args):
+    monkeypatch.setattr(script.sys, "argv", ["review_eval_run.py", *args])
+    monkeypatch.setattr(script, "load_braintrust", lambda *a: pytest.fail("no lookup for a markdown report"))
+    script.main()
+    return capsys.readouterr().out
+
+
+def test_markdown_review_says_what_the_report_cannot_show(tmp_path, monkeypatch, capsys):
+    report = tmp_path / "results.md"
+    report.write_text(MARKDOWN_REPORT)
+
+    out = _review_output(_review_script(), monkeypatch, capsys, str(report))
+
+    assert "read from a markdown report" in out
+    assert "attempts that never produced an answer are not included" in out
+    assert "Braintrust is missing" not in out
+    assert "Skill-check failures" not in out and "Prompt caching" not in out
+    assert "| m1 | 1/3 33% | 1/1 100% | 2 | $0.47 |" in out
+
+
+def test_markdown_table_without_executed_runs_is_not_a_missing_table(tmp_path, monkeypatch, capsys):
+    report = tmp_path / "results.md"
+    report.write_text("## Detailed Raw Results\n\n| Eval ID | m1 |\n|---|---|\n| [a](https://x) | - |\n")
+
+    out = _review_output(_review_script(), monkeypatch, capsys, str(report))
+
+    assert "has no executed runs" in out
+
+    report.write_text("# nothing here\n")
+    with pytest.raises(SystemExit, match="no Detailed Raw Results table"):
+        _review_script().load_runs(str(report), "HolmesGPT/holmesgpt")

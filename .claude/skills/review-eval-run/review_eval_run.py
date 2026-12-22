@@ -84,23 +84,25 @@ def download_results(run_id: str, repo: str) -> Path:
     return target
 
 
-def load_runs(source: str, repo: str) -> Tuple[List[EvalRun], Optional[str], Dict[str, float]]:
+def load_runs(source: str, repo: str) -> Tuple[List[EvalRun], Optional[str], Dict[str, float], bool]:
     """Runs from eval_results.json, a GitHub run id or a committed markdown report.
 
-    Also returns the run id (when given one) and per-model total costs that
-    override the per-run sum (markdown reports round per-run cost to cents).
+    Also returns the run id (when given one), per-model total costs that
+    override the per-run sum (markdown reports round per-run cost to cents),
+    and whether the runs come from a markdown report.
     """
     path = Path(source)
     run_id = source if source.isdigit() and not path.exists() else None
     if run_id:
         path = download_results(run_id, repo)
     if path.suffix == ".md":
-        runs, total_costs = parse_markdown_report(path.read_text())
-        if not runs:
+        text = path.read_text()
+        runs, total_costs = parse_markdown_report(text)
+        if not runs and "## Detailed Raw Results" not in text:
             sys.exit(f"{path} has no Detailed Raw Results table")
-        return runs, run_id, total_costs
+        return runs, run_id, total_costs, True
     with open(path) as f:
-        return parse_results(json.load(f)), run_id, {}
+        return parse_results(json.load(f)), run_id, {}, False
 
 
 def fetch_braintrust_events(experiment_name: str) -> List[Dict[str, Any]]:
@@ -237,11 +239,11 @@ def print_skill_check_failures(runs: List[EvalRun]) -> None:
         print(f"| {run.test} | {run.model} | {reason} | {judge} | {'; '.join(run.suggested_skills) or '-'} |")
 
 
-def print_suspect_tests(runs: List[EvalRun]) -> None:
+def print_suspect_tests(runs: List[EvalRun], ordered: bool = True) -> None:
     iterations = iteration_count(runs)
     print(f"\n## Suspect tests ({iterations} iteration{'s' if iterations != 1 else ''} per test)\n")
     print("| Test | Pattern | Per-model passes (executed runs) |\n|---|---|---|")
-    for suspect in suspect_tests(runs):
+    for suspect in suspect_tests(runs, ordered):
         counts = ", ".join(f"{m} {p}/{n}" for m, (p, n) in suspect.per_model.items())
         print(f"| {suspect.test} | {suspect.pattern} | {counts} |")
 
@@ -322,30 +324,44 @@ def main() -> None:
     args = parser.parse_args()
 
     exclude = {t.strip() for t in args.exclude_tests.split(",") if t.strip()}
-    runs, run_id, _ = load_runs(args.results, args.repo)
-    baseline_runs, _, baseline_costs = load_runs(args.baseline, args.repo) if args.baseline else (None, None, {})
+    runs, run_id, current_costs, from_markdown = load_runs(args.results, args.repo)
+    baseline_runs, _, baseline_costs, _ = (
+        load_runs(args.baseline, args.repo) if args.baseline else (None, None, {}, False)
+    )
     grouped = group_runs(runs)
     models = {r.model for r in runs}
     print(
         f"# {args.results}: {len(runs)} runs ({len(models)} models × {len(grouped)} tests, "
         f"{iteration_count(runs)} iteration(s))"
     )
+    if from_markdown:
+        print(
+            "NOTE: read from a markdown report, which holds per-test totals only. Counts cover executed runs; "
+            "attempts that never produced an answer are not included unless a whole cell had none. "
+            "Not available from this source: iteration order, skill-check failures, token counts, answers, "
+            "Braintrust coverage, trace links and tool spans."
+        )
+        if not runs:
+            print("The report's Detailed Raw Results table has no executed runs.")
 
-    events = None if args.no_braintrust else load_braintrust(args.braintrust, runs, run_id)
+    # Markdown-derived runs carry no span ids, so nothing fetched could be matched to them.
+    events = None if args.no_braintrust or from_markdown else load_braintrust(args.braintrust, runs, run_id)
     evals = [e for e in events or [] if (e.get("span_attributes") or {}).get("type") == "eval"]
     tools = [e for e in events or [] if (e.get("span_attributes") or {}).get("type") == "tool"]
     bt_roots = {e["root_span_id"] for e in evals}
     if events is not None:
         print_braintrust_coverage(runs, bt_roots)
 
-    comparisons = compare_with_baseline(runs, baseline_runs, exclude, baseline_costs)
+    comparisons = compare_with_baseline(runs, baseline_runs, exclude, baseline_costs, current_costs)
     print_pass_rates(comparisons, exclude, baseline_runs is not None)
     if baseline_runs is not None:
         print_regressions(comparisons, {r.model for r in baseline_runs})
     print_not_executed(runs)
-    print_skill_check_failures(runs)
-    print_suspect_tests(runs)
-    print_cache_table(runs, args.min_cache)
+    if not from_markdown:
+        print_skill_check_failures(runs)
+    print_suspect_tests(runs, ordered=not from_markdown)
+    if not from_markdown:
+        print_cache_table(runs, args.min_cache)
     if events is not None:
         print_tool_errors(runs, tools)
     if args.model:

@@ -71,6 +71,8 @@ jobs:
       benchmark_outcome: ${{ steps.run-benchmarks.outcome }}
       reports_clean: ${{ steps.collect-reports.outputs.clean }}
       reports_count: ${{ steps.collect-reports.outputs.count }}
+      reports_empty: ${{ steps.collect-reports.outputs.empty }}
+      reports_uploaded: ${{ steps.upload-reports.outcome }}
 
     steps:
       - name: Checkout code
@@ -299,10 +301,12 @@ jobs:
                   out.update(part for part in lines if len(part) >= 8)
                   return
               if "://" in value:
-                  parts = urlsplit(value)
-                  if parts.password:
-                      out.add(parts.password)
-                  out.update(v for _, v in parse_qsl(parts.query) if len(v) >= 8)
+                  try:
+                      parts = urlsplit(value)
+                      inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+                  except ValueError:
+                      inner = []
+                  out.update(part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8)
               if len(value) < 8:
                   return
               if READABLE.search(key) and not BY_NAME.search(key):
@@ -363,9 +367,10 @@ jobs:
           COUNT = 0
 
 
-          def report(clean):
+          def report(clean, empty=False):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                   f.write(f"clean={'true' if clean else 'false'}\n")
+                  f.write(f"empty={'true' if empty else 'false'}\n")
                   f.write(f"count={COUNT if clean else 0}\n")
 
 
@@ -416,6 +421,9 @@ jobs:
                       "Reports are not uploaded and no results PR is opened."
                   )
                   return False
+              if not paths:
+                  print("::warning title=No report::This run wrote no report file.")
+                  return None
               for path in paths:
                   target = os.path.join(out, path)
                   os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -466,10 +474,11 @@ jobs:
           except Exception as error:  # any failure holds the reports back
               print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
               result = False
-          report(result)
+          report(bool(result), empty=result is None)
           PY
 
       - name: Upload eval results
+        id: upload-reports
         if: always() && steps.collect-reports.outcome == 'success' && steps.collect-reports.outputs.clean == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -480,11 +489,17 @@ jobs:
 
       # Ends the job red when the reports were held back, so the run does not
       # look like one that published its results.
-      - name: Fail when reports were held back
-        if: always() && steps.collect-reports.outputs.clean == 'false'
+      - name: Fail when no report was published
+        if: always() && steps.collect-reports.outputs.clean != 'true'
         shell: bash
+        env:
+          EMPTY: ${{ steps.collect-reports.outputs.empty }}
         run: |
-          echo "::error title=Reports held back::The reports of this run did not pass the content check and were not published."
+          if [ "$EMPTY" = "true" ]; then
+            echo "::error title=No report::This run wrote no report file, so nothing was published."
+          else
+            echo "::error title=Reports held back::The reports of this run did not pass the content check and were not published."
+          fi
           exit 1
 
   # Opens the results PR and sends the notifications. It receives the reports
@@ -501,18 +516,18 @@ jobs:
 
     steps:
       - name: Checkout code
-        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        if: needs.run-benchmarks.outputs.reports_uploaded == 'success' && needs.run-benchmarks.outputs.reports_clean == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download reports
-        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        if: needs.run-benchmarks.outputs.reports_uploaded == 'success' && needs.run-benchmarks.outputs.reports_clean == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: eval-results-${{ github.run_id }}
           path: ${{ runner.temp }}/eval-reports
 
       - name: Place reports in the checkout
-        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        if: needs.run-benchmarks.outputs.reports_uploaded == 'success' && needs.run-benchmarks.outputs.reports_clean == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
         shell: bash
         run: |
           SRC="$RUNNER_TEMP/eval-reports/docs/development/evaluations"
@@ -578,10 +593,12 @@ jobs:
                   out.update(part for part in lines if len(part) >= 8)
                   return
               if "://" in value:
-                  parts = urlsplit(value)
-                  if parts.password:
-                      out.add(parts.password)
-                  out.update(v for _, v in parse_qsl(parts.query) if len(v) >= 8)
+                  try:
+                      parts = urlsplit(value)
+                      inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+                  except ValueError:
+                      inner = []
+                  out.update(part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8)
               if len(value) < 8:
                   return
               if READABLE.search(key) and not BY_NAME.search(key):
@@ -756,7 +773,7 @@ jobs:
 
       - name: Create PR with benchmark results
         id: create-pr
-        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        if: needs.run-benchmarks.outputs.reports_uploaded == 'success' && needs.run-benchmarks.outputs.reports_clean == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BENCHMARK_TYPE_OUT: ${{ needs.run-benchmarks.outputs.benchmark_type }}
@@ -817,7 +834,9 @@ jobs:
         run: |
           PR_URL="${{ steps.create-pr.outputs.pr_url }}"
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          if [ "${{ needs.run-benchmarks.outputs.reports_clean }}" != "true" ] || [ "${{ job.status }}" = "failure" ]; then
+          if [ "${{ needs.run-benchmarks.outputs.reports_empty }}" = "true" ]; then
+            TEXT="Eval benchmarks ran, but wrote no report. See the run: ${RUN_URL}"
+          elif [ "${{ needs.run-benchmarks.outputs.reports_uploaded }}" != "success" ] || [ "${{ job.status }}" = "failure" ]; then
             TEXT="Eval benchmarks ran, but the reports were not published. See the run: ${RUN_URL}"
           elif [ -n "$PR_URL" ]; then
             TEXT="Weekly eval benchmarks finished! Here is the PR: ${PR_URL}"
