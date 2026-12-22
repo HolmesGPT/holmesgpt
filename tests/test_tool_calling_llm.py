@@ -34,6 +34,7 @@ from holmes.core.llm_usage import (
 )
 from holmes.core.relay_refusal import RelayRefusal
 from holmes.core.tool_calling_llm import (
+    FINAL_STEP_MESSAGE,
     LLMInterruptedError,
     ToolCallingLLM,
 )
@@ -627,6 +628,17 @@ class TestMaxSteps:
 
         assert result.result == "forced final answer"
         assert result.num_llm_calls == 2
+
+        # Last step: no tools, wrap-up prompt sent but not persisted in history.
+        first, last = mock_llm.completion.call_args_list
+        assert first.kwargs["tools"] and FINAL_STEP_MESSAGE not in first.kwargs["messages"]
+        assert last.kwargs["tools"] is None
+        assert last.kwargs["messages"][-1] == FINAL_STEP_MESSAGE
+        assert last.kwargs["messages"][-1] is not FINAL_STEP_MESSAGE
+        assert "token_count" not in FINAL_STEP_MESSAGE
+        assert _mock_limit.call_args.kwargs["messages"][-1].get("role") == "tool"
+        assert _mock_limit.call_args.kwargs["trailing_message"] == FINAL_STEP_MESSAGE
+        assert FINAL_STEP_MESSAGE not in result.messages
 
     @patch(LIMIT_PATCH, side_effect=_make_context_limiter_passthrough)
     def test_max_steps_exceeded_raises(self, _mock_limit, make_ai, mock_llm):

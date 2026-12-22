@@ -239,6 +239,17 @@ _LITELLM_RETRY_SUFFIX_RE = re.compile(
 # The statuses relay refuses with; see RelayRefusal.
 REFUSAL_STATUS_CODES = tuple(RELAY_REFUSAL_ERROR_CODES)
 
+# Sent only on the last allowed step (tools withheld) so the model writes its conclusion.
+FINAL_STEP_MESSAGE = {
+    "role": "user",
+    "content": (
+        "The tool-call budget for this investigation is exhausted and no tools are available. "
+        "Do NOT attempt any tool calls or output tool-call markup. Using only the evidence "
+        "already gathered above, write your final answer now. If evidence is incomplete, "
+        "state what is confirmed, what remains uncertain, and what to check next."
+    ),
+}
+
 
 _REFUSAL_FINISH_REASONS = ("content_filter", "refusal")
 
@@ -1309,14 +1320,25 @@ class ToolCallingLLM:
             tools = None if i == max_steps else tools
             tool_choice = "auto" if tools else None
 
-            compaction_start_event = check_compaction_needed(self.llm, messages, tools)
+            # Final step: tools are withheld, so tell the model to wrap up. Without this,
+            # models like Kimi emit their native tool-call markup as plain text and that
+            # garbage becomes the final answer. Only counted in the context limit;
+            # it must not replace the real user request during compaction.
+            final_step_message = dict(FINAL_STEP_MESSAGE) if i == max_steps else None
+            llm_messages = (
+                [*messages, final_step_message] if final_step_message else messages
+            )
+            compaction_start_event = check_compaction_needed(self.llm, llm_messages, tools)
             if compaction_start_event:
                 yield compaction_start_event
 
             try:
                 with rate_limit_retry_scope(cancel_event=cancel_event):
                     limit_result = compact_if_necessary(
-                        llm=self.llm, messages=messages, tools=tools
+                        llm=self.llm,
+                        messages=messages,
+                        tools=tools,
+                        trailing_message=final_step_message,
                     )
             except CompactionInsufficientError as e:
                 yield from e.events
@@ -1326,6 +1348,9 @@ class ToolCallingLLM:
 
             yield from limit_result.events
             messages = limit_result.messages
+            llm_messages = (
+                [*messages, final_step_message] if final_step_message else messages
+            )
             metadata = metadata | limit_result.metadata
 
             # After compaction, emit a fresh token count so clients can update
@@ -1362,7 +1387,7 @@ class ToolCallingLLM:
                 guarded_tool_call_ids.update(limit_result.compaction_overflowing_tool_call_ids)
                 tool_calls = [call for call in tool_calls if call.get("tool_call_id") in guarded_tool_call_ids]
 
-            logging.debug(f"sending messages={messages}\n\ntools={tools}")
+            logging.debug(f"sending messages={llm_messages}\n\ntools={tools}")
 
             # Create a child gen_ai.chat span for each LLM call iteration.
             # The span is activated in context so httpx calls during completion()
@@ -1372,7 +1397,7 @@ class ToolCallingLLM:
                 _llm_call_start = time.time()
                 with rate_limit_retry_scope(cancel_event=cancel_event):
                     full_response = self.llm.completion(
-                        messages=parse_messages_tags(messages),  # type: ignore
+                        messages=parse_messages_tags(llm_messages),  # type: ignore
                         tools=tools,
                         tool_choice=tool_choice,
                         response_format=response_format,
