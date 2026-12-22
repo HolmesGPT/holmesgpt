@@ -287,7 +287,7 @@ When adding a new toolset or integration, update all of the following pages to k
    - Each of its deployment tab groups is a `yaml-toolset-config` or `yaml-helm-values` fence (the forms are in the docstring of `docs/custom_fences.py`); `tests/docs` fails on a group written by hand and checks each fence's tabs against the standard shape
    - A code block's language is one of `CODE_LANGUAGES` in `docs/custom_fences.py`; any other fails the build, naming the page and line
 5. `docs/data-sources/multi-instance-toolsets.md` — "Toolsets that support multiple instances", when the toolset accepts `instances:`
-6. `docs/data-sources/database-connectors.md` — the "Supported Databases" table when the toolset connects to a database, and "Specialized Database Toolsets" when the toolset is not `type: database`
+6. `docs/data-sources/database-connectors.md` — the "Supported Databases" table when the toolset connects to a database; a database toolset that is not `type: database` also goes under "Specialized Database Toolsets"
 7. `docs/data-sources/recommended-setup.md` — the provider table of each section the toolset fits (metrics, centralized logging, cloud provider, tracing, source control, ServiceNow)
 8. `docs/snippets/toolsets_that_provide_logging.md` — the "Available Log Sources" list (included by the Loki, Kubernetes, OpenShift and VictoriaLogs pages) when the toolset provides logs
 9. `docs/data-sources/cross-cluster-tools.md` — the default-exposure table under "What gets exposed", when the toolset sets `expose_remotely: true` by default

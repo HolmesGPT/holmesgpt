@@ -85,7 +85,7 @@ docs/
 
 ### Navigation
 
-To add a new page to the site navigation, add it to the `.nav.yml` file in the page's directory (for example `docs/reference/.nav.yml`). A page missing from every `.nav.yml` is still built and published, but appears in no menu.
+To add a new page to the site navigation, add it to the `.nav.yml` file in the page's directory (for example `docs/reference/.nav.yml`). A page in a new directory also needs that directory listed in the parent directory's `.nav.yml`. A page missing from the menu is still built and published, unless `exclude_docs` in `mkdocs.yml` covers it.
 
 ### Snippets
 
