@@ -313,7 +313,7 @@ aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.is
 
 ### Step 4: Configure Helm Chart
 
-Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script also writes `holmes_config.yaml`, with a profile for each target account. Do not deploy that file as it is: it lacks `hosted.enabled: true`, without which the chart deploys the previous `aws-api-mcp-server` pod, whose service account the roles do not trust, and it nests the values under `holmes:`, which only the Robusta chart reads. Use the block below instead, copying each profile's `role_arn` and `description` from the file. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`.
+Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script also writes `holmes_config.yaml`, with a profile for each target account. Do not deploy that file as it is: it lacks `hosted.enabled: true`, without which the chart deploys the previous `aws-api-mcp-server` pod, whose service account the roles do not trust, and it nests the values under `holmes:`, which only the Robusta chart reads. Use the block below instead, copying each profile's `account_id`, `role_arn` and `description` from the file. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`, each entry with its `account_id` and `description`.
 
 ```yaml-helm-values
 # No IRSA annotation needed: by default each role is assumed with the pod's projected token
@@ -330,10 +330,12 @@ mcpAddons:
       enabled: true
       profiles:
         dev:
+          account_id: "111111111111"
           role_arn: "arn:aws:iam::111111111111:role/EKSMultiAccountMCPRole"
           description: "Development account"   # shown to the LLM when it picks an account
           region: "us-east-1"                  # optional, defaults to config.region
         prod:
+          account_id: "222222222222"
           role_arn: "arn:aws:iam::222222222222:role/EKSMultiAccountMCPRole"
           description: "Production account"
           # Instead of the pod token, assume this role from another profile's credentials
