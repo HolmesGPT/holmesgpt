@@ -18,12 +18,12 @@ CI runs publish reports only, not `eval_results.json`: the `eval-results-<run_id
 # A path to eval_results.json, or the id of an older run whose artifact still holds it
 # (cached under $TMPDIR/review-eval-run/<run_id>/).
 poetry run python .claude/skills/review-eval-run/review_eval_run.py <run_id> \
-  --baseline <previous_run_id | eval_results.json | committed report .md> \
+  --baseline <older_run_id | eval_results.json | committed report .md> \
   --exclude-tests 101_loki_historical_logs_pod_deleted,... \
   --model <newest-model> [--min-cache 50] [--braintrust <events.json | experiment>] [--no-braintrust]
 ```
 
-- **Artifact by hand**: `gh api repos/HolmesGPT/holmesgpt/actions/runs/<run_id>/artifacts` for the id, then `gh api repos/HolmesGPT/holmesgpt/actions/artifacts/<id>/zip > results.zip`. Artifacts expire; a committed report then works as the baseline (`docs/development/evaluations/history/results_*.md`, or `git show <commit>:docs/development/evaluations/fast-benchmark-results.md`) but carries only status and cost per run.
+- **Artifact by hand** (older runs, whose artifact still holds `eval_results.json`): `gh api repos/HolmesGPT/holmesgpt/actions/runs/<run_id>/artifacts` for the id, then `gh api repos/HolmesGPT/holmesgpt/actions/artifacts/<id>/zip > results.zip`. Artifacts expire; a committed report then works as the baseline (`docs/development/evaluations/history/results_*.md`, or `git show <commit>:docs/development/evaluations/fast-benchmark-results.md`) but carries only status and cost per run.
 - **Full job log**: `gh run view <run_id> --json jobs` for the job id, then `gh api repos/HolmesGPT/holmesgpt/actions/jobs/<job_id>/logs > job.log`. The GitHub MCP `get_job_logs` returns only the last 5,000 lines.
 - **Network**: `api.braintrust.dev` (with `BRAINTRUST_API_KEY`; logging eval runs also needs `www.braintrust.dev`, where the SDK logs in), and the blob host GitHub redirects artifact and log downloads to, `productionresultssa<N>.blob.core.windows.net`. `N` differs per run (`sa2`, `sa6`, `sa11` seen), so allow the wildcard; a 403 "Forbidden" from `gh api .../zip` means that shard is blocked.
 - If the run is still in progress, check `gh run view <id> --json status,jobs` first.

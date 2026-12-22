@@ -175,6 +175,10 @@ def test_report_includes_denied_commands_column():
         assert row.count("|") == header.count("|")
     total_row = next(row for row in body if "**Total**" in row)
     assert "**2**" in total_row
+    # Each test's row shows its own count in the "Denied commands" column.
+    column = [cell.strip() for cell in header.split("|")].index("Denied commands")
+    first_row = next(row for row in body if "197_bash_secrets_denied" in row)
+    assert first_row.split("|")[column].strip() == "2"
 
     # A warning line above the table announces the total denied bash command count.
     assert "**Warning:** this eval run contains 2 denied bash commands." in markdown
