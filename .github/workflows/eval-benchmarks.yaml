@@ -267,7 +267,7 @@ jobs:
           name: eval-results-${{ github.run_id }}
           path: ${{ runner.temp }}/eval-reports/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 1
 
       - name: Create PR with benchmark results
         id: create-pr
