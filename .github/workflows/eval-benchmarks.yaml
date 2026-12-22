@@ -63,12 +63,20 @@ jobs:
     timeout-minutes: 240
 
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+
+    outputs:
+      benchmark_type: ${{ steps.build-command.outputs.benchmark_type }}
+      command_display: ${{ steps.build-command.outputs.command_display }}
+      benchmark_outcome: ${{ steps.run-benchmarks.outcome }}
+      reports_clean: ${{ steps.collect-reports.outputs.clean }}
+      reports_count: ${{ steps.collect-reports.outputs.count }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup HolmesGPT environment
         uses: ./.github/actions/setup-holmes-env
@@ -256,9 +264,10 @@ jobs:
         run: |
           OUT="$RUNNER_TEMP/eval-reports"
           mkdir -p "$OUT"
+          # Keep each file's path in the repo, so the publish job can put it back.
           while IFS= read -r f; do
-            if [[ -f "$f" && "$f" == *.md ]]; then
-              cp "$f" "$OUT/"
+            if [[ -f "$f" && ! -L "$f" && "$f" == *.md ]]; then
+              cp --parents "$f" "$OUT/"
             fi
           done < <(git status --porcelain --untracked-files=all -- docs/development/evaluations | cut -c4-)
           PATTERN='(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|xox[abprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY)'
@@ -268,11 +277,14 @@ jobs:
           grep -rlE -e "$PATTERN" "$OUT" > "$RUNNER_TEMP/eval-reports-flagged.txt" || STATUS=$?
           if [[ "$STATUS" -eq 1 ]]; then
             echo "clean=true" >> "$GITHUB_OUTPUT"
+            echo "count=$(find "$OUT" -type f | wc -l)" >> "$GITHUB_OUTPUT"
           else
             COUNT=$(wc -l < "$RUNNER_TEMP/eval-reports-flagged.txt")
             echo "clean=false" >> "$GITHUB_OUTPUT"
             echo "::warning title=Reports held back::The content check did not pass ($COUNT file(s) listed, status $STATUS). Reports are not uploaded and no results PR is opened."
-            rm -f "$OUT"/*
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            rm -rf "$OUT"
+            mkdir -p "$OUT"
           fi
 
       - name: Upload eval results
@@ -284,13 +296,62 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  # Opens the results PR and sends the notifications. It receives the reports
+  # of run-benchmarks as an artifact and runs no benchmark code.
+  publish-results:
+    needs: run-benchmarks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout code
+        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download reports
+        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eval-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/eval-reports
+
+      - name: Place reports in the checkout
+        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        shell: bash
+        run: |
+          SRC="$RUNNER_TEMP/eval-reports/docs/development/evaluations"
+          if [[ ! -d "$SRC" ]]; then
+            echo "::error::The reports artifact has no docs/development/evaluations folder."
+            exit 1
+          fi
+          # Reports are markdown files and nothing else.
+          OTHER=$(find "$RUNNER_TEMP/eval-reports" \( -type f ! -name '*.md' \) -o -type l | wc -l)
+          if [[ "$OTHER" -ne 0 ]]; then
+            echo "::error::The reports artifact holds $OTHER entries that are not markdown files."
+            exit 1
+          fi
+          # Same content check as in run-benchmarks, repeated on what this job received.
+          PATTERN='(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|xox[abprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY)'
+          STATUS=0
+          grep -rlE -e "$PATTERN" "$RUNNER_TEMP/eval-reports" > /dev/null || STATUS=$?
+          if [[ "$STATUS" -ne 1 ]]; then
+            echo "::error::The content check did not pass (status $STATUS). No results PR is opened."
+            exit 1
+          fi
+          cp -R "$SRC/." docs/development/evaluations/
+
       - name: Create PR with benchmark results
         id: create-pr
-        if: always() && steps.collect-reports.outcome == 'success' && steps.collect-reports.outputs.clean == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        if: needs.run-benchmarks.outputs.reports_clean == 'true' && needs.run-benchmarks.outputs.reports_count != '0' && needs.run-benchmarks.outputs.reports_count != '' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BENCHMARK_TYPE_OUT: ${{ steps.build-command.outputs.benchmark_type }}
-          COMMAND_DISPLAY: ${{ steps.build-command.outputs.command_display }}
+          BENCHMARK_TYPE_OUT: ${{ needs.run-benchmarks.outputs.benchmark_type }}
+          COMMAND_DISPLAY: ${{ needs.run-benchmarks.outputs.command_display }}
         run: |
           # Configure git
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
@@ -340,7 +401,7 @@ jobs:
 
       - name: Notify Slack on success
         # github.event.inputs.notify is empty on scheduled runs, so they always notify
-        if: steps.run-benchmarks.outcome == 'success' && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
+        if: needs.run-benchmarks.result == 'success' && needs.run-benchmarks.outputs.benchmark_outcome == 'success' && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
         run: |
@@ -358,14 +419,14 @@ jobs:
 
       - name: Notify Slack on failure or cancellation
         # github.event.inputs.notify is empty on scheduled runs, so they always notify
-        # failure()/cancelled() needed: without a status-check function GitHub
-        # implies success(), which skips this step exactly when it should run
-        if: (failure() || cancelled()) && steps.run-benchmarks.outcome != 'success' && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
+        # always() needed: without a status-check function GitHub implies
+        # success(), which skips this step exactly when it should run
+        if: always() && (needs.run-benchmarks.result == 'failure' || needs.run-benchmarks.result == 'cancelled') && needs.run-benchmarks.outputs.benchmark_outcome != 'success' && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
         run: |
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          if [ "${{ job.status }}" = "cancelled" ]; then
+          if [ "${{ needs.run-benchmarks.result }}" = "cancelled" ]; then
             STATUS="cancelled"
           else
             STATUS="failed"

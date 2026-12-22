@@ -68,6 +68,7 @@ jobs:
           # Always checkout PR code first (includes eval fixtures in tests/)
           ref: ${{ github.ref }}
           path: code
+          persist-credentials: false
 
       - name: Checkout trusted helpers from base branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -75,6 +76,7 @@ jobs:
           ref: ${{ github.event.pull_request.base.ref || 'master' }}
           sparse-checkout: .github/scripts
           path: .trusted
+          persist-credentials: false
 
       - name: Determine eval parameters
         id: eval-params
