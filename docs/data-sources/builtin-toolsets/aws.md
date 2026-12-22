@@ -306,6 +306,10 @@ aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.is
 # Verify the setup (add your config file's name if it is not the default)
 ./setup-multi-account-iam.sh verify
 
+# `setup` and `verify` do not report a permissions policy that failed to attach, so check each
+# target account: this prints the policy name (iam.policy_name in the config file)
+aws iam list-role-policies --role-name <role-name> --profile <profile>
+
 # Teardown: removes the role from each target account. The OIDC providers, which
 # other roles may use, are removed only with TEARDOWN_OIDC=true
 ./setup-multi-account-iam.sh teardown
