@@ -59,7 +59,6 @@ class OpenSearchQueryAssistToolset(Toolset):
         super().__init__(
             name="opensearch/query_assist",
             description="OpenSearch query assist with PPL queries.",
-            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/elasticsearch/",
             experimental=True,
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/opensearch.svg",
             tools=[PplQueryAssistTool(self)],
