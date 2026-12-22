@@ -33,10 +33,7 @@ By default, only the toolsets that are **useful exclusively inside a cluster** a
 
 Only a toolset that Holmes runs in the cluster can be exposed. Holmes in a cluster never loads a toolset meant for the Holmes CLI only, such as `cilium/core` or `inspektor-gadget/node`. A toolset whose prerequisite needs a program the Holmes image doesn't include, such as `oc` for the `openshift/*` toolsets or `vela` for `kubevela/core`, never becomes healthy with the standard image.
 
-`helm/core` is a useful toolset to opt in: it reads Helm releases in the executor's cluster. It needs read access to Secrets, which the chart's default role does not grant: the example below adds it, and the [Helm toolset page](builtin-toolsets/helm.md#configuration) says what that grants and how to narrow it. If you manage Holmes's role yourself rather than letting the chart create it, add the rule to that role.
-
-!!! warning "Access to Secrets reaches every exposed toolset"
-    Once Holmes can read Secrets, remote callers can read them too: as release values through `helm/core`, and directly through `kubernetes/core` and `bash`, which are exposed by default. [Requirements and limits](#requirements-and-limits) says who can call them.
+`helm/core` also needs a rule in Holmes's role that lets it read Secrets, where Helm stores its releases; the [Helm toolset page](builtin-toolsets/helm.md#configuration) shows it. The rule applies to all of Holmes, so remote callers can then read those Secrets through `kubernetes/core` and `bash` too, which are exposed by default.
 
 Location-agnostic toolsets (a Grafana Cloud or Datadog endpoint reachable from anywhere) are **not** exposed by default: the caller can query those directly, so proxying them through another cluster only adds latency. You can still opt one in.
 
@@ -51,20 +48,16 @@ The `expose_remotely` flag lives alongside the toolset's other config. Set it to
 ```yaml-helm-values
 toolsets:
   # Expose a toolset that isn't exposed by default
-  helm/core:
+  grafana/loki:
     enabled: true
     expose_remotely: true
+    config:
+      api_url: http://loki.monitoring.svc.cluster.local:3100
 
   # Withhold a toolset that is exposed by default
   bash:
     enabled: true
     expose_remotely: false
-
-# helm/core reads release records, which Helm stores as Secrets
-customClusterRoleRules:
-  - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["get", "list", "watch"]
 ```
 
 Tool lists are read when Holmes starts, so apply changes with a Holmes restart / Helm upgrade. Other clusters pick up the change within about 6 minutes: each Holmes refreshes its list of remote tools every 5 minutes (`TOOLSET_STATUS_REFRESH_INTERVAL_SECONDS`), and the Robusta platform caches it for 1 minute.
