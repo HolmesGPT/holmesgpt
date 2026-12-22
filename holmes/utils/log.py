@@ -35,13 +35,17 @@ QUIET_LOGGER_LEVELS = {
     # openai logs each request's JSON body.
     "LiteLLM": logging.INFO,
     "openai": logging.INFO,
+    # At DEBUG, httpcore logs a dozen connection steps per HTTP request, and
+    # botocore logs the signing of each Bedrock request.
+    "httpcore": logging.INFO,
+    "botocore": logging.INFO,
 }
 
 
 def suppress_noisy_third_party_logs() -> None:
     """Quiet third-party output that repeats on every request or refresh cycle."""
     # A logger's own level replaces the root's, so none is set below the root's.
-    root_level = logging.getLogger().getEffectiveLevel()
+    root_level = logging.getLogger().level
     for name, level in QUIET_LOGGER_LEVELS.items():
         logging.getLogger(name).setLevel(max(level, root_level))
     # urllib3 warns on every request to a toolset configured with

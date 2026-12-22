@@ -34,8 +34,7 @@ def suppress_noisy_logs():
     # disable INFO logs from AWS (relevant when using bedrock)
     logging.getLogger("boto3").setLevel(logging.WARNING)
     logging.getLogger("botocore").setLevel(logging.WARNING)
-    # when running in --verbose mode we don't want to see DEBUG logs from these libraries
-    logging.getLogger("httpcore").setLevel(logging.INFO)
+    # when running in --verbose mode we don't want to see DEBUG logs from this library
     logging.getLogger("markdown_it").setLevel(logging.INFO)
     # suppress UserWarnings from the slack_sdk module
     warnings.filterwarnings("ignore", category=UserWarning, module="slack_sdk.*")

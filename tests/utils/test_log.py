@@ -154,3 +154,9 @@ def test_debug_logging_leaves_out_llm_request_bodies(debug_logging, call, marker
     suppress_noisy_third_party_logs()
     call()
     assert marker not in debug_logging.text
+
+
+def test_debug_logging_keeps_the_litellm_model_line(debug_logging):
+    suppress_noisy_third_party_logs()
+    _litellm_completion()
+    assert "LiteLLM completion() model= gpt-4o-mini" in debug_logging.text

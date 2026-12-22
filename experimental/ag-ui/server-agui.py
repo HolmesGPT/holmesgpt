@@ -102,7 +102,7 @@ def agui_chat(input_data: RunAgentInput, request: Request):
     accept_header = request.headers.get("accept", "")
     encoder = EventEncoder(accept=accept_header)
 
-    logging.debug(f"AG-UI context: {input_data.context}")
+    logging.debug(f"AG-UI context: {len(input_data.context)} items")
     logging.debug(f"AG-UI state: {input_data.state}")
     # Ignore front-end tool result messages. Not supported for now. Use chat history/context instead.
     if _is_tool_result_message(input_data):
