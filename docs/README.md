@@ -57,7 +57,7 @@ The documentation is configured via `mkdocs.yml` in the repository root:
 
 - **Source directory**: `docs/`
 - **Theme**: Material for MkDocs
-- **Navigation**: Defined by `.nav.yml` files in each `docs/` directory (awesome-nav)
+- **Navigation**: Defined in the `nav` section of mkdocs.yml
 
 ## File Organization
 
@@ -85,7 +85,7 @@ docs/
 
 ### Navigation
 
-To add a new page to the site navigation, add the page to the `.nav.yml` file in its directory (for example `docs/reference/.nav.yml`).
+To add a new page to the site navigation, edit the `nav` section in `mkdocs.yml`.
 
 ### Snippets
 
@@ -120,8 +120,8 @@ Files and directories are excluded from the build if they:
 - Check that linked files exist
 
 ### Missing Navigation
-- A page that its directory's `.nav.yml` neither lists nor matches with a glob is built but left out of the navigation
-- To show the page, list it in that file
+- Files not in `nav` will show warnings but won't be included in navigation
+- Add important pages to the `nav` section in mkdocs.yml
 
 ### Asset Loading
 - Place images in `docs/assets/`
