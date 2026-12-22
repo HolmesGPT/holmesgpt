@@ -634,6 +634,7 @@ class TestMaxSteps:
         assert first.kwargs["tools"] and FINAL_STEP_MESSAGE not in first.kwargs["messages"]
         assert last.kwargs["tools"] is None
         assert last.kwargs["messages"][-1] == FINAL_STEP_MESSAGE
+        assert _mock_limit.call_args.kwargs["messages"][-1] == FINAL_STEP_MESSAGE
         assert FINAL_STEP_MESSAGE not in result.messages
 
     @patch(LIMIT_PATCH, side_effect=_make_context_limiter_passthrough)

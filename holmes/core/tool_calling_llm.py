@@ -1320,14 +1320,21 @@ class ToolCallingLLM:
             tools = None if i == max_steps else tools
             tool_choice = "auto" if tools else None
 
-            compaction_start_event = check_compaction_needed(self.llm, messages, tools)
+            # Final step: tools are withheld, so tell the model to wrap up. Without this,
+            # models like Kimi emit their native tool-call markup as plain text and that
+            # garbage becomes the final answer. Included in the context limit but not
+            # persisted to `messages` below.
+            llm_messages = (
+                [*messages, FINAL_STEP_MESSAGE] if i == max_steps else messages
+            )
+            compaction_start_event = check_compaction_needed(self.llm, llm_messages, tools)
             if compaction_start_event:
                 yield compaction_start_event
 
             try:
                 with rate_limit_retry_scope(cancel_event=cancel_event):
                     limit_result = compact_if_necessary(
-                        llm=self.llm, messages=messages, tools=tools
+                        llm=self.llm, messages=llm_messages, tools=tools
                     )
             except CompactionInsufficientError as e:
                 yield from e.events
@@ -1336,7 +1343,8 @@ class ToolCallingLLM:
                 raise LLMInterruptedError() from e
 
             yield from limit_result.events
-            messages = limit_result.messages
+            llm_messages = limit_result.messages
+            messages = llm_messages[:-1] if i == max_steps else llm_messages
             metadata = metadata | limit_result.metadata
 
             # After compaction, emit a fresh token count so clients can update
@@ -1373,7 +1381,7 @@ class ToolCallingLLM:
                 guarded_tool_call_ids.update(limit_result.compaction_overflowing_tool_call_ids)
                 tool_calls = [call for call in tool_calls if call.get("tool_call_id") in guarded_tool_call_ids]
 
-            logging.debug(f"sending messages={messages}\n\ntools={tools}")
+            logging.debug(f"sending messages={llm_messages}\n\ntools={tools}")
 
             # Create a child gen_ai.chat span for each LLM call iteration.
             # The span is activated in context so httpx calls during completion()
@@ -1382,12 +1390,6 @@ class ToolCallingLLM:
               try:
                 _llm_call_start = time.time()
                 with rate_limit_retry_scope(cancel_event=cancel_event):
-                    # Final step: tools are withheld, so tell the model to wrap up. Without this,
-                    # models like Kimi emit their native tool-call markup as plain text and that
-                    # garbage becomes the final answer. Not persisted to `messages`.
-                    llm_messages = (
-                        messages + [FINAL_STEP_MESSAGE] if i == max_steps else messages
-                    )
                     full_response = self.llm.completion(
                         messages=parse_messages_tags(llm_messages),  # type: ignore
                         tools=tools,
