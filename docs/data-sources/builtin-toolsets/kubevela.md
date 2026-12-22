@@ -3,7 +3,7 @@
 This toolset provides access to KubeVela CLI commands for managing and troubleshooting applications built on the Open Application Model (OAM).
 
 !!! note "This cluster only"
-    This toolset reads only the cluster the Holmes agent runs in (or, outside a cluster, the kubeconfig's current context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+    This toolset reads only the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
 
 ## Prerequisites
 

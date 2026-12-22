@@ -74,7 +74,7 @@ HolmesGPT includes pre-built integrations for popular monitoring and observabili
 
 ### Kubernetes & Containers
 
-**Core Kubernetes access** — pick one read-only toolset, plus the remediation MCP if you need write actions. The built-in Kubernetes toolset covers only the cluster the agent runs in (or, outside a cluster, the kubeconfig's current context): for another cluster, run an agent there ([Cross-Cluster Tools](../cross-cluster-tools.md), requires the Robusta platform) or use [Kubernetes (MCP)](kubernetes-mcp.md#multiple-clusters-mounted-kubeconfig). For Amazon ECS, use [AWS (MCP)](aws.md).
+**Core Kubernetes access** — pick one read-only toolset, plus the remediation MCP if you need write actions. The built-in Kubernetes toolset covers only the cluster the agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context): for another cluster, run an agent there ([Cross-Cluster Tools](../cross-cluster-tools.md), requires the Robusta platform) or use [Kubernetes (MCP)](kubernetes-mcp.md#multiple-clusters-mounted-kubeconfig). For Amazon ECS, use [AWS (MCP)](aws.md).
 
 <div class="grid cards" markdown>
 
