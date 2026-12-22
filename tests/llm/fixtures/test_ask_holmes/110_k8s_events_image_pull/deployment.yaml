@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
       - name: processor
-        image: my-private-registry.io/data-processor:v2.5.0
+        image: my-private-registry.invalid/data-processor:v2.5.0
         imagePullPolicy: Always
         resources:
           requests:
