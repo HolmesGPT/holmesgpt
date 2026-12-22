@@ -1,17 +1,17 @@
 {{- /*
-Creates the remediation MCP token Secret at deploy time instead of rendering
+Creates the shared MCP token Secret at deploy time instead of rendering
 it: a rendered random token differs on every clusterless render (ArgoCD,
-`helm template`) and would roll both pods on each sync. ArgoCD runs this as a
-PreSync hook.
+`helm template`) and would roll every pod reading it on each sync. ArgoCD runs
+this as a PreSync hook.
 The Secret records auth.rotation; when the value changes, the hook replaces the
-token and restarts both Deployments. Rendering the value onto the Deployments
-is what makes Helm/ArgoCD run the hook for a rotation.
+token and restarts every Deployment reading it. Rendering the value onto the
+Deployments is what makes Helm/ArgoCD run the hook for a rotation.
 */ -}}
-{{- define "holmes.kubernetesRemediationMcp.authBootstrapName" -}}
-{{- printf "%s-k8s-remediation-mcp-auth-bootstrap" .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- define "holmes.mcpAuth.bootstrapName" -}}
+{{- printf "%s-mcp-auth-bootstrap" .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
-{{- define "holmes.kubernetesRemediationMcp.authBootstrapMetadata" -}}
-name: {{ include "holmes.kubernetesRemediationMcp.authBootstrapName" .ctx }}
+{{- define "holmes.mcpAuth.bootstrapMetadata" -}}
+name: {{ include "holmes.mcpAuth.bootstrapName" .ctx }}
 namespace: {{ .ctx.Release.Namespace }}
 labels:
   app.kubernetes.io/component: mcp-server-auth-bootstrap
@@ -25,22 +25,25 @@ annotations:
   {{- . | nindent 2 }}
   {{- end }}
 {{- end -}}
-{{- $k8s := .Values.mcpAddons.kubernetesRemediation }}
-{{- if and $k8s.enabled $k8s.auth.enabled (not $k8s.auth.existingSecret) }}
-{{- $name := include "holmes.kubernetesRemediationMcp.authBootstrapName" . }}
-{{- $secretName := include "holmes.kubernetesRemediationMcp.authSecretName" . }}
-{{- $legacySecretName := printf "%s-k8s-remediation-mcp-auth" .Release.Name }}
-{{- $deployments := list (printf "%s-holmes" .Release.Name) (printf "%s-k8s-remediation-mcp-server" .Release.Name) }}
+{{- include "holmes.mcpAuth.validate" . -}}
+{{- if and (include "holmes.mcpAuth.enabled" .) (not .Values.mcpAddons.auth.existingSecret) }}
+{{- $auth := .Values.mcpAddons.auth }}
+{{- $name := include "holmes.mcpAuth.bootstrapName" . }}
+{{- $secretName := include "holmes.mcpAuth.secretName" . }}
+{{- /* Secrets of earlier chart versions, read for their token on the first run:
+       the hook-created remediation token, then the chart-rendered one. */}}
+{{- $legacySecretNames := list (printf "%s-k8s-remediation-mcp-token" .Release.Name) (printf "%s-k8s-remediation-mcp-auth" .Release.Name) }}
+{{- $deployments := concat (list (printf "%s-holmes" .Release.Name)) (include "holmes.mcpAuth.addonDeployments" . | fromJsonArray) }}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  {{- include "holmes.kubernetesRemediationMcp.authBootstrapMetadata" (dict "ctx" . "weight" "-10") | nindent 2 }}
+  {{- include "holmes.mcpAuth.bootstrapMetadata" (dict "ctx" . "weight" "-10") | nindent 2 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  {{- include "holmes.kubernetesRemediationMcp.authBootstrapMetadata" (dict "ctx" . "weight" "-10") | nindent 2 }}
+  {{- include "holmes.mcpAuth.bootstrapMetadata" (dict "ctx" . "weight" "-10") | nindent 2 }}
 rules:
 # create cannot be scoped by resourceNames.
 - apiGroups: [""]
@@ -52,7 +55,7 @@ rules:
   verbs: ["get", "delete"]
 - apiGroups: [""]
   resources: ["secrets"]
-  resourceNames: [{{ $legacySecretName | quote }}]
+  resourceNames: {{ toJson $legacySecretNames }}
   verbs: ["get"]
 - apiGroups: ["apps"]
   resources: ["deployments"]
@@ -62,7 +65,7 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  {{- include "holmes.kubernetesRemediationMcp.authBootstrapMetadata" (dict "ctx" . "weight" "-10") | nindent 2 }}
+  {{- include "holmes.mcpAuth.bootstrapMetadata" (dict "ctx" . "weight" "-10") | nindent 2 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -75,7 +78,7 @@ subjects:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  {{- include "holmes.kubernetesRemediationMcp.authBootstrapMetadata" (dict "ctx" . "weight" "-5") | nindent 2 }}
+  {{- include "holmes.mcpAuth.bootstrapMetadata" (dict "ctx" . "weight" "-5") | nindent 2 }}
 spec:
   backoffLimit: 3
   activeDeadlineSeconds: 300
@@ -98,23 +101,23 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $k8s.nodeSelector }}
+      {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $k8s.tolerations }}
+      {{- with .Values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $k8s.affinity }}
+      {{- with .Values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
       - name: bootstrap
-        # The server image already ships kubectl and python.
-        image: "{{ $k8s.registry }}/{{ $k8s.image }}"
-        imagePullPolicy: {{ $k8s.imagePullPolicy | default "IfNotPresent" }}
+        # The Holmes image ships kubectl and python, and is pulled anyway.
+        image: "{{ .Values.registry }}/{{ .Values.image }}"
+        imagePullPolicy: {{ .Values.imagePullPolicy }}
         env:
         - name: HOME
           value: /tmp
@@ -122,12 +125,12 @@ spec:
           value: {{ .Release.Namespace | quote }}
         - name: SECRET_NAME
           value: {{ $secretName | quote }}
-        - name: LEGACY_SECRET_NAME
-          value: {{ $legacySecretName | quote }}
+        - name: LEGACY_SECRET_NAMES
+          value: {{ join " " $legacySecretNames | quote }}
         - name: DEPLOYMENTS
           value: {{ join " " $deployments | quote }}
         - name: ROTATION
-          value: {{ include "holmes.kubernetesRemediationMcp.authRotation" . | quote }}
+          value: {{ include "holmes.mcpAuth.rotation" . | quote }}
         - name: SECRET_LABELS
           value: {{ include "holmes.commonLabels" . | fromYaml | default dict | toJson | quote }}
         - name: SECRET_ANNOTATIONS
@@ -135,10 +138,9 @@ spec:
         command: ["python3", "-c"]
         args:
         - |
-          {{- .Files.Get "files/remediation_bootstrap.py" | trim | nindent 10 }}
-        # The server's resources, so namespace quotas that admit it admit this.
+          {{- .Files.Get "files/mcp_auth_bootstrap.py" | trim | nindent 10 }}
         resources:
-          {{- toYaml $k8s.resources | nindent 10 }}
+          {{- toYaml $auth.resources | nindent 10 }}
         securityContext:
           readOnlyRootFilesystem: true
           runAsNonRoot: true

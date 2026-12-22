@@ -360,6 +360,8 @@ For the most up-to-date list of vision-enabled models, see the [LiteLLM Vision D
 
 The `enable_tool_approval` field controls how HolmesGPT handles tools that require approval (e.g., bash commands not in the allow list, or commands that cannot be safely parsed).
 
+`enable_tool_approval`, `tool_decisions` and `user_id` are read only when the server runs with [`ENABLE_CHAT_API_TOOL_APPROVAL=true`](environment-variables.md#enable_chat_api_tool_approval). Otherwise they are ignored and requests behave as `enable_tool_approval: false`.
+
 **When `enable_tool_approval: true` (interactive clients):**
 
 The stream pauses and emits an `approval_required` event with the pending tool calls. The client must send a follow-up request with `tool_decisions` to approve or deny each tool call. See the [approval_required](#approval_required) event for details.

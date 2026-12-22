@@ -23,7 +23,7 @@ jobs:
       pull-requests: 'write'
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         fetch-depth: 0  # Full history so git describe can find the latest release tag
 
@@ -81,7 +81,7 @@ jobs:
 
     - name: Comment build started
       if: steps.fork_check.outputs.is_fork != 'true'
-      uses: actions/github-script@v7
+      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
       with:
         script: |
           const owner = context.repo.owner;
@@ -189,7 +189,7 @@ jobs:
           }
 
     # Registry auth - only for non-fork PRs (fork PRs don't have access to push anyway)
-    - uses: google-github-actions/auth@v2
+    - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
       if: steps.fork_check.outputs.is_fork != 'true'
       with:
         project_id: 'robusta-development'
@@ -197,7 +197,7 @@ jobs:
 
     - name: Set up gcloud CLI
       if: steps.fork_check.outputs.is_fork != 'true'
-      uses: google-github-actions/setup-gcloud@v2
+      uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
       with:
         project_id: robusta-development
 
@@ -206,14 +206,14 @@ jobs:
       run: gcloud auth configure-docker us-central1-docker.pkg.dev
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
     # For fork PRs: build only (no push, no registry tags)
     # For non-fork PRs: build and push to registry
     # Note: PR builds are x64-only for speed. Multi-arch builds happen on release.
     - name: Build Holmes Docker image (fork PR - no push)
       if: steps.fork_check.outputs.is_fork == 'true'
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: ./Dockerfile
@@ -224,7 +224,7 @@ jobs:
 
     - name: Build Holmes Operator Docker image (fork PR - no push)
       if: steps.fork_check.outputs.is_fork == 'true'
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: ./Dockerfile.operator
@@ -235,7 +235,7 @@ jobs:
 
     - name: Build and push Holmes Docker image
       if: steps.fork_check.outputs.is_fork != 'true'
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: ./Dockerfile
@@ -249,7 +249,7 @@ jobs:
 
     - name: Build and push Holmes Operator Docker image
       if: steps.fork_check.outputs.is_fork != 'true'
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: ./Dockerfile.operator
@@ -274,7 +274,7 @@ jobs:
 
     - name: Comment with image details
       if: always() && steps.fork_check.outputs.is_fork != 'true'
-      uses: actions/github-script@v7
+      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
       with:
         script: |
           const owner = context.repo.owner;

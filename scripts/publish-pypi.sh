@@ -33,7 +33,7 @@ fi
 # Ask for confirmation
 echo "This will:"
 echo "  1. Update version in holmes/__init__.py and pyproject.toml to $VERSION"
-echo "  2. Build and publish the package to PyPI"
+echo "  2. Build the package, check its files, and publish it to PyPI"
 echo "  3. Restore original files"
 echo ""
 read -p "Are you sure you want to publish version $VERSION to PyPI? (y/N): " -n 1 -r
@@ -44,22 +44,32 @@ if [[ ! $REPLY =~ ^[Yy]$ ]]; then
     exit 1
 fi
 
+# Keep the originals outside the repo: anything left in holmes/ would be packaged.
+backup=$(mktemp -d)
+cp holmes/__init__.py pyproject.toml "$backup/"
+restore() {
+    echo "Restoring original files..."
+    cp "$backup/__init__.py" holmes/__init__.py
+    cp "$backup/pyproject.toml" pyproject.toml
+    rm -rf "$backup"
+}
+trap restore EXIT
+
 # Update package version using sed (same as CI workflows)
 echo "Updating package version to $VERSION..."
-sed -i.bak 's/__version__ = .*/__version__ = "'$VERSION'"/g' holmes/__init__.py
-sed -i.bak 's/version = "0.0.0"/version = "'$VERSION'"/g' pyproject.toml
+sed 's/__version__ = .*/__version__ = "'$VERSION'"/g' "$backup/__init__.py" > holmes/__init__.py
+sed 's/version = "0.0.0"/version = "'$VERSION'"/g' "$backup/pyproject.toml" > pyproject.toml
 
 # Install dependencies (Poetry will use its own virtualenv)
 echo "Installing dependencies..."
 poetry install --no-root
 
-# Build and publish
-echo "Building and publishing to PyPI..."
-poetry publish --build -u __token__ -p $PYPI_TOKEN
+echo "Building..."
+rm -rf dist
+poetry build
+python3 scripts/check_package_files.py dist/*
 
-# Restore original files
-echo "Restoring original files..."
-mv holmes/__init__.py.bak holmes/__init__.py
-mv pyproject.toml.bak pyproject.toml
+echo "Publishing to PyPI..."
+poetry publish -u __token__ -p $PYPI_TOKEN
 
 echo "Successfully published HolmesGPT $VERSION to PyPI!"
