@@ -31,7 +31,7 @@ By default, only the toolsets that are **useful exclusively inside a cluster** a
 | `bash` | ✅ *(pre-approved commands only)* | commands that need approval are denied remotely |
 | Everything else | ❌ | opt-in via `expose_remotely: true` |
 
-A toolset can be exposed only if the executor's Holmes loads it and it is healthy there. Holmes in a cluster never loads a toolset meant for the Holmes CLI only, such as `cilium/core` or `inspektor-gadget/node`. A toolset whose prerequisite needs a program the Holmes image doesn't include, such as `oc` for the `openshift/*` toolsets or `vela` for `kubevela/core`, never becomes healthy with the standard image.
+A toolset can be exposed only if the executor's Holmes loads it and it is healthy there. Holmes in a cluster never loads a toolset meant for the Holmes CLI only, such as `cilium/core` or `inspektor-gadget/node`. A toolset whose prerequisite needs a program the Holmes image doesn't include, such as `oc` for the `openshift/*` toolsets or `vela` for `kubevela/core`, never becomes healthy with the standard image, so it is never exposed.
 
 `helm/core` can be exposed, but it needs a rule in Holmes's role that lets it read Secrets, where Helm stores its releases; the [Helm toolset page](builtin-toolsets/helm.md#configuration) shows the rule and how to narrow it. Remote callers can then read every Secret the rule covers, not only Helm's, through `kubernetes/core` and `bash`, which are exposed by default.
 
