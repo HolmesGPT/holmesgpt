@@ -32,6 +32,91 @@ jobs:
           ${{ secrets.MODEL_LIST_YAML }}
           EOF
 
+      # Registers each string value of the model list with the log filter.
+      - name: Register model list values with the log filter
+        shell: bash
+        run: |
+          python3 - << 'PY'
+          import json
+          import os
+          import re
+          from urllib.parse import parse_qsl, urlsplit
+
+          READABLE = re.compile(r"model|name|region|version|provider|deployment", re.I)
+          BY_NAME = re.compile(r"key|token|secret|password|credential|auth", re.I)
+
+
+          def leaves(node, key=""):
+              if isinstance(node, dict):
+                  for k, v in node.items():
+                      yield from leaves(v, str(k))
+              elif isinstance(node, list):
+                  for v in node:
+                      yield from leaves(v, key)
+              elif isinstance(node, str):
+                  yield key, node
+
+
+          def from_lines(text):
+              for line in text.splitlines():
+                  m = re.match(r"^\s*(?:-\s*)?([\w.-]+)\s*:\s*(.+?)\s*$", line)
+                  if not m:
+                      continue
+                  value = re.sub(r"^(?:[&!]\S+\s+)+", "", m.group(2).split(" #")[0].strip()).strip("'\"")
+                  if not re.fullmatch(r"[-+]?[\d.eE+-]+|true|false|null|~", value, re.I):
+                      yield m.group(1), value
+
+
+          def load(text):
+              try:
+                  import yaml
+
+                  return list(leaves(yaml.safe_load(text)))
+              except Exception:
+                  return list(from_lines(text))
+
+
+          def pick(key, value, out):
+              value = value.strip()
+              if not value or value.startswith(("{{", "os.environ")):
+                  return
+              try:
+                  parsed = json.loads(value)
+              except ValueError:
+                  parsed = None
+              if isinstance(parsed, (dict, list)):
+                  for k, v in leaves(parsed, key):
+                      pick(k, v, out)
+              lines = [part.strip() for part in value.splitlines() if part.strip()]
+              if len(lines) > 1:
+                  out.update(part for part in lines if len(part) >= 8)
+                  return
+              if "://" in value:
+                  parts = urlsplit(value)
+                  if parts.password:
+                      out.add(parts.password)
+                  out.update(v for _, v in parse_qsl(parts.query) if len(v) >= 8)
+              if len(value) < 8:
+                  return
+              if READABLE.search(key) and not BY_NAME.search(key):
+                  opaque = any(len(t) >= 32 and not re.search(r"[/.:]", t) for t in value.split())
+                  if not re.search(r"[@?=]", value) and not opaque:
+                      return
+              elif not BY_NAME.search(key) and len(value) < 16 and not re.search(r"\d", value):
+                  return
+              out.add(value)
+
+
+          def model_list_values(text):
+              out = set()
+              for key, value in load(text):
+                  pick(key, value, out)
+              return out
+          with open(os.environ.get("MODEL_LIST_FILE", "/tmp/model_list.yaml"), encoding="utf-8") as f:
+              for value in sorted(model_list_values(f.read())):
+                  print(f"::add-mask::{value}")
+          PY
+
       - name: Verify models
         uses: ./.github/actions/verify-models
         with:
