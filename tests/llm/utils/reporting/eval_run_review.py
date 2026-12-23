@@ -165,12 +165,11 @@ class SuspectTest:
     per_model: Dict[str, Tuple[int, int]]
 
 
-def suspect_tests(runs: List[EvalRun], ordered: bool = True) -> List[SuspectTest]:
+def suspect_tests(runs: List[EvalRun]) -> List[SuspectTest]:
     """Tests whose failure pattern points at the eval rather than the models.
 
     Only executed runs count. With one iteration the only signal is breadth:
     a test failing for at least half the models that ran it (two or more).
-    Pass ordered=False for runs whose iteration order is unknown (markdown reports).
     """
     single_iteration = iteration_count(runs) <= 1
     suspects = []
@@ -189,10 +188,10 @@ def suspect_tests(runs: List[EvalRun], ordered: bool = True) -> List[SuspectTest
             pattern = f"fails for {len(failing)}/{len(results)} models that ran it"
             results = {m: results[m] for m in failing}
         else:
-            first_only = sum(r[0] and not any(r[1:]) for r in results.values() if len(r) > 1) if ordered else 0
+            first_only = sum(r[0] and not any(r[1:]) for r in results.values() if len(r) > 1)
             if not any(any(r) for r in results.values()):
                 pattern = "fails for every model"
-            elif ordered and first_only * 2 >= len(results):
+            elif first_only * 2 >= len(results):
                 pattern = "passes only on first iteration (state decay?)"
             elif not any(all(r) for r in results.values()):
                 pattern = "no model passes every iteration"
@@ -307,9 +306,8 @@ def compare_with_baseline(
     baseline: Optional[List[EvalRun]],
     exclude_tests: Set[str],
     baseline_costs: Optional[Dict[str, float]] = None,
-    current_costs: Optional[Dict[str, float]] = None,
 ) -> List[ModelComparison]:
-    current_summary = summarize(current, exclude_tests, current_costs)
+    current_summary = summarize(current, exclude_tests)
     baseline_summary = summarize(baseline or [], exclude_tests, baseline_costs)
     regressions = find_regressions(current, baseline or [], exclude_tests)
     return [
@@ -355,8 +353,6 @@ def missing_from_braintrust(runs: Iterable[EvalRun], braintrust_root_span_ids: S
 
 _LINK = re.compile(r"\]\([^)]*\)")
 _CELL = re.compile(r"\[(\S+) \d+% \((\d+)/(\d+)\)\]([^|]*)")
-# A cell where no iteration produced an answer; it does not say how many there were.
-_CELL_NO_ANSWER = re.compile(r"\[?(\S+) -\]?(?: /|$)")
 _CELL_COST = re.compile(r"💰 \$([\d.]+)")
 _TOTAL_COST = re.compile(r"\$([\d.]+)")
 _STATUS_NOT_EXECUTED = {
@@ -407,20 +403,6 @@ def parse_markdown_report(text: str) -> Tuple[List[EvalRun], Dict[str, float]]:
         for row in detailed[1:]:
             test = _report_test_name(row[0])
             for model, cell in zip(models, row[1:]):
-                no_answer = None if _CELL.search(cell) else _CELL_NO_ANSWER.match(cell)
-                if no_answer:
-                    runs.append(
-                        EvalRun(
-                            test=test,
-                            model=model,
-                            nodeid=f"{test}-{model}-0",
-                            passed=False,
-                            not_executed=next(
-                                (v for k, v in _STATUS_NOT_EXECUTED.items() if no_answer.group(1).startswith(k)),
-                                NotExecuted.CRASH,
-                            ),
-                        )
-                    )
                 for status, passes, total, rest in _CELL.findall(cell):
                     passes_count, total_count = int(passes), int(total)
                     cost_match = _CELL_COST.search(rest)
