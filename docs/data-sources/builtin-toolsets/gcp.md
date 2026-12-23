@@ -160,7 +160,7 @@ mcpAddons:
       enabled: true
 ```
 
-If you grant IAM roles directly to the Kubernetes service account instead of binding it to a GCP service account, replace the annotation with `mcpAddons.gcp.workloadIdentity.enabled: true`. Either setting lets the GCP MCP pod reach the GKE metadata server.
+To grant IAM roles directly to the Kubernetes service account instead of using a GCP service account, follow [Google's guide](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/workload-identity#configure-authz-principals) in place of steps 3 and 4, and replace the annotation in step 5 with `mcpAddons.gcp.workloadIdentity.enabled: true`.
 
 ### Service Account Key
 
