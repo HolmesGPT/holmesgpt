@@ -30,8 +30,14 @@ METADATA_SERVER_RULE = {
             id="annotation",
         ),
         pytest.param({"workloadIdentity": {"enabled": True}}, True, id="flag"),
+        pytest.param({}, False, id="neither"),
         pytest.param(
-            {"serviceAccountKey": {"secretName": "gcp-sa-key"}}, False, id="key-secret"
+            {
+                "serviceAccountKey": {"secretName": "gcp-sa-key"},
+                "workloadIdentity": {"enabled": True},
+            },
+            False,
+            id="key-secret",
         ),
     ],
 )

@@ -389,8 +389,9 @@ mcpAddons:
   #
   # AUTHENTICATION (all three servers use the same credentials):
   # - On GKE, Workload Identity: bind the Kubernetes service account below to a GCP service
-  #   account and set its iam.gke.io/gcp-service-account annotation, or see workloadIdentity
-  #   below. With no key secret set, the servers get their credentials from the GKE metadata server.
+  #   account and set its iam.gke.io/gcp-service-account annotation. To grant IAM roles to the
+  #   Kubernetes service account directly, set workloadIdentity below instead. With no key
+  #   secret set, the servers get their credentials from the GKE metadata server.
   # - Anywhere else, a service account key: a Kubernetes secret holding key.json, named in
   #   serviceAccountKey.secretName below.
   # Setup steps for both: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/gcp/
@@ -415,9 +416,9 @@ mcpAddons:
       name: "gcp-mcp-sa"
       annotations: {}  # For GKE Workload Identity: iam.gke.io/gcp-service-account: "GSA_NAME@PROJECT_ID.iam.gserviceaccount.com"
 
-    # The network policy allows the GKE metadata server when the annotation above is set. Set this to
-    # true for Workload Identity without it: IAM roles granted directly to the Kubernetes service
-    # account, or an annotated service account that this chart does not create.
+    # With no key secret set, the network policy allows the GKE metadata server when the annotation
+    # above is set. Set this to true for Workload Identity without it: IAM roles granted directly to
+    # the Kubernetes service account, or an annotated service account that this chart does not create.
     workloadIdentity:
       enabled: false
 
