@@ -335,6 +335,11 @@ def responses():
         rsps.add_passthru("http://www.example.com")
         rsps.add_passthru("https://example.com")
         rsps.add_passthru("http://example.com")
+        # Mattermost is self-hosted at an arbitrary URL; allow the live
+        # integration tests to reach the instance under test.
+        mattermost_api_url = os.getenv("MATTERMOST_API_URL")
+        if mattermost_api_url:
+            rsps.add_passthru(mattermost_api_url.rstrip("/"))
         yield rsps
 
 

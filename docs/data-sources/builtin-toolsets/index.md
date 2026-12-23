@@ -55,6 +55,7 @@ HolmesGPT includes pre-built integrations for popular monitoring and observabili
 <div class="grid cards" markdown>
 
 -   [:material-ticket:{ .lg .middle } **ServiceNow**](servicenow.md)
+-   [:simple-mattermost:{ .lg .middle } **Mattermost**](mattermost.md)
 
 </div>
 
