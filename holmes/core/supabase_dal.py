@@ -17,7 +17,6 @@ from urllib.request import getproxies, proxy_bypass
 from uuid import uuid4
 
 import httpx
-import sentry_sdk
 import yaml  # type: ignore
 from cachetools import TTLCache  # type: ignore
 from postgrest._sync import request_builder as supabase_request_builder
@@ -147,7 +146,7 @@ class RobustaToken(BaseModel):
 # platform (surfaces as a connection reset during sign-in). Linked from the log
 # and exception so users can find the fix.
 FIREWALL_TROUBLESHOOTING_URL = (
-    "https://holmesgpt.dev/reference/troubleshooting/#firewall-blocking-robusta-platform"
+    "https://holmesgpt.dev/latest/reference/troubleshooting/#firewall-blocking-robusta-platform"
 )
 
 
@@ -338,7 +337,6 @@ class SupabaseDal:
             postgrest_client_timeout=SUPABASE_TIMEOUT_SECONDS,
             httpx_client=httpx_client,
         )
-        sentry_sdk.set_tag("db_url", self.url)
         self.__connect(options)
         ttl = int(os.environ.get("SAAS_SESSION_TOKEN_TTL_SEC", "82800"))  # 23 hours
         self.patch_postgrest_execute()
@@ -520,7 +518,7 @@ class SupabaseDal:
                         raise Exception(
                             "No robusta token provided to Holmes.\n"
                             "Please set a valid Robusta UI token.\n "
-                            "See https://holmesgpt.dev/ai-providers/ for instructions."
+                            "See https://holmesgpt.dev/latest/ai-providers/ for instructions."
                         )
                     env_replacement_token = get_env_replacement(token)
                     if env_replacement_token:
@@ -532,7 +530,7 @@ class SupabaseDal:
                             "Ensure your Helm chart or environment variables are set correctly.\n "
                             "If you store the token in a secret, you must also pass "
                             "the environment variable ROBUSTA_UI_TOKEN to Holmes.\n "
-                            "See https://holmesgpt.dev/data-sources/builtin-toolsets/robusta/ for instructions."
+                            "See https://holmesgpt.dev/latest/data-sources/builtin-toolsets/robusta/ for instructions."
                         )
                     try:
                         decoded = base64.b64decode(token)

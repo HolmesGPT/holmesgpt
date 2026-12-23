@@ -77,13 +77,15 @@ function extractCurrentRun(body) {
     return null;
   }
 
-  // Find where footer starts - look for any footer section (Legend, Re-run, or Valid markers)
+  // Find where footer starts - look for any footer section, including ones from earlier comment layouts
   const footerMarkers = [
     '<details>\n<summary>📖 <b>Legend</b>',
     '<details>\n<summary>🔄 <b>Re-run evals manually</b>',
+    '<details>\n<summary>🏷️ <b>PR labels</b>',
     '<details>\n<summary>🏷️ <b>Valid tags</b>',
     '<details>\n<summary>🏷️ <b>Valid markers</b>',
-    '\n---\n**Commands:**'
+    '\n---\n**Commands:**',
+    '\n---\n**CLI:**'
   ];
 
   // Find the earliest footer marker
@@ -157,7 +159,7 @@ const MAX_COMMENT_SIZE = 60000;
  * Automatically truncates history if approaching GitHub's 64KB comment limit
  * @param {string} currentContent - Current run's full content (before footer)
  * @param {Array<{summary: string, content: string}>} previousRuns - Previous runs to collapse
- * @param {string} footer - Footer content (legend, rerun instructions)
+ * @param {string} footer - Footer content (legend, PR labels, valid tags and models)
  * @param {number} maxHistory - Maximum number of historical runs to keep (default 5)
  * @returns {string} Complete comment body with identifier
  */
@@ -218,7 +220,6 @@ function buildParams(raw) {
     markers: raw.markers,
     filter: raw.filter,
     iterations: raw.iterations,
-    branch: raw.branch || '',
     displayBranch: raw.display_branch || '',
     runUrl: raw.run_url,
     prNumber: raw.pr_number ? parseInt(raw.pr_number, 10) : null,
@@ -312,27 +313,18 @@ function formatAsCodes(items) {
 }
 
 /**
- * Build re-run instructions footer for automatic runs
- * @param {Object} p - Parameters object with validMarkers
+ * Build the footer shown under eval comments (legend, PR labels, valid tags and models)
+ * @param {Object} p - Parameters object with validMarkers and validModels
  * @param {Object} context - GitHub context object
  * @param {Object} options - Options (includeLegend: boolean)
  * @returns {string} Markdown footer
  */
 function buildRerunFooter(p, context, options = {}) {
   const { includeLegend = false } = options;
-  const repoFullName = `${context.repo.owner}/${context.repo.repo}`;
-  const baseWorkflowUrl = `https://github.com/${repoFullName}/actions/workflows/eval-regression.yaml`;
-  const workflowUrl = p.displayBranch ? `${baseWorkflowUrl}?ref=${encodeURIComponent(p.displayBranch)}` : baseWorkflowUrl;
 
   // Format markers and models as comma-separated code-styled names
   const markersFormatted = formatAsCodes(p.validMarkers);
   const modelsFormatted = formatAsCodes(p.validModels);
-
-  // gh CLI command to run workflow from PR branch (include empty filter= for easy copy-paste)
-  // Note: workflow_dispatch uses 'filter' parameter name (maps to 'id' in /eval comments)
-  const ghCommand = p.displayBranch
-    ? `gh workflow run eval-regression.yaml --repo ${repoFullName} --ref ${p.displayBranch} -f markers=regression -f filter=`
-    : `gh workflow run eval-regression.yaml --repo ${repoFullName} -f markers=regression -f filter=`;
 
   let footer = '';
 
@@ -350,27 +342,8 @@ function buildRerunFooter(p, context, options = {}) {
       '</details>\n';
   }
 
-  footer += '\n<details>\n<summary>🔄 <b>Re-run evals manually</b></summary>\n\n' +
-    '> ⚠️ **Warning:** `/eval` comments always run using the **workflow from master**, not from this PR branch. ' +
-    'If you modified the GitHub Action (e.g., added secrets or env vars), those changes won\'t take effect.\n>\n' +
-    '> **To test workflow changes**, use the GitHub CLI or [Actions UI](' + workflowUrl + ') instead:\n>\n' +
-    '> ```\n> ' + ghCommand + '\n> ```\n\n' +
-    '---\n\n' +
-    '**Option 1: Comment on this PR** with `/eval`:\n\n' +
-    '```\n/eval\ntags: regression\n```\n\n' +
-    'Or with more options (one per line):\n\n' +
-    '```\n/eval\nmodel: gpt-4o\ntags: regression\nid: 09_crashpod\niterations: 5\n```\n\n' +
-    'Run evals on a different branch (e.g., master) for comparison:\n\n' +
-    '```\n/eval\nbranch: master\ntags: regression\n```\n\n' +
-    '| Option | Description |\n|--------|-------------|\n' +
-    '| `model` | Model(s) to test (default: same as automatic runs) |\n' +
-    '| `tags` | Pytest tags / markers (**no default - runs all tests!**) |\n' +
-    '| `id` | Eval ID / pytest -k filter (use `/list` to see valid eval names) |\n' +
-    '| `iterations` | Number of runs, max 10 |\n' +
-    '| `branch` | Run evals on a different branch (for cross-branch comparison) |\n\n' +
-    '**Quick re-run:** Use `/rerun` to re-run the most recent `/eval` on this PR with the same parameters.\n\n' +
-    `**Option 2: [Trigger via GitHub Actions UI](${workflowUrl})** → "Run workflow"\n\n` +
-    '**Option 3: Add PR labels** to include extra evals (applies to both automatic runs and `/eval` comments):\n\n' +
+  footer += '\n<details>\n<summary>🏷️ <b>PR labels</b></summary>\n\n' +
+    'Labels on the PR select the evals for runs started by adding a label:\n\n' +
     '| Label | Effect |\n|-------|--------|\n' +
     '| `evals-tag-<name>` | Run tests with tag `<name>` alongside regression |\n' +
     '| `evals-id-<name>` | Run a specific eval by test ID |\n' +
@@ -382,9 +355,7 @@ function buildRerunFooter(p, context, options = {}) {
     '\n</details>\n' +
     '\n<details>\n<summary>🤖 <b>Valid models</b></summary>\n\n' +
     modelsFormatted +
-    '\n</details>\n' +
-    '\n---\n**Commands:** `/eval` · `/rerun` · `/list`\n\n' +
-    '**CLI:** `' + ghCommand + '`\n';
+    '\n</details>\n';
 
   return footer;
 }

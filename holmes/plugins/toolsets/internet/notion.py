@@ -262,7 +262,7 @@ class NotionToolset(InternetBaseToolset):
             name="notion",
             description="Fetch notion webpages",
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/notion.svg",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/notion/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/notion/",
             tools=[
                 FetchNotion(self),
             ],

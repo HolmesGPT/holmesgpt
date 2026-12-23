@@ -53,7 +53,7 @@ class KubernetesLogsToolset(Toolset):
         super().__init__(
             name="kubernetes/logs",
             description="Read Kubernetes pod logs using a unified API",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/kubernetes/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/kubernetes/",
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/kubernetes.svg",
             prerequisites=[prerequisite],
             enabled=True,

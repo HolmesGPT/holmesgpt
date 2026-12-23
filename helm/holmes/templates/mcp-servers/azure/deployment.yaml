@@ -63,7 +63,7 @@ metadata:
     app.kubernetes.io/component: mcp-server
     app.kubernetes.io/part-of: holmes
     {{- include "holmes.commonLabels" . | nindent 4 }}
-  {{- with (include "holmes.commonAnnotations" .) }}
+  {{- with (include "holmes.mcpAuth.deploymentAnnotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -91,6 +91,9 @@ spec:
           {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ .Values.mcpAddons.azure | toYaml | sha256sum }}
+        {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       {{- if or .Values.mcpAddons.azure.serviceAccount.create .Values.mcpAddons.azure.serviceAccount.name }}
       serviceAccountName: {{ .Values.mcpAddons.azure.serviceAccount.name }}
@@ -104,9 +107,9 @@ spec:
           - "--transport"
           - "streamable-http"
           - "--host"
-          - "0.0.0.0"
+          - "127.0.0.1"
           - "--port"
-          - "8000"
+          - "8001"
           {{- if .Values.mcpAddons.azure.config.readOnlyMode }}
           - "--readonly"
           {{- end }}
@@ -124,6 +127,10 @@ spec:
           protocol: TCP
 
         env:
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
+        # The probes below call /health, which the image serves without the token.
+        - name: MCP_AUTH_OPEN_PATHS
+          value: "/health"
         - name: AZURE_TENANT_ID
           valueFrom:
             configMapKeyRef:
