@@ -415,6 +415,12 @@ mcpAddons:
       name: "gcp-mcp-sa"
       annotations: {}  # For GKE Workload Identity: iam.gke.io/gcp-service-account: "GSA_NAME@PROJECT_ID.iam.gserviceaccount.com"
 
+    # The network policy allows the GKE metadata server when the annotation above is set. Set this to
+    # true for Workload Identity without it: IAM roles granted directly to the Kubernetes service
+    # account, or an annotated service account that this chart does not create.
+    workloadIdentity:
+      enabled: false
+
     # Container registry for GCP MCP images
     # Build images from: https://github.com/robusta-dev/holmes-mcp-integrations/tree/master/servers/gcp
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"

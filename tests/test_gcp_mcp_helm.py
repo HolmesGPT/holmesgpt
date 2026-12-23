@@ -23,7 +23,8 @@ METADATA_SERVER_RULE = {
 @pytest.mark.parametrize(
     "gcp_values, has_rule",
     [
-        pytest.param(WORKLOAD_IDENTITY, True, id="workload-identity"),
+        pytest.param(WORKLOAD_IDENTITY, True, id="annotation"),
+        pytest.param({"workloadIdentity": {"enabled": True}}, True, id="flag"),
         pytest.param(
             {"serviceAccountKey": {"secretName": "gcp-sa-key"}}, False, id="key-secret"
         ),
