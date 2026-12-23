@@ -53,56 +53,45 @@ def gh_api(path: str) -> bytes:
 
 
 def download_results(run_id: str, repo: str) -> Path:
-    """Fetch the run's results from its eval-results-<run_id> artifact (cached).
-
-    Returns eval_results.json when the artifact has one, otherwise the run's
-    markdown report, which carries status and cost per run only.
-    """
-    cache = Path(tempfile.gettempdir()) / "review-eval-run" / run_id
-    for cached in (cache / RESULTS_FILE, cache / "report.md"):
-        if cached.exists():
-            return cached
+    """Fetch eval_results.json from the run's eval-results-<run_id> artifact (cached)."""
+    target = Path(tempfile.gettempdir()) / "review-eval-run" / run_id / RESULTS_FILE
+    if target.exists():
+        return target
     artifacts = json.loads(gh_api(f"repos/{repo}/actions/runs/{run_id}/artifacts"))["artifacts"]
     artifact = next((a for a in artifacts if a["name"] == f"eval-results-{run_id}"), None)
     if not artifact or artifact.get("expired"):
         names = ", ".join(a["name"] for a in artifacts) or "none"
         sys.exit(f"Run {run_id} has no unexpired eval-results-{run_id} artifact (artifacts: {names})")
     with zipfile.ZipFile(io.BytesIO(gh_api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"))) as archive:
-        names = archive.namelist()
-        member = next((n for n in names if Path(n).name == RESULTS_FILE), None)
-        target = cache / RESULTS_FILE
-        if not member:
-            reports = sorted(n for n in names if Path(n).name.startswith("results_") and n.endswith(".md"))
-            member, target = (reports[-1] if reports else None), cache / "report.md"
+        member = next((n for n in archive.namelist() if Path(n).name == RESULTS_FILE), None)
         if not member:
             sys.exit(
-                f"The eval-results-{run_id} artifact has neither {RESULTS_FILE} nor a results_*.md report. "
-                f"Pass a path to the {RESULTS_FILE} written by a local run of the same benchmark."
+                f"The eval-results-{run_id} artifact has no {RESULTS_FILE}: CI runs keep the markdown report only. "
+                f"Read that report for the run's summary, or pass a path to the {RESULTS_FILE} "
+                "written by a local run of the same benchmark."
             )
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(archive.read(member))
     return target
 
 
-def load_runs(source: str, repo: str) -> Tuple[List[EvalRun], Optional[str], Dict[str, float], bool]:
+def load_runs(source: str, repo: str) -> Tuple[List[EvalRun], Optional[str], Dict[str, float]]:
     """Runs from eval_results.json, a GitHub run id or a committed markdown report.
 
-    Also returns the run id (when given one), per-model total costs that
-    override the per-run sum (markdown reports round per-run cost to cents),
-    and whether the runs come from a markdown report.
+    Also returns the run id (when given one) and per-model total costs that
+    override the per-run sum (markdown reports round per-run cost to cents).
     """
     path = Path(source)
     run_id = source if source.isdigit() and not path.exists() else None
     if run_id:
         path = download_results(run_id, repo)
     if path.suffix == ".md":
-        text = path.read_text()
-        runs, total_costs = parse_markdown_report(text)
-        if not runs and "## Detailed Raw Results" not in text:
+        runs, total_costs = parse_markdown_report(path.read_text())
+        if not runs:
             sys.exit(f"{path} has no Detailed Raw Results table")
-        return runs, run_id, total_costs, True
+        return runs, run_id, total_costs
     with open(path) as f:
-        return parse_results(json.load(f)), run_id, {}, False
+        return parse_results(json.load(f)), run_id, {}
 
 
 def fetch_braintrust_events(experiment_name: str) -> List[Dict[str, Any]]:
@@ -239,11 +228,11 @@ def print_skill_check_failures(runs: List[EvalRun]) -> None:
         print(f"| {run.test} | {run.model} | {reason} | {judge} | {'; '.join(run.suggested_skills) or '-'} |")
 
 
-def print_suspect_tests(runs: List[EvalRun], ordered: bool = True) -> None:
+def print_suspect_tests(runs: List[EvalRun]) -> None:
     iterations = iteration_count(runs)
     print(f"\n## Suspect tests ({iterations} iteration{'s' if iterations != 1 else ''} per test)\n")
     print("| Test | Pattern | Per-model passes (executed runs) |\n|---|---|---|")
-    for suspect in suspect_tests(runs, ordered):
+    for suspect in suspect_tests(runs):
         counts = ", ".join(f"{m} {p}/{n}" for m, (p, n) in suspect.per_model.items())
         print(f"| {suspect.test} | {suspect.pattern} | {counts} |")
 
@@ -324,44 +313,30 @@ def main() -> None:
     args = parser.parse_args()
 
     exclude = {t.strip() for t in args.exclude_tests.split(",") if t.strip()}
-    runs, run_id, current_costs, from_markdown = load_runs(args.results, args.repo)
-    baseline_runs, _, baseline_costs, _ = (
-        load_runs(args.baseline, args.repo) if args.baseline else (None, None, {}, False)
-    )
+    runs, run_id, _ = load_runs(args.results, args.repo)
+    baseline_runs, _, baseline_costs = load_runs(args.baseline, args.repo) if args.baseline else (None, None, {})
     grouped = group_runs(runs)
     models = {r.model for r in runs}
     print(
         f"# {args.results}: {len(runs)} runs ({len(models)} models × {len(grouped)} tests, "
         f"{iteration_count(runs)} iteration(s))"
     )
-    if from_markdown:
-        print(
-            "NOTE: read from a markdown report, which holds per-test totals only. Counts cover executed runs; "
-            "attempts that never produced an answer are not included unless a whole cell had none. "
-            "Not available from this source: iteration order, skill-check failures, token counts, answers, "
-            "Braintrust coverage, trace links and tool spans."
-        )
-        if not runs:
-            print("The report's Detailed Raw Results table has no executed runs.")
 
-    # Markdown-derived runs carry no span ids, so nothing fetched could be matched to them.
-    events = None if args.no_braintrust or from_markdown else load_braintrust(args.braintrust, runs, run_id)
+    events = None if args.no_braintrust else load_braintrust(args.braintrust, runs, run_id)
     evals = [e for e in events or [] if (e.get("span_attributes") or {}).get("type") == "eval"]
     tools = [e for e in events or [] if (e.get("span_attributes") or {}).get("type") == "tool"]
     bt_roots = {e["root_span_id"] for e in evals}
     if events is not None:
         print_braintrust_coverage(runs, bt_roots)
 
-    comparisons = compare_with_baseline(runs, baseline_runs, exclude, baseline_costs, current_costs)
+    comparisons = compare_with_baseline(runs, baseline_runs, exclude, baseline_costs)
     print_pass_rates(comparisons, exclude, baseline_runs is not None)
     if baseline_runs is not None:
         print_regressions(comparisons, {r.model for r in baseline_runs})
     print_not_executed(runs)
-    if not from_markdown:
-        print_skill_check_failures(runs)
-    print_suspect_tests(runs, ordered=not from_markdown)
-    if not from_markdown:
-        print_cache_table(runs, args.min_cache)
+    print_skill_check_failures(runs)
+    print_suspect_tests(runs)
+    print_cache_table(runs, args.min_cache)
     if events is not None:
         print_tool_errors(runs, tools)
     if args.model:
