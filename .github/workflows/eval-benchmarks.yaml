@@ -142,10 +142,11 @@ jobs:
       - name: Register model list values with the log filter
         shell: bash
         run: |
-          python3 - << 'PY'
+          python3 -I - << 'PY'
           import json
           import os
           import re
+          import sys
           from urllib.parse import parse_qsl, urlsplit
 
           READABLE = re.compile(r"model|name|region|version|provider|deployment", re.I)
@@ -163,23 +164,13 @@ jobs:
                   yield key, node
 
 
-          def from_lines(text):
-              for line in text.splitlines():
-                  m = re.match(r"^\s*(?:-\s*)?([\w.-]+)\s*:\s*(.+?)\s*$", line)
-                  if not m:
-                      continue
-                  value = re.sub(r"^(?:[&!]\S+\s+)+", "", m.group(2).split(" #")[0].strip()).strip("'\"")
-                  if not re.fullmatch(r"[-+]?[\d.eE+-]+|true|false|null|~", value, re.I):
-                      yield m.group(1), value
-
-
-          def load(text):
+          def url_parts(value):
               try:
-                  import yaml
-
-                  return list(leaves(yaml.safe_load(text)))
-              except Exception:
-                  return list(from_lines(text))
+                  parts = urlsplit(value)
+                  inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+              except ValueError:
+                  inner = []
+              return {part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8}
 
 
           def pick(key, value, out):
@@ -198,12 +189,7 @@ jobs:
                   out.update(part for part in lines if len(part) >= 8)
                   return
               if "://" in value:
-                  try:
-                      parts = urlsplit(value)
-                      inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
-                  except ValueError:
-                      inner = []
-                  out.update(part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8)
+                  out.update(url_parts(value))
               if len(value) < 8:
                   return
               if READABLE.search(key) and not BY_NAME.search(key):
@@ -216,14 +202,23 @@ jobs:
 
 
           def model_list_values(text):
+              import yaml
+
               out = set()
-              for key, value in load(text):
+              for key, value in leaves(yaml.safe_load(text)):
                   pick(key, value, out)
               return out
-          with open(os.environ.get("MODEL_LIST_FILE", "/tmp/model_list.yaml"), encoding="utf-8") as f:
-              for value in sorted(model_list_values(f.read())):
-                  if "\n" not in value and "\r" not in value:  # one command per line
-                      print(f"::add-mask::{value}")
+
+
+          try:
+              with open(os.environ.get("MODEL_LIST_FILE", "/tmp/model_list.yaml"), encoding="utf-8") as f:
+                  values = model_list_values(f.read())
+          except Exception as error:  # the job stops when nothing could be registered
+              print(f"::error title=Model list not read::The model list values could not be registered ({type(error).__name__}).")
+              sys.exit(1)
+          for value in sorted(values):
+              if "\n" not in value and "\r" not in value:  # one command per line
+                  print(f"::add-mask::{value}")
           PY
 
       - name: Verify models

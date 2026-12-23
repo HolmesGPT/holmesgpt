@@ -5,6 +5,7 @@ Runs the step's script from each workflow file against a made-up model list.
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,8 +13,12 @@ import yaml
 
 STEP = "Register model list values with the log filter"
 WORKFLOW_DIR = Path(__file__).parent.parent / ".github" / "workflows"
-# Every workflow that writes the model list file has the step.
-WORKFLOWS = sorted(p.stem for p in WORKFLOW_DIR.glob("*.yaml") if "/tmp/model_list.yaml" in p.read_text())
+# Every workflow that writes the model list file has the step: these by name, and any other found by its text.
+REQUIRED_WORKFLOWS = {"eval-benchmarks", "eval-regression", "verify-models"}
+WORKFLOWS = sorted(
+    REQUIRED_WORKFLOWS
+    | {p.stem for p in WORKFLOW_DIR.glob("*.yaml") if "model_list.yaml" in p.read_text() or "MODEL_LIST_YAML" in p.read_text()}
+)
 
 MODEL_LIST = """
 defaults: &defaults
@@ -71,17 +76,30 @@ NOT_REGISTERED = [
 ]
 
 
+def _steps(workflow: str):
+    jobs = yaml.safe_load((WORKFLOW_DIR / f"{workflow}.yaml").read_text())["jobs"]
+    return [(job_name, step) for job_name, job in jobs.items() for step in job["steps"]]
+
+
 def _step_script(workflow: str) -> str:
-    path = WORKFLOW_DIR / f"{workflow}.yaml"
-    jobs = yaml.safe_load(path.read_text())["jobs"]
-    scripts = [
-        step["run"]
-        for job in jobs.values()
-        for step in job["steps"]
-        if step.get("name") == STEP
-    ]
+    scripts = [step["run"] for _, step in _steps(workflow) if step.get("name") == STEP]
     assert len(scripts) == 1
     return scripts[0]
+
+
+def _run(workflow: str, model_list: Path):
+    return subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", _step_script(workflow)],
+        capture_output=True,
+        text=True,
+        env={
+            # python3 is the interpreter running the tests, which has PyYAML.
+            "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+            "MODEL_LIST_FILE": str(model_list),
+        },
+        stdin=subprocess.DEVNULL,
+        timeout=60,
+    )
 
 
 @pytest.mark.parametrize("workflow", WORKFLOWS)
@@ -89,14 +107,7 @@ def test_step_registers_string_values_only(workflow, tmp_path):
     model_list = tmp_path / "model_list.yaml"
     model_list.write_text(MODEL_LIST)
 
-    result = subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", _step_script(workflow)],
-        capture_output=True,
-        text=True,
-        env={**os.environ, "MODEL_LIST_FILE": str(model_list)},
-        stdin=subprocess.DEVNULL,
-        timeout=60,
-    )
+    result = _run(workflow, model_list)
 
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
@@ -108,6 +119,38 @@ def test_step_registers_string_values_only(workflow, tmp_path):
         assert unexpected not in values
 
 
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_step_stops_the_job_when_the_list_cannot_be_read(workflow, tmp_path):
+    model_list = tmp_path / "model_list.yaml"
+    model_list.write_text("models:\n  first: [value-in-unclosed-list-0014\n")
+
+    result = _run(workflow, model_list)
+
+    assert result.returncode != 0
+    assert "value-in-unclosed-list-0014" not in result.stdout + result.stderr
+
+
 def test_all_workflows_use_the_same_script():
-    assert len(WORKFLOWS) >= 3
+    assert REQUIRED_WORKFLOWS <= set(WORKFLOWS)
     assert len({_step_script(workflow) for workflow in WORKFLOWS}) == 1
+    assert "python3 -I - " in _step_script(WORKFLOWS[0])
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_step_comes_before_any_other_step_that_gets_the_model_list(workflow):
+    """Only the step that writes the file may come before the registration step."""
+    by_job = {}
+    for job_name, step in _steps(workflow):
+        by_job.setdefault(job_name, []).append(step)
+    checked = 0
+    for steps in by_job.values():
+        names = [step.get("name") for step in steps]
+        if STEP not in names:
+            assert not any("model_list" in str(step).lower() for step in steps)
+            continue
+        position = names.index(STEP)
+        earlier = [step for step in steps[:position] if "model_list" in str(step).lower()]
+        assert [step.get("name") for step in earlier] == ["Create model list file"]
+        assert names[position - 1] == "Create model list file"
+        checked += 1
+    assert checked == 1
