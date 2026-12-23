@@ -6,12 +6,8 @@ tool spans, because it drops rows.
 """
 
 import argparse
-import io
 import json
-import subprocess
 import sys
-import tempfile
-import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -38,60 +34,28 @@ from tests.llm.utils.reporting.eval_run_review import (  # noqa: E402
     suspect_tests,
 )
 
-DEFAULT_REPO = "HolmesGPT/holmesgpt"
-RESULTS_FILE = "eval_results.json"
-
-
 # --- Inputs -----------------------------------------------------------------
 
 
-def gh_api(path: str) -> bytes:
-    result = subprocess.run(["gh", "api", path], capture_output=True)
-    if result.returncode != 0:
-        sys.exit(f"gh api {path} failed: {result.stderr.decode(errors='replace').strip()}")
-    return result.stdout
+def load_runs(source: str) -> Tuple[List[EvalRun], Dict[str, float]]:
+    """Runs from an eval_results.json file or a committed markdown report.
 
-
-def download_results(run_id: str, repo: str) -> Path:
-    """Fetch eval_results.json from the run's eval-results-<run_id> artifact (cached)."""
-    target = Path(tempfile.gettempdir()) / "review-eval-run" / run_id / RESULTS_FILE
-    if target.exists():
-        return target
-    artifacts = json.loads(gh_api(f"repos/{repo}/actions/runs/{run_id}/artifacts"))["artifacts"]
-    artifact = next((a for a in artifacts if a["name"] == f"eval-results-{run_id}"), None)
-    if not artifact or artifact.get("expired"):
-        names = ", ".join(a["name"] for a in artifacts) or "none"
-        sys.exit(f"Run {run_id} has no unexpired eval-results-{run_id} artifact (artifacts: {names})")
-    with zipfile.ZipFile(io.BytesIO(gh_api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"))) as archive:
-        member = next((n for n in archive.namelist() if Path(n).name == RESULTS_FILE), None)
-        if not member:
-            sys.exit(
-                f"The eval-results-{run_id} artifact has no {RESULTS_FILE}: CI runs keep the markdown report only. "
-                f"Read that report for the run's summary, or pass a path to the {RESULTS_FILE} "
-                "written by a local run of the same benchmark."
-            )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(archive.read(member))
-    return target
-
-
-def load_runs(source: str, repo: str) -> Tuple[List[EvalRun], Optional[str], Dict[str, float]]:
-    """Runs from eval_results.json, a GitHub run id or a committed markdown report.
-
-    Also returns the run id (when given one) and per-model total costs that
-    override the per-run sum (markdown reports round per-run cost to cents).
+    Also returns per-model total costs that override the per-run sum
+    (markdown reports round per-run cost to cents).
     """
     path = Path(source)
-    run_id = source if source.isdigit() and not path.exists() else None
-    if run_id:
-        path = download_results(run_id, repo)
+    if not path.is_file():
+        sys.exit(
+            f"{source} is not a file. Pass the eval_results.json written by a local run of the benchmark, "
+            "or a committed markdown report."
+        )
     if path.suffix == ".md":
         runs, total_costs = parse_markdown_report(path.read_text())
         if not runs:
             sys.exit(f"{path} has no Detailed Raw Results table")
-        return runs, run_id, total_costs
+        return runs, total_costs
     with open(path) as f:
-        return parse_results(json.load(f)), run_id, {}
+        return parse_results(json.load(f)), {}
 
 
 def fetch_braintrust_events(experiment_name: str) -> List[Dict[str, Any]]:
@@ -119,12 +83,12 @@ def fetch_braintrust_events(experiment_name: str) -> List[Dict[str, Any]]:
     return events
 
 
-def load_braintrust(source: Optional[str], runs: List[EvalRun], run_id: Optional[str]) -> Optional[List[Dict[str, Any]]]:
+def load_braintrust(source: Optional[str], runs: List[EvalRun]) -> Optional[List[Dict[str, Any]]]:
     """Events from a cached JSON list, an experiment name/run id, or the report's experiment."""
     if source and Path(source).is_file():
         with open(source) as f:
             return json.load(f)
-    name = source or next((r.experiment for r in runs if r.experiment), None) or run_id
+    name = source or next((r.experiment for r in runs if r.experiment), None)
     if name and name.isdigit():
         name = f"ci-benchmark-{name}"
     if not name:
@@ -291,10 +255,10 @@ def print_model_failures(runs: List[EvalRun], tools: List[Dict[str, Any]], bt_ro
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("results", help="Path to eval_results.json, or a GitHub run id (downloads its artifact)")
+    parser.add_argument("results", help="Path to the eval_results.json of a local run, or a markdown report")
     parser.add_argument(
         "--baseline",
-        help="Baseline eval_results.json, GitHub run id, or committed markdown report",
+        help="Baseline eval_results.json or committed markdown report",
     )
     parser.add_argument(
         "--exclude-tests",
@@ -307,14 +271,13 @@ def main() -> None:
         "(default: the experiment named in the report)",
     )
     parser.add_argument("--no-braintrust", action="store_true", help="Skip Braintrust entirely")
-    parser.add_argument("--repo", default=DEFAULT_REPO)
     parser.add_argument("--min-cache", type=float, default=50)
     parser.add_argument("--model", help="Dump every failure for this model")
     args = parser.parse_args()
 
     exclude = {t.strip() for t in args.exclude_tests.split(",") if t.strip()}
-    runs, run_id, _ = load_runs(args.results, args.repo)
-    baseline_runs, _, baseline_costs = load_runs(args.baseline, args.repo) if args.baseline else (None, None, {})
+    runs, _ = load_runs(args.results)
+    baseline_runs, baseline_costs = load_runs(args.baseline) if args.baseline else (None, {})
     grouped = group_runs(runs)
     models = {r.model for r in runs}
     print(
@@ -322,7 +285,7 @@ def main() -> None:
         f"{iteration_count(runs)} iteration(s))"
     )
 
-    events = None if args.no_braintrust else load_braintrust(args.braintrust, runs, run_id)
+    events = None if args.no_braintrust else load_braintrust(args.braintrust, runs)
     evals = [e for e in events or [] if (e.get("span_attributes") or {}).get("type") == "eval"]
     tools = [e for e in events or [] if (e.get("span_attributes") or {}).get("type") == "tool"]
     bt_roots = {e["root_span_id"] for e in evals}
