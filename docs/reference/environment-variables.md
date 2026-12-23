@@ -491,6 +491,8 @@ Controls the logging verbosity of HolmesGPT.
 **Values:** `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`
 **Default:** `INFO`
 
+`DEBUG` does not log the full requests sent to the LLM (system prompt, conversation history and tool definitions). To inspect the messages of completed LLM calls, export traces to [Langfuse](opentelemetry.md#langfuse).
+
 **Example:**
 ```bash
 export LOG_LEVEL="DEBUG"
