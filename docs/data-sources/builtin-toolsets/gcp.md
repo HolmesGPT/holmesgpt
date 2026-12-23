@@ -145,7 +145,8 @@ mcpAddons:
       name: gcp-mcp-sa
       annotations:
         iam.gke.io/gcp-service-account: "holmes-gcp-mcp@PROJECT_ID.iam.gserviceaccount.com"
-    # On GKE Standard, uncomment to keep the pod on node pools with Workload Identity, so it uses the service account above. Autopilot rejects it.
+    # GKE Standard only (Autopilot rejects this selector): uncomment to run the pod on node pools
+    # with Workload Identity, so it uses the service account above.
     # nodeSelector:
     #   iam.gke.io/gke-metadata-server-enabled: "true"
     # Optional: defaults when user doesn't specify. Holmes can query any project the SA has access to.
