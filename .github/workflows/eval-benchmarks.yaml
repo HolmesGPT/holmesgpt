@@ -250,7 +250,6 @@ jobs:
           import json
           import os
           import re
-          import secrets
           import shutil
           import subprocess
           import sys
@@ -439,9 +438,9 @@ jobs:
                   f.write(f"clean={'true' if clean else 'false'}\n")
                   f.write(f"empty={'true' if empty else 'false'}\n")
                   for name, text in (texts or {}).items():
-                      mark = "END_" + secrets.token_hex(16)
+                      mark = "END_" + os.urandom(16).hex()
                       while mark in text:
-                          mark = "END_" + secrets.token_hex(16)
+                          mark = "END_" + os.urandom(16).hex()
                       f.write(f"{name}<<{mark}\n{text}\n{mark}\n")
 
 
