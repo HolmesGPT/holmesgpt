@@ -8,6 +8,13 @@ import pytest
 import yaml
 
 HELM_DIR = Path(__file__).resolve().parents[1] / "helm" / "holmes"
+ANNOTATION = {
+    "serviceAccount": {
+        "annotations": {
+            "iam.gke.io/gcp-service-account": "holmes@example.iam.gserviceaccount.com"
+        }
+    }
+}
 METADATA_SERVER_RULE = {
     "to": [{"ipBlock": {"cidr": "169.254.169.254/32"}}],
     "ports": [{"protocol": "TCP", "port": 80}, {"protocol": "TCP", "port": 8080}],
@@ -18,22 +25,13 @@ METADATA_SERVER_RULE = {
 @pytest.mark.parametrize(
     "gcp_values, has_rule",
     [
-        pytest.param(
-            {
-                "serviceAccount": {
-                    "annotations": {
-                        "iam.gke.io/gcp-service-account": "holmes@example.iam.gserviceaccount.com"
-                    }
-                }
-            },
-            True,
-            id="annotation",
-        ),
+        pytest.param(ANNOTATION, True, id="annotation"),
         pytest.param({"workloadIdentity": {"enabled": True}}, True, id="flag"),
         pytest.param({}, False, id="neither"),
         pytest.param(
             {
                 "serviceAccountKey": {"secretName": "gcp-sa-key"},
+                **ANNOTATION,
                 "workloadIdentity": {"enabled": True},
             },
             False,
