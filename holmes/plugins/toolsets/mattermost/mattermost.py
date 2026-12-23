@@ -147,6 +147,13 @@ class MattermostConfig(ToolsetConfig):
         parsed = urlparse(value)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise ValueError("api_url must be an http(s) URL with a hostname")
+        if parsed.username or parsed.password:
+            # Credentials in the URL would be echoed in connection errors;
+            # authentication is via bot_token only.
+            raise ValueError(
+                "api_url must not contain a username or password; "
+                "use bot_token for authentication"
+            )
         if parsed.scheme == "http" and not cls._is_private_host(parsed.hostname):
             raise ValueError(
                 "api_url must use https for public hosts so the bot token "
@@ -214,9 +221,10 @@ class MattermostToolset(Toolset):
         for secret in secrets:
             if secret:
                 text = text.replace(secret, "[redacted]")
-        # Belt and braces: strip any Authorization header value that an
-        # underlying library may have embedded in an exception message.
-        return re.sub(r"(Bearer\s+)\S+", r"\1[redacted]", text)
+        # Belt and braces: strip any Authorization header value or URL
+        # userinfo that an underlying library/server may have embedded.
+        text = re.sub(r"(Bearer\s+)\S+", r"\1[redacted]", text)
+        return re.sub(r"(://)[^/@\s]+@", r"\1[redacted]@", text)
 
     def _safe_error_text(self, error: Exception) -> str:
         token = None
@@ -232,7 +240,10 @@ class MattermostToolset(Toolset):
         except Exception as e:
             # Pydantic errors echo the offending input value, which may be
             # the bot token; never surface it.
-            detail = self._redact(str(e), config.get("bot_token"))
+            url_password = None
+            if isinstance(config.get("api_url"), str):
+                url_password = urlparse(config["api_url"]).password
+            detail = self._redact(str(e), config.get("bot_token"), url_password)
             return False, f"Invalid Mattermost configuration: {detail}"
         return self._perform_health_check()
 
@@ -245,7 +256,14 @@ class MattermostToolset(Toolset):
             return True, f"Mattermost API is accessible (bot user: {username})."
         except requests.exceptions.HTTPError as e:
             status = e.response.status_code if e.response is not None else "unknown"
-            body = (e.response.text or "").strip() if e.response is not None else ""
+            body = (
+                self._redact(
+                    (e.response.text or "").strip(),
+                    self.mattermost_config.bot_token,
+                )
+                if e.response is not None
+                else ""
+            )
             if len(body) > 300:
                 body = body[:300] + "…"
             return False, f"Mattermost API error: HTTP {status}: {body}"
@@ -387,7 +405,11 @@ class BaseMattermostTool(Tool, ABC):
             isinstance(error, requests.exceptions.HTTPError)
             and error.response is not None
         ):
-            detail = f"HTTP {error.response.status_code}: {(error.response.text or '').strip()[:500]}"
+            body = self._toolset._redact(
+                (error.response.text or "").strip(),
+                self._toolset.mattermost_config.bot_token,
+            )
+            detail = f"HTTP {error.response.status_code}: {body[:500]}"
         else:
             detail = self._toolset._safe_error_text(error)
         return StructuredToolResult(
@@ -432,7 +454,7 @@ class BaseMattermostTool(Tool, ABC):
         except ValueError as e:
             return None, StructuredToolResult(
                 status=StructuredToolResultStatus.ERROR,
-                error=str(e),
+                error=self._toolset._safe_error_text(e),
                 params=params,
             )
 

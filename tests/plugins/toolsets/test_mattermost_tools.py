@@ -103,6 +103,23 @@ class TestConfig:
     def test_http_private_hosts_and_https_allowed(self, url):
         assert MattermostConfig(api_url=url, bot_token="t").api_url == url
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://user:secretpass@mattermost.example.com",
+            "https://user@mattermost.example.com",
+        ],
+    )
+    def test_api_url_userinfo_rejected_without_leak(self, url):
+        ts = MattermostToolset()
+        ok, msg = ts.prerequisites_callable(
+            {"api_url": url, "bot_token": "test-bot-token"}
+        )
+        assert ok is False
+        assert "username or password" in msg
+        assert "secretpass" not in msg
+        assert "user@" not in msg
+
     def test_max_results_bounds(self):
         with pytest.raises(Exception):
             MattermostConfig(api_url="https://x", bot_token="t", max_results=0)
@@ -151,6 +168,44 @@ class TestPrerequisites:
         assert ok is False
         assert "401" in msg
         assert "bad-token" not in msg
+
+    def test_health_check_error_body_token_redacted(self):
+        # A server/proxy echoing the credential in the error body must
+        # not leak it into the health-check message.
+        ts = MattermostToolset()
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/users/me",
+                body="denied for Bearer <redacted> token=secret-token",
+                status=401,
+            )
+            ok, msg = ts.prerequisites_callable(
+                {
+                    "api_url": "https://mattermost.example.com",
+                    "bot_token": "secret-token",
+                }
+            )
+        assert ok is False
+        assert "401" in msg
+        assert "secret-token" not in msg
+        assert "[redacted]" in msg
+
+
+class TestToolErrorRedaction:
+    def test_tool_error_body_token_redacted(self, toolset, context):
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                body="echo: Bearer <redacted> test-bot-token",
+                status=401,
+            )
+            result = toolset.tools[0]._invoke({"query": "hello"}, context)
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "401" in result.error
+        assert "test-bot-token" not in result.error
+        assert "[redacted]" in result.error
 
 
 class TestSearchMessages:

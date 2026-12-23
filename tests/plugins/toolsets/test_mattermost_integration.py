@@ -8,7 +8,9 @@ Setup assumptions (seed a throwaway Mattermost, e.g. the official
 mattermost-preview image, then create):
 - a bot account that is a member of the test channel, with a bot token
 - at least one SHORT message (< 2000 chars, so it survives truncation)
-  in the test channel containing MATTERMOST_SEARCH_TERM near its start
+  in the test channel containing MATTERMOST_SEARCH_TERM near its start.
+  Use a UNIQUE term (e.g. a random suffix) so the seeded message is not
+  crowded out of the search limit on a busy channel
 - optionally a thread reply in the test channel (or set
   MATTERMOST_TEST_POST_ID to a root post id)
 - optionally a second channel the bot is a member of, to verify the
@@ -21,7 +23,7 @@ Required environment:
 - MATTERMOST_TEST_CHANNEL_ID
 
 Optional environment:
-- MATTERMOST_SEARCH_TERM        default "INCIDENT"
+- MATTERMOST_SEARCH_TERM        default "INCIDENT"; use a unique term
 - MATTERMOST_TEST_POST_ID       root post id for the thread test
 - MATTERMOST_BLOCKED_CHANNEL_ID channel outside the allowlist
 - MATTERMOST_TEAM_ID            restrict to a single team
@@ -58,6 +60,9 @@ class TestMattermostLiveIntegration:
         self.search_term = os.getenv("MATTERMOST_SEARCH_TERM", "INCIDENT")
         self.toolset = self._make_toolset(
             channel_allowlist=[self.channel_id],
+            # Raise the cap so the seeded message is found even on a
+            # busy channel; the search test asks for the full limit.
+            max_results=200,
         )
         self.tools = {tool.name: tool for tool in self.toolset.tools}
         self.context = create_mock_tool_invoke_context()
@@ -86,7 +91,7 @@ class TestMattermostLiveIntegration:
 
     def test_search_messages_live(self):
         result = self.tools["mattermost_search_messages"]._invoke(
-            {"query": self.search_term}, self.context
+            {"query": self.search_term, "limit": 200}, self.context
         )
 
         assert result.status == StructuredToolResultStatus.SUCCESS, result.error
