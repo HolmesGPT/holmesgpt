@@ -160,7 +160,7 @@ mcpAddons:
       enabled: true
 ```
 
-If the Kubernetes service account has no annotation in these values, because you grant IAM roles to it directly or create it outside the chart, set `mcpAddons.gcp.workloadIdentity.enabled: true` instead. Either setting lets the GCP MCP pod reach the GKE metadata server.
+If you grant IAM roles directly to the Kubernetes service account instead of binding it to a GCP service account, replace the annotation with `mcpAddons.gcp.workloadIdentity.enabled: true`. Either setting lets the GCP MCP pod reach the GKE metadata server.
 
 ### Service Account Key
 
