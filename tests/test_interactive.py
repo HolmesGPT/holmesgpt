@@ -1584,7 +1584,7 @@ class TestModelMessageFormat(unittest.TestCase):
         if config._model_source:
             source_hint = f"configured {config._model_source}"
         else:
-            source_hint = "default, change with --model, see https://holmesgpt.dev/ai-providers"
+            source_hint = "default, change with --model, see https://holmesgpt.dev/latest/ai-providers"
         msg = f"Model: test-model, {context} context, {max_resp} max response ({source_hint})"
 
         self.assertNotIn(")(", msg, f"Double parens found in: {msg}")
@@ -1603,7 +1603,7 @@ class TestModelMessageFormat(unittest.TestCase):
         if config._model_source:
             source_hint = f"configured {config._model_source}"
         else:
-            source_hint = "default, change with --model, see https://holmesgpt.dev/ai-providers"
+            source_hint = "default, change with --model, see https://holmesgpt.dev/latest/ai-providers"
         msg = f"Model: test-model, {context} context, {max_resp} max response ({source_hint})"
 
         self.assertNotIn(")(", msg, f"Double parens found in: {msg}")

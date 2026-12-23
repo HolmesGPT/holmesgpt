@@ -1,7 +1,7 @@
 toolsets:
   argocd/core:
     description: "Set of tools to get argocd metadata like list of apps, repositories, projects, etc."
-    docs_url: "https://holmesgpt.dev/data-sources/builtin-toolsets/argocd/"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/argocd/"
     icon_url: "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/argo.svg"
     llm_instructions: |
       You have access to a set of ArgoCD tools for debugging Kubernetes application deployments.
