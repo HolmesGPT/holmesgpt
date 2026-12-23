@@ -83,9 +83,8 @@ def test_two_builds_of_the_site_are_byte_identical(tmp_path):
         subprocess.Popen([sys.executable, "-m", "mkdocs", "build", "-q", "-d", str(site)], cwd=REPO, stderr=subprocess.PIPE, text=True)
         for site in sites
     ]
-    for process in builds:
-        _, stderr = process.communicate()
-        assert process.returncode == 0, stderr
+    errors = [process.communicate()[1] for process in builds]
+    assert [process.returncode for process in builds] == [0, 0], "\n".join(errors)
     files = [sorted(path.relative_to(site) for path in site.rglob("*") if path.is_file()) for site in sites]
     assert files[0] == files[1]
     assert [path for path in files[0] if (sites[0] / path).read_bytes() != (sites[1] / path).read_bytes()] == []
