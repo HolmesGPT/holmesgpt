@@ -176,15 +176,15 @@ class ElasticsearchBaseToolset(Toolset):
                 if self.requires_cluster_monitor:
                     return (
                         False,
-                        "Elasticsearch permission denied. This is not a problem with the "
-                        "credentials themselves: the user lacks the cluster-level 'monitor' "
-                        f"privilege, which this toolset requires. Reason: {reason[:500]}",
+                        "Elasticsearch denied access to cluster health. The user probably lacks "
+                        "the cluster-level 'monitor' privilege, which this toolset requires. "
+                        f"Reason from the server: {reason[:500]}",
                     )
                 return (
                     True,
-                    "Elasticsearch is reachable, but the user lacks the cluster-level "
-                    "'monitor' privilege, so only index-level access is assumed. "
-                    f"Reason: {reason[:500]}",
+                    "Elasticsearch is reachable, but denied access to cluster health. The user "
+                    "probably lacks the cluster-level 'monitor' privilege, so only index-level "
+                    f"access is assumed. Reason from the server: {reason[:500]}",
                 )
             else:
                 return (

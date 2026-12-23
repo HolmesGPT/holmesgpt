@@ -89,6 +89,21 @@ def test_missing_monitor_privilege_fails_cluster_toolset(reason):
     assert reason in message
 
 
+@pytest.mark.parametrize(
+    "toolset_cls,expected_ok",
+    [(ElasticsearchDataToolset, True), (ElasticsearchClusterToolset, False)],
+)
+def test_expired_license_is_not_reported_as_certainly_missing_privilege(
+    toolset_cls, expected_ok
+):
+    # Elasticsearch blocks _cluster/health, but not searches, when its license expires.
+    reason = "current license is non-compliant for [security]"
+    ok, message = _check(toolset_cls, json=_security_exception(reason), status=403)
+    assert ok is expected_ok
+    assert "probably" in message
+    assert reason in message
+
+
 @pytest.mark.parametrize("toolset_cls", BOTH_TOOLSETS)
 @pytest.mark.parametrize(
     "response,expected",
@@ -117,7 +132,9 @@ def test_403_that_is_not_a_permission_error_fails(toolset_cls, response, expecte
     ids=["html", "security-exception"],
 )
 def test_long_403_bodies_are_truncated(toolset_cls, response):
-    _, message = _check(toolset_cls, status=403, **response)
+    ok, message = _check(toolset_cls, status=403, **response)
+    # Only a security_exception may pass, and only for the data toolset.
+    assert ok is ("json" in response and toolset_cls is ElasticsearchDataToolset)
     assert "x" * 500 in message
     assert "x" * 501 not in message
 
