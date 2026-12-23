@@ -429,7 +429,7 @@ class DatabaseToolset(Toolset):
             enabled=enabled,
             description=description,
             type=ToolsetType.DATABASE,
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/database/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/database-connectors/",
             # Placeholder; replaced per-subtype by _apply_icon_url().
             icon_url=_DEFAULT_DATABASE_ICON_URL,
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],

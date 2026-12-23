@@ -199,7 +199,7 @@ class CoralogixToolset(Toolset):
         super().__init__(
             name="coralogix",
             description="Toolset for interacting with Coralogix to fetch logs, traces, metrics, and execute DataPrime queries",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/coralogix-logs/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/coralogix-logs/",
             icon_url="https://avatars.githubusercontent.com/u/35295744?s=200&v=4",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[ExecuteDataPrimeQuery(self)],
