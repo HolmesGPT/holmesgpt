@@ -2,7 +2,7 @@
 
 By enabling this toolset, HolmesGPT can search and read Mattermost channel and thread history for incident context — previous incidents, decisions, and runbook links shared in team chat.
 
-It is designed for **private / self-hosted Mattermost** deployments where Slack is not available: the base URL is fully configurable, including instances without internet access, and access is **read-only** via a bot token, scoped to the channels the bot is a member of.
+It is designed for **private / self-hosted Mattermost** deployments where Slack is not available: the base URL is fully configurable, including instances without internet access, and access is **read-only** via a bot token. `api_url` must use **https** for public hosts so the token is not sent in plaintext; `http` is only accepted for localhost/private/self-hosted hosts, scoped to the channels the bot is a member of.
 
 ## Setup
 
@@ -42,10 +42,3 @@ Chat content is private, so the toolset bounds what can reach the model:
 - **Result cap** (`max_results`): hard cap on messages returned by any single tool call.
 - **Message truncation** (`max_message_chars`): long messages are truncated before reaching the model.
 - **Time window** (`since_hours` tool parameter): searches and history reads can be bounded to recent hours.
-
-## Tools
-
-- `mattermost_search_messages` — search messages across the bot's channels; supports Mattermost modifiers such as `in:channel-name`, `from:username`, `after:2026-01-01`.
-- `mattermost_list_channels` — list readable channels with their IDs.
-- `mattermost_get_channel_history` — recent messages from one channel.
-- `mattermost_get_thread` — a root post and its replies.

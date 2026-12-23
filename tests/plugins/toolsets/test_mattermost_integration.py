@@ -7,7 +7,8 @@ explicitly enabled, following the pattern used by the Datadog live tests
 Setup assumptions (seed a throwaway Mattermost, e.g. the official
 mattermost-preview image, then create):
 - a bot account that is a member of the test channel, with a bot token
-- at least one message in the test channel containing MATTERMOST_SEARCH_TERM
+- at least one SHORT message (< 2000 chars, so it survives truncation)
+  in the test channel containing MATTERMOST_SEARCH_TERM near its start
 - optionally a thread reply in the test channel (or set
   MATTERMOST_TEST_POST_ID to a root post id)
 - optionally a second channel the bot is a member of, to verify the
@@ -92,7 +93,12 @@ class TestMattermostLiveIntegration:
         assert result.data["count"] >= 1
         for post in result.data["posts"]:
             assert post["channel_id"] == self.channel_id
-            assert self.search_term.lower() in post["message"].lower()
+        # At least one returned (short, seeded) message contains the term;
+        # long messages may legitimately truncate it away.
+        assert any(
+            self.search_term.lower() in post["message"].lower()
+            for post in result.data["posts"]
+        )
 
     def test_search_messages_limit_live(self):
         result = self.tools["mattermost_search_messages"]._invoke(
