@@ -25,7 +25,6 @@ from typing import Any, Dict, Optional
 
 from pydantic import AnyUrl, PrivateAttr
 
-from holmes.common.env_vars import ROBUSTA_API_ENDPOINT
 from holmes.core.supabase_dal import SupabaseDal
 from holmes.core.tools import (
     StructuredToolResult,
@@ -113,7 +112,8 @@ class RobustaPlatformMCPToolset(RemoteMCPToolset):
         else:
             tools_result = asyncio.run(self._get_server_tools())
         return [
-            RobustaPlatformMCPTool.create(tool, self) for tool in tools_result.tools
+            RobustaPlatformMCPTool.create(tool, self)
+            for tool in self._filter_allowed_tools(tools_result.tools)
         ]
 
     def _render_headers(
@@ -255,8 +255,7 @@ def make_robusta_platform_mcp_toolset(
     # Allow operators to override the MCP endpoint independently of the LLM
     # endpoint in case a region is rolling out the new service incrementally.
     mcp_base = (
-        os.environ.get("ROBUSTA_MCP_ENDPOINT")
-        or f"{ROBUSTA_API_ENDPOINT}/api/platform-mcp"
+        os.environ.get("ROBUSTA_MCP_ENDPOINT") or f"{dal.api_endpoint}/api/platform-mcp"
     )
 
     config = MCPConfig(
@@ -276,7 +275,6 @@ def make_robusta_platform_mcp_toolset(
             "owns the credentials for. Tools are discovered at runtime; "
             "credentials never leave the relay."
         ),
-        docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/robusta-platform-mcp/",
         icon_url="https://cdn.prod.website-files.com/633e9bac8f71dfb7a8e4c9a6/646be7710db810b14133bdb5_logo.svg",
         enabled=True,
         tags=[ToolsetTag.CORE],

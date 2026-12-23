@@ -1,10 +1,11 @@
 import json
 import logging
 import os
+import threading
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from holmes import get_version  # type: ignore
 from holmes.common.env_vars import (
@@ -77,19 +78,66 @@ class HolmesMetadata:
     supports_holmes_logs: bool = False
     # X25519 public key (base64) the platform encrypts data for this Holmes with.
     holmes_public_key: Optional[str] = None
+    # Per model (keyed like the `model` column): the context window and max
+    # output Holmes runs it with, and where each came from (ModelLimits). A
+    # "default" source means litellm's model map didn't know the model and the
+    # config set no override, so Holmes is guessing. Older agents have no such
+    # key, so the platform must read its absence as "unknown", not "ok".
+    models_limits: Optional[Dict[str, Dict[str, Any]]] = None
+
+
+def _get_models_limits(config: Config) -> Optional[Dict[str, Dict[str, Any]]]:
+    """Best effort: a failed lookup must not stop the heartbeat, which also
+    serves as the agent's liveness signal."""
+    if not config.llm_model_registry:
+        return None
+    try:
+        return {
+            model_key: limits.model_dump()
+            for model_key, limits in config.llm_model_registry.get_models_limits().items()
+        }
+    except Exception:
+        logging.exception("Failed to resolve model limits for the Holmes status")
+        return None
 
 
 # Last realtime_available value passed to update_holmes_status_in_db. The
 # periodic heartbeat (refresh_holmes_status) re-upserts with this value so it
 # never clobbers supports_realtime_conversations after the worker verified it.
 _last_realtime_available: bool = False
+# Held from reading the flag to the upsert, so a heartbeat can't write back a
+# value the realtime check replaced meanwhile.
+_status_lock = threading.RLock()
 
 
 def refresh_holmes_status(dal: SupabaseDal, config: Config) -> None:
     """Periodic heartbeat: re-upsert HolmesStatus so updated_at acts as a
     liveness signal (platform-mcp filters clusters on updated_at recency),
     preserving the last verified realtime flag."""
-    update_holmes_status_in_db(dal, config, realtime_available=_last_realtime_available)
+    with _status_lock:
+        update_holmes_status_in_db(
+            dal, config, realtime_available=_last_realtime_available
+        )
+
+
+def update_holmes_status_on_startup(
+    dal: SupabaseDal, config: Config, realtime_worker_enabled: bool
+) -> None:
+    """First status write of a starting Holmes. Until its realtime check
+    confirms or clears it, it keeps the realtime support the previous run
+    advertised, so the platform keeps routing chats to it while it starts."""
+    previous = (
+        dal.get_holmes_status_metadata(config.cluster_name)
+        if realtime_worker_enabled and config.cluster_name
+        else None
+    )
+    update_holmes_status_in_db(
+        dal,
+        config,
+        realtime_available=bool(
+            previous and previous.get("supports_realtime_conversations")
+        ),
+    )
 
 
 def update_holmes_status_in_db(
@@ -100,16 +148,21 @@ def update_holmes_status_in_db(
     """
     Upsert the Holmes status row.
 
-    The conversation-related metadata fields default to ``False`` on
-    startup and only flip to their env-var-driven values once Supabase
-    has explicitly confirmed Realtime is enabled (``realtime_available=True``).
-    This avoids advertising realtime support before we've verified the
-    project actually has it turned on.
+    The conversation-related metadata fields are ``False`` unless
+    ``realtime_available`` is set: Supabase confirmed Realtime is enabled, or
+    (at startup, see update_holmes_status_on_startup) the previous run did.
     """
+    with _status_lock:
+        _write_holmes_status(dal, config, realtime_available)
+
+
+def _write_holmes_status(
+    dal: SupabaseDal, config: Config, realtime_available: bool
+) -> None:
     global _last_realtime_available
     _last_realtime_available = realtime_available
 
-    logging.info("Updating status of holmes")
+    logging.debug("Updating status of holmes")
 
     if not config.cluster_name:
         raise Exception(
@@ -133,6 +186,7 @@ def update_holmes_status_in_db(
         supports_oauth_via_realtime=supports_realtime,
         supports_holmes_logs=supports_realtime,
         holmes_public_key=get_public_key(),
+        models_limits=_get_models_limits(config),
     )
 
     dal.upsert_holmes_status(

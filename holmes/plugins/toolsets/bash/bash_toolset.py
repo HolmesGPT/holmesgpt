@@ -91,6 +91,9 @@ def bash_result_to_structured(
     )
 
 
+BASH_TOOL_NAME = "bash"
+
+
 class RunBashCommand(Tool):
     """
     Tool for executing bash commands with prefix-based validation.
@@ -103,7 +106,7 @@ class RunBashCommand(Tool):
 
     def __init__(self, toolset: "BashExecutorToolset"):
         super().__init__(
-            name="bash",
+            name=BASH_TOOL_NAME,
             description=(
                 "Executes a bash command and returns its output. "
                 "Supports: single commands, pipes (|), &&, ||, ;, &. "
@@ -413,7 +416,7 @@ class BashExecutorToolset(Toolset):
             enabled=True,
             expose_remotely=True,
             description="Execute bash commands validated against prefix-based allow/deny lists, with user approval for unknown commands.",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/bash/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/bash/",
             icon_url="https://raw.githubusercontent.com/Templarian/MaterialDesign/master/svg/console.svg",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[RunBashCommand(self), ReadImageFile(self)],

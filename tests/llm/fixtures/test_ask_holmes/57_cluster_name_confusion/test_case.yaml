@@ -9,7 +9,7 @@ before_test: |
 after_test: |
   kubectl delete -f manifest.yaml -n app-57
   kubectl delete namespace app-57 || true
-expected_output: "failure to pull image `yourcompany/crw:latest`"
+expected_output: "failure to pull image `registry.invalid/crw:latest`"
 evaluation:
   correctness: 1
 test_type: server

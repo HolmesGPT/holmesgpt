@@ -14,6 +14,7 @@ from holmes.core.tracing import (
     BRAINTRUST_PROJECT,
     get_experiment_name,
 )
+from tests.llm.utils.env_vars import is_attach_tool_images_enabled
 from tests.llm.utils.test_case_utils import AskHolmesTestCase, HolmesTestCase  # type: ignore
 
 
@@ -35,6 +36,7 @@ def log_to_braintrust(
     error: Optional[Exception] = None,
     suggested_memories: Optional[List[Any]] = None,
     expected_override: Optional[str] = None,
+    fail_reason: Optional[str] = None,
 ) -> None:
     """Log evaluation data to Braintrust.
 
@@ -54,6 +56,8 @@ def log_to_braintrust(
         expected_override: Replaces the test case's expected_output in the
             logged row. Used by the closed-loop replay, which is judged
             against expected_replay_output when the fixture declares one.
+        fail_reason: Why a deterministic check failed a run the judge may
+            have accepted (e.g. "unexpected_skill_suggestion").
     """
 
     # Prepare tags
@@ -97,6 +101,9 @@ def log_to_braintrust(
         "eval_id": base_test_id,  # Base test case ID without variant suffix
         "test_id": test_case.id,  # Full test case ID with variant suffix if present
     }
+
+    if fail_reason:
+        metadata["fail_reason"] = fail_reason
 
     if suggested_memories is not None:
         metadata["memories_count"] = len(suggested_memories)
@@ -192,7 +199,11 @@ def log_to_braintrust(
 
     # Collect images from tool call results as Braintrust Attachments
     tool_call_images: list[Attachment] = []
-    if result and getattr(result, "tool_calls", None):
+    if (
+        is_attach_tool_images_enabled()
+        and result
+        and getattr(result, "tool_calls", None)
+    ):
         for tc in result.tool_calls:
             if tc.result and tc.result.images:
                 for img_idx, img in enumerate(tc.result.images):

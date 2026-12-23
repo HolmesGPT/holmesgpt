@@ -541,7 +541,7 @@ def check_llm_api_with_test_call():
             f"  - ANTHROPIC_API_KEY: {'set' if ANTHROPIC_API_KEY else 'not set'}\n"
         )
         error_msg += f"  - AZURE_API_KEY: {'set' if AZURE_API_KEY else 'not set'}\n"
-        error_msg += f"  - AZURE_API_BASE: {AZURE_API_BASE or 'not set'}\n"
+        error_msg += f"  - AZURE_API_BASE: {'set' if AZURE_API_BASE else 'not set'}\n"
         # Show classifier model - if CLASSIFIER_MODEL env var is unset, show the actual value being used
         if CLASSIFIER_MODEL:
             error_msg += f"  - CLASSIFIER_MODEL: {CLASSIFIER_MODEL}\n"
@@ -854,6 +854,9 @@ def _collect_test_results_from_stats(terminalreporter):
                 "mock_data_failure": False,
                 "user_prompt": user_props.get("user_prompt", ""),
                 "is_setup_failure": user_props.get("is_setup_failure", False),
+                # Skill check that failed the run (see reporting/skill_check.py)
+                "fail_reason": user_props.get("fail_reason"),
+                "suggested_skill_titles": user_props.get("suggested_skill_titles"),
                 # Throttling flags
                 "failed_due_to_throttling": user_props.get(
                     "failed_due_to_throttling", False

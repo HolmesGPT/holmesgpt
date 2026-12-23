@@ -22,6 +22,16 @@ runs:
         sudo mv ./kind /usr/local/bin/kind
         kind version
 
+    # Every pod on the KIND node shares the runner's inotify limits, and the
+    # runner default of 128 instances runs out once a full eval set is
+    # deployed: promtail then exits with "too many open files". Values are
+    # the ones KIND's known-issues page recommends.
+    - name: Raise inotify limits
+      shell: bash
+      run: |
+        sudo sysctl -w fs.inotify.max_user_instances=512
+        sudo sysctl -w fs.inotify.max_user_watches=524288
+
     - name: Create KIND cluster
       shell: bash
       env:
@@ -241,7 +251,12 @@ runs:
     - name: Install Helm
       shell: bash
       run: |
-        curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+        HELM_VERSION=v3.22.2
+        HELM_SHA256=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+        curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+        echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+        sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
         helm version
 
     - name: Install kube-prometheus-stack

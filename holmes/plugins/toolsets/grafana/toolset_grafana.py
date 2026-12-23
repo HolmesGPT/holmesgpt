@@ -86,7 +86,7 @@ class GrafanaToolset(BaseGrafanaToolset):
             name="grafana/dashboards",
             description="Provides tools for interacting with Grafana dashboards, including visual rendering of panels and dashboards",
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/grafana.svg",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/grafanadashboards/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/grafanadashboards/",
             tools=[
                 SearchDashboards(self),
                 GetDashboardByUID(self),
@@ -177,6 +177,12 @@ class GrafanaToolset(BaseGrafanaToolset):
                         f"Grafana Image Renderer not detected (render probe returned {resp.status_code}). "
                         f"Install grafana-image-renderer plugin to enable visual dashboard analysis."
                     )
+            except requests.exceptions.ReadTimeout as e:
+                # A render that runs past the read timeout means Grafana handed it to a renderer.
+                logger.info(
+                    f"Render probe timed out ({e}); keeping render tools because rendering is enabled."
+                )
+                renderer_detected = True
             except Exception as e:
                 logger.info(
                     f"Grafana Image Renderer not detected (render probe failed: {e}). "

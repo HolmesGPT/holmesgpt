@@ -21,6 +21,8 @@ data:
   KUBECTL_DANGEROUS_FLAGS: {{ .Values.mcpAddons.kubernetesRemediation.config.dangerousFlags | quote }}
   KUBECTL_PREAPPROVED_COMMANDS: {{ .Values.mcpAddons.kubernetesRemediation.config.preapprovedCommands | quote }}
   KUBECTL_DIAGNOSTIC_IMAGES: {{ .Values.mcpAddons.kubernetesRemediation.config.diagnosticImages | quote }}
+  KUBECTL_PREAPPROVED_EXEC_DISABLED_BINARIES: {{ .Values.mcpAddons.kubernetesRemediation.config.preapprovedExecDisabledBinaries | quote }}
+  KUBECTL_PREAPPROVED_EXEC_ARGV_ALLOWLISTS: {{ include "holmes.kubernetesRemediationMcp.preapprovedExecArgvAllowlists" . | quote }}
   KUBECTL_DIAGNOSTIC_TARGET_POLICY_ENABLED: {{ .Values.mcpAddons.kubernetesRemediation.config.diagnosticTargetPolicyEnabled | quote }}
   KUBECTL_DIAGNOSTIC_ALLOW_EXTERNAL_TARGETS: {{ .Values.mcpAddons.kubernetesRemediation.config.diagnosticAllowExternalTargets | quote }}
   KUBECTL_DIAGNOSTIC_INTERNAL_DNS_SUFFIXES: {{ .Values.mcpAddons.kubernetesRemediation.config.diagnosticInternalDnsSuffixes | quote }}
@@ -48,7 +50,7 @@ metadata:
     app.kubernetes.io/component: mcp-server
     app.kubernetes.io/part-of: holmes
     {{- include "holmes.commonLabels" . | nindent 4 }}
-  {{- with (include "holmes.kubernetesRemediationMcp.deploymentAnnotations" . | trim) }}
+  {{- with (include "holmes.mcpAuth.deploymentAnnotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -72,11 +74,8 @@ spec:
         {{- with (include "holmes.commonAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}
-        {{- /* auth.rotation is left out: rotating restarts the pods already. */}}
-        {{- $config := deepCopy .Values.mcpAddons.kubernetesRemediation }}
-        {{- $_ := unset $config.auth "rotation" }}
-        checksum/config: {{ $config | toYaml | sha256sum }}
-        {{- with (include "holmes.kubernetesRemediationMcp.podAuthAnnotations" .) }}
+        checksum/config: {{ .Values.mcpAddons.kubernetesRemediation | toYaml | sha256sum }}
+        {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}
     spec:
@@ -129,6 +128,16 @@ spec:
             configMapKeyRef:
               name: {{ .Release.Name }}-k8s-remediation-mcp-config
               key: KUBECTL_DIAGNOSTIC_IMAGES
+        - name: KUBECTL_PREAPPROVED_EXEC_DISABLED_BINARIES
+          valueFrom:
+            configMapKeyRef:
+              name: {{ .Release.Name }}-k8s-remediation-mcp-config
+              key: KUBECTL_PREAPPROVED_EXEC_DISABLED_BINARIES
+        - name: KUBECTL_PREAPPROVED_EXEC_ARGV_ALLOWLISTS
+          valueFrom:
+            configMapKeyRef:
+              name: {{ .Release.Name }}-k8s-remediation-mcp-config
+              key: KUBECTL_PREAPPROVED_EXEC_ARGV_ALLOWLISTS
         - name: KUBECTL_DIAGNOSTIC_TARGET_POLICY_ENABLED
           valueFrom:
             configMapKeyRef:
@@ -184,15 +193,7 @@ spec:
             configMapKeyRef:
               name: {{ .Release.Name }}-k8s-remediation-mcp-config
               key: GPU_DIAG_NAMESPACE
-        {{- if .Values.mcpAddons.kubernetesRemediation.auth.enabled }}
-        # Bearer token required on every HTTP request (server image >= 1.2.0).
-        # Holmes sends it via the toolset's extra_headers (toolset-config.yaml).
-        - name: MCP_AUTH_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: {{ include "holmes.kubernetesRemediationMcp.authSecretName" . }}
-              key: token
-        {{- end }}
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
         {{- with .Values.mcpAddons.kubernetesRemediation.additionalEnvVars }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
