@@ -12,14 +12,21 @@ also reaped.
 """
 
 import os
+import signal
 import subprocess
+import threading
 import time
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from holmes.common.env_vars import TOOL_SUBPROCESS_TIMEOUT_SECONDS
-from holmes.core.tools import StructuredToolResultStatus, YAMLTool
+from holmes.core.tools import (
+    StructuredToolResultStatus,
+    YAMLTool,
+    _running_tool_processes,
+    forward_sigint_to_tool_commands,
+)
 from tests.conftest import create_mock_tool_invoke_context
 
 
@@ -145,7 +152,67 @@ class TestExecuteSubprocessTimeout:
             cmd="x", timeout=5, output=b"partial-output\n"
         )
 
-        with patch("os.getpgid", return_value=12345), patch("os.killpg"):
+        with patch("os.killpg"):
             output = YAMLTool._YAMLTool__kill_process_group_and_collect_output(process)
 
         assert output == "partial-output"
+
+    def test_background_child_is_killed_after_shell_exits(self, monkeypatch):
+        monkeypatch.setattr("holmes.core.tools.TOOL_SUBPROCESS_TIMEOUT_SECONDS", 1)
+        tool = _make_tool("sleep 30 & echo pid=$!")
+
+        result = tool._invoke(params={}, context=create_mock_tool_invoke_context())
+
+        assert result.return_code == 124
+        child_pid = int(result.data.split("pid=")[1].split()[0])
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        pytest.fail(f"background child {child_pid} survived the timeout")
+
+
+class TestForwardSigint:
+    """Tool commands run in their own session, so the terminal's Ctrl+C does not
+    reach them; the CLI has to pass it on or it waits for them to finish."""
+
+    @pytest.fixture(autouse=True)
+    def restore_sigint_handler(self):
+        original = signal.getsignal(signal.SIGINT)
+        yield
+        signal.signal(signal.SIGINT, original)
+
+    def test_sigint_stops_running_command(self):
+        received = []
+        signal.signal(signal.SIGINT, lambda signum, frame: received.append(signum))
+        forward_sigint_to_tool_commands()
+
+        tool = _make_tool("sleep 30")
+        context = create_mock_tool_invoke_context()
+        results = []
+        thread = threading.Thread(
+            target=lambda: results.append(tool._invoke(params={}, context=context)),
+            daemon=True,
+        )
+        thread.start()
+        deadline = time.time() + 5
+        while not _running_tool_processes and time.time() < deadline:
+            time.sleep(0.01)
+        assert _running_tool_processes
+        time.sleep(0.3)  # let the shell start `sleep`
+
+        os.kill(os.getpid(), signal.SIGINT)
+        thread.join(timeout=5)
+
+        assert not thread.is_alive()
+        assert results[0].return_code != 0
+        assert received == [signal.SIGINT]  # the previous handler still runs
+        assert not _running_tool_processes
+
+    def test_ignored_sigint_stays_ignored(self):
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        forward_sigint_to_tool_commands()
+        assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN

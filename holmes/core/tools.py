@@ -23,6 +23,7 @@ from typing import (
     List,
     Optional,
     OrderedDict,
+    Set,
     Tuple,
     Type,
     Union,
@@ -64,6 +65,32 @@ logger = logging.getLogger(__name__)
 # Named logger for user-facing display messages (tool progress lines).
 # In interactive mode this logger is silenced; the CLI renders from stream events instead.
 display_logger = logging.getLogger("holmes.display.tools")
+
+# Tool commands currently running, each the leader of its own process group.
+_running_tool_processes: Set["subprocess.Popen[str]"] = set()
+
+
+def forward_sigint_to_tool_commands() -> None:
+    """Make Ctrl+C in the CLI also interrupt running tool commands.
+
+    Tool commands run in their own session, so the terminal's SIGINT does not
+    reach them. Without this, Holmes would wait for them (up to
+    TOOL_SUBPROCESS_TIMEOUT_SECONDS) before it could exit."""
+    previous_handler = signal.getsignal(signal.SIGINT)
+    if not callable(previous_handler):
+        return  # SIGINT is ignored (e.g. a background job); keep it that way
+
+    def handler(signum: int, frame: Any) -> None:
+        # No lock: the handler may interrupt the thread that is updating the set.
+        for process in list(_running_tool_processes):
+            if process.returncode is None:
+                try:
+                    os.killpg(process.pid, signal.SIGINT)
+                except (ProcessLookupError, PermissionError):
+                    pass  # already exited
+        previous_handler(signum, frame)
+
+    signal.signal(signal.SIGINT, handler)
 
 
 class StructuredToolResultStatus(str, Enum):
@@ -778,6 +805,7 @@ class YAMLTool(Tool, BaseModel):
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
+            _running_tool_processes.add(process)
             try:
                 stdout, _ = process.communicate(timeout=TOOL_SUBPROCESS_TIMEOUT_SECONDS)
                 return_code = process.returncode
@@ -795,6 +823,8 @@ class YAMLTool(Tool, BaseModel):
                 )
                 output = f"{stdout}\n{timeout_notice}" if stdout else timeout_notice
                 return output, return_code
+            finally:
+                _running_tool_processes.discard(process)
 
             output = (stdout or "").strip()
             output = check_oom_and_append_hint(output, return_code)
@@ -815,7 +845,10 @@ class YAMLTool(Tool, BaseModel):
         output it had produced. Best-effort: the process group may already be
         gone (race with natural exit), which is not an error."""
         try:
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            # start_new_session makes the shell the group leader, so its pid is the
+            # pgid. os.getpgid() can fail once the shell has exited, even though
+            # commands it left running are still in the group.
+            os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass  # process (group) already exited on its own
 
