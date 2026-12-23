@@ -103,11 +103,28 @@ class ElasticsearchConfig(ToolsetConfig):
         return self
 
 
+def _security_exception_reason(response: requests.Response) -> Optional[str]:
+    """Return the reason if Elasticsearch/OpenSearch itself denied the request.
+
+    Returns None for any other response, e.g. a 403 from a proxy in front of the cluster.
+    """
+    try:
+        error = response.json()["error"]
+        if error["type"] == "security_exception":
+            return str(error.get("reason", "no reason given"))
+    except (ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 class ElasticsearchBaseToolset(Toolset):
     """Base class for Elasticsearch toolsets with shared configuration and HTTP logic."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
     config_classes: ClassVar[list[Type[ElasticsearchConfig]]] = [ElasticsearchConfig]
+    # Whether the toolset is unusable without the cluster-level `monitor` privilege,
+    # which the `_cluster/health` health check needs.
+    requires_cluster_monitor: ClassVar[bool] = True
 
     def __init__(self, name: str, description: str, tools: list, **kwargs):
         super().__init__(
@@ -148,9 +165,26 @@ class ElasticsearchBaseToolset(Toolset):
                     "Elasticsearch authentication failed. Check your API key or credentials.",
                 )
             elif e.response.status_code == 403:
+                reason = _security_exception_reason(e.response)
+                if reason is None:
+                    body = e.response.text[:500] or "empty response body"
+                    return (
+                        False,
+                        "Elasticsearch health check got HTTP 403, but not an Elasticsearch "
+                        f"permission error. A proxy may be blocking the request: {body}",
+                    )
+                if self.requires_cluster_monitor:
+                    return (
+                        False,
+                        "Elasticsearch permission denied. This is not a problem with the "
+                        "credentials themselves: the user lacks the cluster-level 'monitor' "
+                        f"privilege, which this toolset requires. Reason: {reason[:500]}",
+                    )
                 return (
-                    False,
-                    "Elasticsearch access denied. Ensure your credentials have cluster access.",
+                    True,
+                    "Elasticsearch is reachable, but the user lacks the cluster-level "
+                    "'monitor' privilege, so only index-level access is assumed. "
+                    f"Reason: {reason[:500]}",
                 )
             else:
                 return (
@@ -889,8 +923,11 @@ class ElasticsearchDataToolset(ElasticsearchBaseToolset):
     """Toolset for querying data stored in Elasticsearch/OpenSearch.
 
     This toolset provides tools for searching logs, metrics, and documents.
-    Requires only index-level read permissions (no cluster-level access needed).
+    Searching requires only index-level read permissions. Getting mappings and listing
+    indices require additional privileges, see the documentation.
     """
+
+    requires_cluster_monitor: ClassVar[bool] = False
 
     def __init__(self):
         super().__init__(
