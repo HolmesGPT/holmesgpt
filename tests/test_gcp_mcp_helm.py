@@ -1,5 +1,6 @@
 """Rendering checks for the GCP MCP add-on's Helm templates."""
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -7,23 +8,27 @@ import pytest
 import yaml
 
 HELM_DIR = Path(__file__).resolve().parents[1] / "helm" / "holmes"
-WORKLOAD_IDENTITY = {
-    "serviceAccount": {
-        "annotations": {
-            "iam.gke.io/gcp-service-account": "holmes@example.iam.gserviceaccount.com"
-        }
-    }
-}
 METADATA_SERVER_RULE = {
     "to": [{"ipBlock": {"cidr": "169.254.169.254/32"}}],
     "ports": [{"protocol": "TCP", "port": 80}, {"protocol": "TCP", "port": 8080}],
 }
 
 
+@pytest.mark.skipif(shutil.which("helm") is None, reason="helm not installed")
 @pytest.mark.parametrize(
     "gcp_values, has_rule",
     [
-        pytest.param(WORKLOAD_IDENTITY, True, id="annotation"),
+        pytest.param(
+            {
+                "serviceAccount": {
+                    "annotations": {
+                        "iam.gke.io/gcp-service-account": "holmes@example.iam.gserviceaccount.com"
+                    }
+                }
+            },
+            True,
+            id="annotation",
+        ),
         pytest.param({"workloadIdentity": {"enabled": True}}, True, id="flag"),
         pytest.param(
             {"serviceAccountKey": {"secretName": "gcp-sa-key"}}, False, id="key-secret"

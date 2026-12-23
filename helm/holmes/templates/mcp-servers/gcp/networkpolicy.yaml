@@ -60,12 +60,14 @@ spec:
       port: 53
     - protocol: UDP
       port: 53
-  # Allow traffic to GCP APIs (all external IPs except metadata service)
+  # Allow traffic to GCP APIs (all IPs except the metadata server, which has its own rule below)
   - to:
     - ipBlock:
         cidr: 0.0.0.0/0
         except:
-        - 169.254.169.254/32  # Block GCP metadata service (use Workload Identity instead)
+        - 169.254.169.254/32
+  # GKE metadata server: serves Workload Identity tokens at this address on Dataplane V2.
+  # Other GKE clusters use 169.254.169.252, which the rule above allows.
   {{- if or .Values.mcpAddons.gcp.workloadIdentity.enabled (get (.Values.mcpAddons.gcp.serviceAccount.annotations | default dict) "iam.gke.io/gcp-service-account") }}
   - to:
     - ipBlock:
