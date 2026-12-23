@@ -49,6 +49,7 @@ spec:
         env:
         - name: HOLMES_API_URL
           value: {{ .Values.operator.holmesApiUrl | default (printf "http://%s-holmes:80" .Release.Name) }}
+        {{- include "holmes.apiAuthEnv" . | nindent 8 }}
         - name: HOLMES_API_TIMEOUT
           value: {{ .Values.operator.holmesApiTimeout | default 300 | quote }}
         - name: LOG_LEVEL

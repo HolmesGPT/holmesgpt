@@ -251,7 +251,7 @@ class OAuthExchangeManager:
         oauth_code: "OAuthDecisionCode",
         request_context: Optional[Dict[str, Any]],
         token_manager: Any = None,
-    ) -> None:
+    ) -> bool:
         """Exchange an OAuth authorization code for an access token.
 
         Called from tool_calling_llm when a tool approval decision includes an
@@ -260,13 +260,16 @@ class OAuthExchangeManager:
         Args:
             token_manager: OAuthTokenManager instance to store the resulting token.
                            If None, uses the module-level singleton via oauth_utils.
+
+        Returns:
+            True when a token was stored for this tool call's pending exchange.
         """
         with self._lock:
             pending = self._pending.pop(tool_call_id, None)
 
         if pending is None:
             logger.error("OAuth exchange: no pending exchange for tool_call_id=%s", tool_call_id)
-            return
+            return False
 
         # Frontend may include client_id and client_secret from DCR
         client_id = oauth_code.client_id or pending.oauth_config.client_id
@@ -299,7 +302,7 @@ class OAuthExchangeManager:
             )
         except (OAuthTokenExchangeError, KeyError, Exception):
             logger.exception("OAuth exchange failed (tool_call_id=%s, token_url=%s)", tool_call_id, pending.oauth_config.token_url)
-            return
+            return False
 
         # Record the resource the token was actually issued for, so cache and
         # persistent storage use it for refreshes instead of the configured default.
@@ -315,6 +318,7 @@ class OAuthExchangeManager:
             "OAuth token stored (idp=%s, expires_in=%s, has_refresh=%s)",
             pending.oauth_config.token_url, token_data.get("expires_in"), "refresh_token" in token_data,
         )
+        return True
 
 
 # ── Singleton ─────────────────────────────────────────────────────────────

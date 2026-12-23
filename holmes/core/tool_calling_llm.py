@@ -44,6 +44,7 @@ from holmes.core.oauth_utils import _get_token_manager
 from holmes.core.relay_refusal import RELAY_REFUSAL_ERROR_CODES, RelayRefusal
 from holmes.core.safeguards import prevent_overly_repeated_tool_call
 from holmes.core.tools import (
+    OAUTH_METADATA_PARAM,
     StructuredToolResult,
     StructuredToolResultStatus,
     ToolInvokeContext,
@@ -198,8 +199,7 @@ def extract_bash_session_prefixes_by_agent(
 def _try_process_oauth_decision(tool_call_id, oauth_code, request_context) -> bool:
     """Exchange an OAuth authorization code for tokens. Returns True on success."""
     try:
-        _get_exchange_manager().complete_exchange(tool_call_id, oauth_code, request_context)
-        return True
+        return _get_exchange_manager().complete_exchange(tool_call_id, oauth_code, request_context)
     except Exception as e:
         logging.error(f"Failed to process OAuth decision: {e}", exc_info=True)
         return False
@@ -238,6 +238,22 @@ _LITELLM_RETRY_SUFFIX_RE = re.compile(
 )
 # The statuses relay refuses with; see RelayRefusal.
 REFUSAL_STATUS_CODES = tuple(RELAY_REFUSAL_ERROR_CODES)
+
+
+_REFUSAL_FINISH_REASONS = ("content_filter", "refusal")
+
+
+def _empty_answer_message(finish_reason: Optional[str]) -> str:
+    if finish_reason in _REFUSAL_FINISH_REASONS:
+        return (
+            "The model declined to answer this request: its provider stopped the "
+            f"response (finish_reason: {finish_reason}). Rephrase the request or "
+            "use a different model."
+        )
+    return (
+        "The model ended its turn without an answer "
+        f"(finish_reason: {finish_reason or 'unknown'}). Try the request again."
+    )
 
 
 def _message_from_body(body: Any) -> Optional[str]:
@@ -436,7 +452,10 @@ class ToolCallingLLM:
                             tool_call_id=tool_call.id,
                             tool_name=tool_call.function.name,
                             description="",
-                            result="OAuth authentication failed. Please try again.",  # type: ignore
+                            result=StructuredToolResult(
+                                status=StructuredToolResultStatus.ERROR,
+                                error="OAuth authentication failed. Please try again.",
+                            ),
                         )
 
                 if not tool_result:
@@ -810,8 +829,15 @@ class ToolCallingLLM:
             deduped: dict[str, dict] = {}
             for tc in all_tool_calls:
                 deduped[tc.get("tool_call_id", id(tc))] = tc
+            content = terminal_data["content"]
+            if isinstance(content, list):
+                content = "".join(
+                    block.get("text", "")
+                    for block in content
+                    if isinstance(block, dict) and block.get("type") == "text"
+                )
             return LLMResult(
-                result=terminal_data["content"],
+                result=content,
                 tool_calls=list(deduped.values()),
                 num_llm_calls=total_num_llm_calls,
                 messages=terminal_data["messages"],
@@ -940,7 +966,7 @@ class ToolCallingLLM:
         tool_span.set_attributes(name=tool_call_result.tool_name)
         status = tool_call_result.result.status
 
-        is_oauth = "__oauth_metadata" in (tool_call_result.result.params or {})
+        is_oauth = OAUTH_METADATA_PARAM in (tool_call_result.result.params or {})
         if (
             status == StructuredToolResultStatus.APPROVAL_REQUIRED
             and not approval_possible
@@ -1483,13 +1509,21 @@ class ToolCallingLLM:
                         metadata["finish_reason"] = fr
                 except (AttributeError, IndexError, TypeError):
                     pass
+                content = response_message.content
+                if not content or (isinstance(content, str) and not content.strip()):
+                    content = _empty_answer_message(metadata.get("finish_reason"))
+                    logging.warning(
+                        f"model={self.llm.model} ended the turn with no answer "
+                        f"(finish_reason={metadata.get('finish_reason')})"
+                    )
+                    # Follow-up turns see the answer the user was shown.
+                    messages[-1]["content"] = content
                 # Final answer as the trace root output (prompt set as root input by caller).
-                if response_message.content:
-                    trace_span.log(output=response_message.content)
+                trace_span.log(output=content)
                 yield StreamMessage(
                     event=StreamEvents.ANSWER_END,
                     data={
-                        "content": response_message.content,
+                        "content": content,
                         "messages": messages,
                         "metadata": metadata,
                         "tool_calls": all_tool_calls,
@@ -1553,7 +1587,7 @@ class ToolCallingLLM:
                         == StructuredToolResultStatus.APPROVAL_REQUIRED
                     ):
                         # OAuth approvals are always sent to frontend (user must authenticate)
-                        is_oauth = "__oauth_metadata" in (tool_call_result.result.params or {})
+                        is_oauth = OAUTH_METADATA_PARAM in (tool_call_result.result.params or {})
                         if enable_tool_approval or is_oauth:
                             pending_approvals.append(
                                 PendingToolApproval(

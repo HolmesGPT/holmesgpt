@@ -135,196 +135,70 @@ This script creates a managed identity, assigns RBAC roles, configures federated
 
 Choose an authentication method based on your environment.
 
-For additional options, see the [full chart values](https://github.com/HolmesGPT/holmesgpt/blob/master/helm/holmes/values.yaml#L162).
+For additional options, see `mcpAddons.azure` in the [full chart values](https://github.com/HolmesGPT/holmesgpt/blob/master/helm/holmes/values.yaml).
 
 #### Workload Identity (Recommended for AKS)
 
-=== "Holmes Helm Chart"
+```yaml-helm-values
+mcpAddons:
+  azure:
+    enabled: true
 
-    When using the **standalone Holmes Helm Chart**, update your `values.yaml`:
+    serviceAccount:
+      create: true
+      name: "azure-api-mcp-sa"
+      annotations:
+        azure.workload.identity/client-id: "YOUR_CLIENT_ID"
+        azure.workload.identity/tenant-id: "YOUR_TENANT_ID"
 
-    ```yaml
-    mcpAddons:
-      azure:
-        enabled: true
-
-        serviceAccount:
-          create: true
-          name: "azure-api-mcp-sa"
-          annotations:
-            azure.workload.identity/client-id: "YOUR_CLIENT_ID"
-            azure.workload.identity/tenant-id: "YOUR_TENANT_ID"
-
-        config:
-          tenantId: "YOUR_TENANT_ID"
-          subscriptionId: "YOUR_SUBSCRIPTION_ID"
-          authMethod: "workload-identity"
-          clientId: "YOUR_CLIENT_ID"
-          readOnlyMode: true
-    ```
-
-    Apply the configuration:
-
-    ```bash
-    helm upgrade holmes robusta/holmes -f values.yaml
-    ```
-
-=== "Robusta Helm Chart"
-
-    When using the **Robusta Helm Chart** (which includes HolmesGPT), update your `generated_values.yaml`:
-
-    ```yaml
-    holmes:
-      mcpAddons:
-        azure:
-          enabled: true
-
-          serviceAccount:
-            create: true
-            name: "azure-api-mcp-sa"
-            annotations:
-              azure.workload.identity/client-id: "YOUR_CLIENT_ID"
-              azure.workload.identity/tenant-id: "YOUR_TENANT_ID"
-
-          config:
-            tenantId: "YOUR_TENANT_ID"
-            subscriptionId: "YOUR_SUBSCRIPTION_ID"
-            authMethod: "workload-identity"
-            clientId: "YOUR_CLIENT_ID"
-            readOnlyMode: true
-    ```
-
-    Apply the configuration:
-
-    ```bash
-    helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME>
-    ```
+    config:
+      tenantId: "YOUR_TENANT_ID"
+      subscriptionId: "YOUR_SUBSCRIPTION_ID"
+      authMethod: "workload-identity"
+      clientId: "YOUR_CLIENT_ID"
+      readOnlyMode: true
+```
 
 #### Service Principal (for non-AKS clusters)
 
-=== "Holmes Helm Chart"
+```yaml-helm-values
+mcpAddons:
+  azure:
+    enabled: true
 
-    Create a Kubernetes secret in the namespace Holmes runs in:
+    serviceAccount:
+      create: true
+      name: "azure-api-mcp-sa"
 
-    ```bash
-    kubectl create secret generic azure-mcp-creds \
-      --from-literal=AZURE_CLIENT_ID=YOUR_CLIENT_ID \
-      --from-literal=AZURE_CLIENT_SECRET=YOUR_CLIENT_SECRET \
-      -n <namespace>
-    ```
+    config:
+      tenantId: "YOUR_TENANT_ID"
+      subscriptionId: "YOUR_SUBSCRIPTION_ID"
+      authMethod: "service-principal"
+      readOnlyMode: true
 
-    When using the **standalone Holmes Helm Chart**, update your `values.yaml`:
-
-    ```yaml
-    mcpAddons:
-      azure:
-        enabled: true
-
-        serviceAccount:
-          create: true
-          name: "azure-api-mcp-sa"
-
-        config:
-          tenantId: "YOUR_TENANT_ID"
-          subscriptionId: "YOUR_SUBSCRIPTION_ID"
-          authMethod: "service-principal"
-          readOnlyMode: true
-
-        secretName: "azure-mcp-creds"
-    ```
-
-    Apply the configuration:
-
-    ```bash
-    helm upgrade holmes robusta/holmes -f values.yaml
-    ```
-
-=== "Robusta Helm Chart"
-
-    Create a Kubernetes secret in the namespace Holmes runs in:
-
-    ```bash
-    kubectl create secret generic azure-mcp-creds \
-      --from-literal=AZURE_CLIENT_ID=YOUR_CLIENT_ID \
-      --from-literal=AZURE_CLIENT_SECRET=YOUR_CLIENT_SECRET \
-      -n <namespace>
-    ```
-
-    When using the **Robusta Helm Chart** (which includes HolmesGPT), update your `generated_values.yaml`:
-
-    ```yaml
-    holmes:
-      mcpAddons:
-        azure:
-          enabled: true
-
-          serviceAccount:
-            create: true
-            name: "azure-api-mcp-sa"
-
-          config:
-            tenantId: "YOUR_TENANT_ID"
-            subscriptionId: "YOUR_SUBSCRIPTION_ID"
-            authMethod: "service-principal"
-            readOnlyMode: true
-
-          secretName: "azure-mcp-creds"
-    ```
-
-    Apply the configuration:
-
-    ```bash
-    helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME>
-    ```
+    secretName: "azure-mcp-creds"
+---
+named-secrets:
+  - name: azure-mcp-creds
+    keys:
+      - --from-literal=AZURE_CLIENT_ID=YOUR_CLIENT_ID
+      - --from-literal=AZURE_CLIENT_SECRET=YOUR_CLIENT_SECRET
+```
 
 #### Managed Identity (AKS with node-level managed identity)
 
-=== "Holmes Helm Chart"
+```yaml-helm-values
+mcpAddons:
+  azure:
+    enabled: true
 
-    When using the **standalone Holmes Helm Chart**, update your `values.yaml`:
-
-    ```yaml
-    mcpAddons:
-      azure:
-        enabled: true
-
-        config:
-          tenantId: "YOUR_TENANT_ID"
-          subscriptionId: "YOUR_SUBSCRIPTION_ID"
-          authMethod: "managed-identity"
-          clientId: "YOUR_MANAGED_IDENTITY_CLIENT_ID"
-          readOnlyMode: true
-    ```
-
-    Apply the configuration:
-
-    ```bash
-    helm upgrade holmes robusta/holmes -f values.yaml
-    ```
-
-=== "Robusta Helm Chart"
-
-    When using the **Robusta Helm Chart** (which includes HolmesGPT), update your `generated_values.yaml`:
-
-    ```yaml
-    holmes:
-      mcpAddons:
-        azure:
-          enabled: true
-
-          config:
-            tenantId: "YOUR_TENANT_ID"
-            subscriptionId: "YOUR_SUBSCRIPTION_ID"
-            authMethod: "managed-identity"
-            clientId: "YOUR_MANAGED_IDENTITY_CLIENT_ID"
-            readOnlyMode: true
-    ```
-
-    Apply the configuration:
-
-    ```bash
-    helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME>
-    ```
+    config:
+      tenantId: "YOUR_TENANT_ID"
+      subscriptionId: "YOUR_SUBSCRIPTION_ID"
+      authMethod: "managed-identity"
+      clientId: "YOUR_MANAGED_IDENTITY_CLIENT_ID"
+      readOnlyMode: true
+```
 
 ### Creating a Service Principal (non-AKS clusters)
 
@@ -383,10 +257,11 @@ curl -O https://raw.githubusercontent.com/HolmesGPT/holmesgpt/master/examples/az
 
 **Step 2: Set a unique name and the namespace (required)**
 
-The manifest uses two placeholders that must be replaced before applying:
+The manifest uses three placeholders that must be replaced before applying:
 
 - `replaceme` → a **unique, DNS-safe** name for this instance (lowercase letters, digits, `-`), e.g. `prod`, `dev`, `tenant-a`. Every resource name and label is derived from it, so a unique value guarantees this instance never collides with another.
-- `NAMESPACE_REPLACE_ME` → the **same namespace the `robusta`/`holmes` release is installed in** (where the Holmes pod runs). Deploying into Holmes's own namespace keeps things simple: the Service resolves and the bundled NetworkPolicy matches the Holmes pods out of the box. It is set explicitly on every resource so nothing lands in `default` by accident.
+- `NAMESPACE_REPLACE_ME` → the **same namespace the `robusta`/`holmes` release is installed in** (where the Holmes pod runs). The server reads the token Holmes sends on every request from the chart's `<release>-mcp-auth-token` Secret in that namespace, the Service resolves, and the bundled NetworkPolicy matches the Holmes pods out of the box. It is set explicitly on every resource so nothing lands in `default` by accident.
+- `RELEASE_REPLACE_ME` → the Holmes Helm release name (`robusta` with the Robusta chart, `holmes` with the standalone chart). If you set `mcpAddons.auth.existingSecret`, put that Secret's name in the Deployment's `MCP_AUTH_TOKEN` entry instead. If you set `mcpAddons.auth.enabled: false`, the chart creates no token Secret: replace the Deployment's `MCP_AUTH_TOKEN` entry with `MCP_AUTH_DISABLED: "true"` and leave `extra_headers` out of the toolset config in Step 7.
 
 Not sure which namespace that is? Find it with:
 
@@ -394,11 +269,11 @@ Not sure which namespace that is? Find it with:
 kubectl get pods -A -l app.kubernetes.io/name=holmes
 ```
 
-For example, if Holmes runs in the `monitoring` namespace and you want to name this instance `prod`, replace both placeholders in one shot:
+For example, if the `robusta` release runs in the `monitoring` namespace and you want to name this instance `prod`, replace the placeholders in one shot:
 
 ```bash
-sed -i '' 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g' azure-mcp-additional-instance.yaml   # macOS
-# sed -i 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g' azure-mcp-additional-instance.yaml     # Linux
+sed -i '' 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g; s/RELEASE_REPLACE_ME/robusta/g' azure-mcp-additional-instance.yaml   # macOS
+# sed -i 's/replaceme/prod/g; s/NAMESPACE_REPLACE_ME/monitoring/g; s/RELEASE_REPLACE_ME/robusta/g' azure-mcp-additional-instance.yaml     # Linux
 ```
 
 That example yields the `prod` instance in the `monitoring` namespace — i.e. `azure-prod-secret`, `azure-prod-configmap`, `azure-prod-serviceaccount`, `azure-prod-deployment`, `azure-prod-service`, and `azure-prod-networkpolicy`.
@@ -457,46 +332,29 @@ Add an `mcp_servers` entry pointing at the new Service, then upgrade the release
 - The `url` host is `<name>-service.<namespace>.svc.cluster.local`. With the Step 2 example (`prod` / `monitoring`) that is `azure-prod-service.monitoring.svc.cluster.local`. If you named the instance `dev` in the `holmes` namespace, use `azure-dev-service.holmes.svc.cluster.local` instead.
 - Use a **unique** `mcp_servers` key per instance (e.g. `azure_api_prod`, `azure_api_dev`) so multiple accounts don't overwrite each other.
 
-=== "Holmes Helm Chart"
+```yaml-helm-values
+mcp_servers:
+  azure_api_prod:
+    description: "Azure API MCP Server (prod account) - comprehensive Azure service access. Execute any Azure CLI commands."
+    config:
+      url: "http://azure-prod-service.monitoring.svc.cluster.local:8000/mcp"
+      mode: streamable-http
+      icon_url: "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/microsoft-azure.svg"
+      extra_headers:
+        Authorization: "Bearer {{ env.MCP_AUTH_TOKEN }}"
+```
 
-    When using the **standalone Holmes Helm Chart**, update your `values.yaml`:
+The `extra_headers` entry sends the chart's shared MCP token (`mcpAddons.auth`), which the Holmes pod holds as `MCP_AUTH_TOKEN` whenever an addon is enabled. The same `mcp_servers` entry works in `~/.holmes/config.yaml` for the CLI, which reads the token from its own environment:
 
-    ```yaml
-    mcp_servers:
-      azure_api_prod:
-        description: "Azure API MCP Server (prod account) - comprehensive Azure service access. Execute any Azure CLI commands."
-        config:
-          url: "http://azure-prod-service.monitoring.svc.cluster.local:8000/mcp"
-          mode: streamable-http
-          icon_url: "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/microsoft-azure.svg"
-    ```
+```bash
+export MCP_AUTH_TOKEN=$(kubectl get secret robusta-mcp-auth-token -n monitoring -o jsonpath='{.data.token}' | base64 -d)
+```
 
-    Apply the configuration:
+Rotating that token (`mcpAddons.auth.rotation`) restarts the chart's own Deployments only. Restart this instance afterwards so it reads the new token:
 
-    ```bash
-    helm upgrade holmes robusta/holmes -f values.yaml
-    ```
-
-=== "Robusta Helm Chart"
-
-    When using the **Robusta Helm Chart** (which includes HolmesGPT), update your `generated_values.yaml`:
-
-    ```yaml
-    holmes:
-      mcp_servers:
-        azure_api_prod:
-          description: "Azure API MCP Server (prod account) - comprehensive Azure service access. Execute any Azure CLI commands."
-          config:
-            url: "http://azure-prod-service.monitoring.svc.cluster.local:8000/mcp"
-            mode: streamable-http
-            icon_url: "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/microsoft-azure.svg"
-    ```
-
-    Apply the configuration:
-
-    ```bash
-    helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME>
-    ```
+```bash
+kubectl rollout restart deployment/azure-prod-deployment -n monitoring
+```
 
 Once Holmes restarts, the account is available as the `azure_api_prod` toolset. To add another account, download a **fresh copy** of the manifest and repeat from Step 2 with a **different** unique name (e.g. `dev`) and a new `mcp_servers` key.
 

@@ -17,7 +17,7 @@ on:
         description: 'Comma-separated list of models to test'
         required: false
         # NOTE: Keep in sync with DEFAULT_BENCHMARK_MODELS env var
-        default: 'opus-5.5-medium,sonnet-5.5-medium,gpt-6.1-sol-high,haiku-4.5,gemini-3.1-pro-preview,deepseek-v4-pro,kimi-k3,glm-5.3'
+        default: 'opus-5.5-medium,sonnet-5.5-medium,gpt-6.1-sol-high,haiku-5.5-medium,gemini-3.1-pro-preview,deepseek-v4-pro,kimi-k3,glm-5.3'
       test_markers:
         description: 'Custom pytest markers (ONLY use if not using benchmark_type). Cannot be combined with benchmark_type.'
         required: false
@@ -49,7 +49,7 @@ on:
 env:
   # Default models for benchmarks - single source of truth
   # NOTE: Keep workflow_dispatch default in sync with this for UI display
-  DEFAULT_BENCHMARK_MODELS: 'opus-5.5-medium,sonnet-5.5-medium,gpt-6.1-sol-high,haiku-4.5,gemini-3.1-pro-preview,deepseek-v4-pro,kimi-k3,glm-5.3'
+  DEFAULT_BENCHMARK_MODELS: 'opus-5.5-medium,sonnet-5.5-medium,gpt-6.1-sol-high,haiku-5.5-medium,gemini-3.1-pro-preview,deepseek-v4-pro,kimi-k3,glm-5.3'
   # Tool commands run under `ulimit -v`, which caps virtual address space,
   # so Go binaries (kubectl, helm) can crash at startup before using any
   # memory. Under parallel eval load the 800 MB default crashed ~20% of
@@ -68,7 +68,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup HolmesGPT environment
         uses: ./.github/actions/setup-holmes-env
@@ -174,6 +174,8 @@ jobs:
           CONFLUENCE_API_KEY: ${{ secrets.CONFLUENCE_API_KEY }}
           ELASTICSEARCH_URL: ${{ secrets.ELASTICSEARCH_URL }}
           ELASTICSEARCH_API_KEY: ${{ secrets.ELASTICSEARCH_API_KEY }}
+          CORALOGIX_API_KEY: ${{ secrets.CORALOGIX_API_KEY }}
+          CORALOGIX_SEND_API_KEY: ${{ secrets.CORALOGIX_SEND_API_KEY }}
           MODEL_LIST_FILE_LOCATION: /tmp/model_list.yaml
           EXPERIMENT_ID: "ci-benchmark-${{ github.run_id }}"
           CLASSIFIER_MODEL: ${{ vars.CLASSIFIER_MODEL || 'gpt-6.1-sol-medium' }}
@@ -208,7 +210,7 @@ jobs:
 
       - name: Upload eval results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: eval-results-${{ github.run_id }}
           path: |
@@ -283,10 +285,11 @@ jobs:
           else
             TEXT="Eval benchmarks finished! No PR was created for this run."
           fi
-          curl -X POST https://slack.com/api/chat.postMessage \
+          RESPONSE=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"channel\": \"#backend\", \"text\": \"${TEXT}\"}"
+            -d "{\"channel\": \"#backend\", \"text\": \"${TEXT}\"}")
+          jq -e '.ok' <<< "$RESPONSE" > /dev/null 2>&1 || echo "::warning title=Notification not accepted::$(jq -r '.error // "unknown"' <<< "$RESPONSE" 2>/dev/null)"
 
       - name: Notify Slack on failure or cancellation
         # github.event.inputs.notify is empty on scheduled runs, so they always notify
@@ -302,7 +305,8 @@ jobs:
           else
             STATUS="failed"
           fi
-          curl -X POST https://slack.com/api/chat.postMessage \
+          RESPONSE=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"channel\": \"#backend-oncall\", \"text\": \"Weekly eval benchmarks ${STATUS}! See the run: ${RUN_URL}\"}"
+            -d "{\"channel\": \"#backend-oncall\", \"text\": \"Weekly eval benchmarks ${STATUS}! See the run: ${RUN_URL}\"}")
+          jq -e '.ok' <<< "$RESPONSE" > /dev/null 2>&1 || echo "::warning title=Notification not accepted::$(jq -r '.error // "unknown"' <<< "$RESPONSE" 2>/dev/null)"

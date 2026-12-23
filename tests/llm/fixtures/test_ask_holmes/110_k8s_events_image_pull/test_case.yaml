@@ -4,7 +4,7 @@ tags:
   - kubernetes
 expected_output:
   - Should list events showing image pull failures
-  - Must mention the specific image "my-private-registry.io/data-processor:v2.5.0" that failed to pull
+  - Must mention the specific image "my-private-registry.invalid/data-processor:v2.5.0" that failed to pull
   - Should show ErrImagePull and/or ImagePullBackOff events
   - Events should be from the data-processor deployment pods
 before_test: |

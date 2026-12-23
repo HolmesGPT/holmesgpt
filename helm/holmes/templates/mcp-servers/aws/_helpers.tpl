@@ -297,21 +297,24 @@ mcp_servers entries for the hosted AWS MCP Server: one per account
 {{- $base := dict "mode" "aws" "icon_url" $icon -}}
 {{- $instructions := include "holmes.awsMcp.llmInstructions" . | trim -}}
 {{- if not (include "holmes.awsMcp.hosted" .) -}}
-{{- $_ := set $servers "aws_api" (dict
-    "description" "AWS API MCP Server - comprehensive AWS service access. Allow executing any AWS CLI commands."
-    "config" (dict
+{{- $config := dict
       "url" (printf "http://%s-aws-mcp-server.%s.svc.cluster.local:8000/mcp" .Release.Name (.Values.mcpAddons.aws.config.namespace | default .Release.Namespace))
       "mode" "streamable-http"
-      "icon_url" $icon)
-    "llm_instructions" $instructions) -}}
-{{- else if include "holmes.awsMcp.multiAccount" . -}}
-{{- range $profile, $account := .Values.mcpAddons.aws.multiAccount.profiles -}}
-{{- $config := merge (dict "profile" $profile "region" ($account.region | default $.Values.mcpAddons.aws.config.region)) $base -}}
-{{- $_ := set $servers (printf "aws_%s" $profile) (dict
-    "description" ($account.description | default (printf "AWS MCP Server for the %s account (%s)" $profile $account.account_id))
+      "icon_url" $icon -}}
+{{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $config) -}}
+{{- $_ := set $servers "aws_api" (dict
+    "description" "AWS API MCP Server - comprehensive AWS service access. Allow executing any AWS CLI commands."
     "config" $config
     "llm_instructions" $instructions) -}}
+{{- else if include "holmes.awsMcp.multiAccount" . -}}
+{{- $accounts := dict -}}
+{{- range $profile, $account := .Values.mcpAddons.aws.multiAccount.profiles -}}
+{{- $_ := set $accounts $profile (pick $account "account_id" "region" "description") -}}
 {{- end -}}
+{{- $_ := set $servers "aws_api" (dict
+    "description" "AWS MCP Server - query any AWS API in the configured accounts."
+    "config" (merge (dict "region" .Values.mcpAddons.aws.config.region "accounts" $accounts) $base)
+    "llm_instructions" $instructions) -}}
 {{- else -}}
 {{- $_ := set $servers "aws_api" (dict
     "description" "AWS MCP Server - query any AWS API in this account."

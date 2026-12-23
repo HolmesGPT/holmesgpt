@@ -241,8 +241,7 @@ def test_realtime_verify_loop_updates_status_and_starts_workers_on_true():
 
 def test_realtime_verify_loop_shuts_down_on_definitive_false():
     """A definitive False must call stop() WITHOUT having ever started the
-    consumers; HolmesStatus is left at its default False so no extra status
-    write is needed from this path."""
+    consumers, and clear any realtime flags startup kept from a previous run."""
     w = _bare_runtime()
     w.dal.is_realtime_enabled.return_value = False
     w.stop = MagicMock()
@@ -255,7 +254,23 @@ def test_realtime_verify_loop_shuts_down_on_definitive_false():
 
     w.stop.assert_called_once_with()
     w._start_active_workers.assert_not_called()
-    mock_update.assert_not_called()
+    mock_update.assert_called_once_with(w.dal, w.config, realtime_available=False)
+
+
+def test_realtime_verify_loop_stops_even_when_clearing_the_flags_fails():
+    w = _bare_runtime()
+    w.dal.is_realtime_enabled.return_value = False
+    w.stop = MagicMock()
+    w._start_active_workers = MagicMock()
+
+    with patch(
+        "holmes.core.conversations_worker.runtime.update_holmes_status_in_db",
+        side_effect=RuntimeError("store down"),
+    ):
+        w._realtime_verify_loop()
+
+    w.stop.assert_called_once_with()
+    w._start_active_workers.assert_not_called()
 
 
 def test_realtime_verify_loop_retries_on_connectivity_errors():
@@ -418,7 +433,7 @@ def test_start_does_not_start_consumers_after_definitive_false():
         w.start()
         w._realtime_verify_thread.join(timeout=3)
         assert not w._realtime_verify_thread.is_alive()
-    mock_update.assert_not_called()
+    mock_update.assert_called_once_with(dal, w.config, realtime_available=False)
     assert w.registry._discovery_thread is None
     assert w._realtime_manager is None
     assert w.registry.names() == []
