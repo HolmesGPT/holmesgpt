@@ -321,13 +321,27 @@ jobs:
           ELASTICSEARCH_API_KEY: ${{ secrets.ELASTICSEARCH_API_KEY }}
           CORALOGIX_API_KEY: ${{ secrets.CORALOGIX_API_KEY }}
           CORALOGIX_SEND_API_KEY: ${{ secrets.CORALOGIX_SEND_API_KEY }}
+          AZURE_API_BASE: ${{ secrets.AZURE_API_BASE }}
+          CONFLUENCE_BASE_URL: ${{ secrets.CONFLUENCE_BASE_URL }}
+          ELASTICSEARCH_URL: ${{ secrets.ELASTICSEARCH_URL }}
           MODEL_LIST_YAML: ${{ secrets.MODEL_LIST_YAML }}
+          # The values above that the check compares the reports with.
+          CHECKED_ENV: >-
+            AZURE_API_KEY AWS_BEARER_TOKEN_BEDROCK BRAINTRUST_API_KEY OPENAI_API_KEY
+            ANTHROPIC_API_KEY GEMINI_API_KEY DEEPSEEK_API_KEY MOONSHOT_API_KEY
+            CONFLUENCE_API_KEY ELASTICSEARCH_API_KEY CORALOGIX_API_KEY CORALOGIX_SEND_API_KEY
+            AZURE_API_BASE CONFLUENCE_BASE_URL ELASTICSEARCH_URL
         run: |
-          python3 - << 'PY'
+          python3 -I - << 'PY'
+          import base64
+          import html
           import json
           import os
           import re
-          from urllib.parse import parse_qsl, urlsplit
+          import shutil
+          import subprocess
+          import sys
+          from urllib.parse import parse_qsl, unquote, urlsplit
 
           READABLE = re.compile(r"model|name|region|version|provider|deployment", re.I)
           BY_NAME = re.compile(r"key|token|secret|password|credential|auth", re.I)
@@ -344,23 +358,13 @@ jobs:
                   yield key, node
 
 
-          def from_lines(text):
-              for line in text.splitlines():
-                  m = re.match(r"^\s*(?:-\s*)?([\w.-]+)\s*:\s*(.+?)\s*$", line)
-                  if not m:
-                      continue
-                  value = re.sub(r"^(?:[&!]\S+\s+)+", "", m.group(2).split(" #")[0].strip()).strip("'\"")
-                  if not re.fullmatch(r"[-+]?[\d.eE+-]+|true|false|null|~", value, re.I):
-                      yield m.group(1), value
-
-
-          def load(text):
+          def url_parts(value):
               try:
-                  import yaml
-
-                  return list(leaves(yaml.safe_load(text)))
-              except Exception:
-                  return list(from_lines(text))
+                  parts = urlsplit(value)
+                  inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+              except ValueError:
+                  inner = []
+              return {part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8}
 
 
           def pick(key, value, out):
@@ -379,12 +383,7 @@ jobs:
                   out.update(part for part in lines if len(part) >= 8)
                   return
               if "://" in value:
-                  try:
-                      parts = urlsplit(value)
-                      inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
-                  except ValueError:
-                      inner = []
-                  out.update(part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8)
+                  out.update(url_parts(value))
               if len(value) < 8:
                   return
               if READABLE.search(key) and not BY_NAME.search(key):
@@ -397,47 +396,123 @@ jobs:
 
 
           def model_list_values(text):
+              import yaml
+
               out = set()
-              for key, value in load(text):
+              for key, value in leaves(yaml.safe_load(text)):
                   pick(key, value, out)
               return out
-          import shutil
-          import subprocess
-          import sys
 
+
+          START = r"(?<![A-Za-z0-9])"
           PATTERNS = re.compile(
-              r"sk-[A-Za-z0-9_-]{20,}"
+              START + r"sk-[A-Za-z0-9_-]{20,}"
+              r"|" + START + r"[sr]k_live_[A-Za-z0-9]{16,}"
               r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
-              r"|AIza[0-9A-Za-z_-]{35}"
-              r"|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}"
-              r"|xox[abprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}"
-              r"|ATATT[A-Za-z0-9_=-]{20,}|cxtp_[A-Za-z0-9]{10,}|ABSK[A-Za-z0-9+/=]{20,}"
-              r"|Bearer\s+[A-Za-z0-9._~+/=-]{20,}"
+              r"|" + START + r"AIza[0-9A-Za-z_-]{35}"
+              r"|" + START + r"github_pat_[A-Za-z0-9_]{20,}"
+              r"|" + START + r"gh[pousr]_[A-Za-z0-9]{20,}"
+              r"|" + START + r"glpat-[A-Za-z0-9_-]{20,}"
+              r"|" + START + r"npm_[A-Za-z0-9]{30,}"
+              r"|" + START + r"gsk_[A-Za-z0-9]{20,}"
+              r"|" + START + r"hf_[A-Za-z0-9]{30,}"
+              r"|" + START + r"xox[abprs]-[A-Za-z0-9-]{10,}"
+              r"|" + START + r"xapp-[A-Za-z0-9-]{10,}"
+              r"|" + START + r"ATATT[A-Za-z0-9_=-]{20,}"
+              r"|" + START + r"cx[tu]p_[A-Za-z0-9]{10,}"
+              r"|" + START + r"ABSK[A-Za-z0-9+/=]{20,}"
+              r"|(?i:\bbearer)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{20,}"
+              r"|(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+[A-Za-z0-9._~+/=-]{20,}"
+              r"|(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:basic)\s+[A-Za-z0-9+/]{16,}"
+              r"|\bApiKey\s+(?=[A-Za-z0-9+/_-]*\d)[A-Za-z0-9+/_-]{20,}"
               r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\."
-              r"|-----BEGIN [A-Z ]*PRIVATE KEY"
+              r"|(?i:-----BEGIN [A-Z ]*PRIVATE KEY)"
+              r"|\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@"
+              r"|(?i:api[-_]?key|password|passwd|token|secret)[\"']?\s*[=:]\s*[\"']?(?=[A-Za-z0-9+/_.~-]*\d)[A-Za-z0-9+/_.~-]{16,}"
               r"|(?<![/=&?#:\w-])[0-9a-fA-F]{32,}\b"
           )
+
+          TAGS = re.compile(r"<[^<>\n]{0,80}>")
+          UNSEEN = re.compile(r"[\u00ad\u200b-\u200f\u2028-\u202f\u2060-\u2064\ufeff]")
+          MARKS = re.compile(r"[\s*_~`|\\]")
+
+
+          def readable(text):
+              """The text as a reader of the rendered report sees it."""
+              text = UNSEEN.sub("", TAGS.sub("", text))
+              text = re.sub(r"\\([^A-Za-z0-9\s])", r"\1", text)
+              return unquote(html.unescape(text))
+
+
+          def squeeze(text):
+              """Lower case, without spacing and without the characters markdown adds."""
+              return MARKS.sub("", text).lower()
+
+
+          def encoded(value):
+              """Base64 forms of a value at each byte offset, without the edge characters."""
+              raw = value.encode("utf-8")
+              forms = {raw.hex()}
+              for offset in range(3):
+                  text = base64.b64encode(b"\0" * offset + raw).decode("ascii")
+                  stripped = text.rstrip("=")
+                  if stripped != text:
+                      stripped = stripped[:-1]
+                  core = stripped[(0, 2, 3)[offset] :]
+                  if len(core) >= 12:
+                      forms.add(core)
+                      forms.add(core.replace("+", "-").replace("/", "_"))
+              return forms
+
+
+          class Known:
+              def __init__(self, values):
+                  self.exact = {v for v in values if len(v) >= 8}
+                  self.squeezed = {squeeze(v) for v in self.exact} - {""}
+                  self.squeezed = {v for v in self.squeezed if len(v) >= 8}
+                  self.squeezed |= {v[::-1] for v in self.squeezed if len(v) >= 12}
+                  self.encoded = set()
+                  self.pieces = set()
+                  for value in self.exact:
+                      self.encoded |= encoded(value)
+                      if len(value) >= 24 and "://" not in value:
+                          self.pieces |= {value[i : i + 20] for i in range(len(value) - 19)}
+
+              def found_in(self, text):
+                  plain = readable(text)
+                  tight = squeeze(plain)
+                  joined = re.sub(r"\s+", "", plain)
+                  return (
+                      any(v in text or v in plain for v in self.exact)
+                      or any(v in tight for v in self.squeezed)
+                      or any(v in joined or v in joined.lower() for v in self.encoded)
+                      or any(v in text or v in plain or v in joined for v in self.pieces)
+                  )
 
 
           def known_values():
               values = model_list_values(os.environ.get("MODEL_LIST_YAML", ""))
-              for name, value in os.environ.items():
-                  if re.search(r"KEY|TOKEN|SECRET|PASSWORD", name) and len(value.strip()) >= 8:
-                      values.update(part.strip() for part in value.splitlines() if len(part.strip()) >= 8)
-              return values
+              for name in os.environ.get("CHECKED_ENV", "").split():
+                  value = os.environ.get(name, "").strip()
+                  parts = [part.strip() for part in value.splitlines()]
+                  values.update(part for part in parts if len(part) >= 8)
+                  values.update(part.rstrip("/") for part in parts if len(part.rstrip("/")) >= 8)
+                  for part in parts:
+                      if "://" in part:
+                          values.update(url_parts(part))
+              return Known(values)
 
 
-          def findings(path, values):
+          def findings(path, known):
               try:
                   with open(path, encoding="utf-8") as f:
                       text = f.read()
               except (OSError, UnicodeDecodeError):
                   return ["unreadable"]
-              plain = re.sub(r"<br\s*/?>", "", re.sub(r"\\([^A-Za-z0-9\s])", r"\1", text))
               found = []
-              if any(value in text or value in plain for value in values):
+              if known.found_in(text):
                   found.append("known value")
-              if PATTERNS.search(text) or PATTERNS.search(plain):
+              if PATTERNS.search(text) or PATTERNS.search(readable(text)):
                   found.append("pattern")
               return found
 
@@ -482,9 +557,9 @@ jobs:
                       problems.append((path, ["not a report file"]))
                       continue
                   paths.append(path)
-              values = known_values()
+              known = known_values()
               for path in paths:
-                  found = findings(path, values)
+                  found = findings(path, known)
                   if found:
                       problems.append((path, found))
               for path, found in problems:
@@ -510,12 +585,12 @@ jobs:
 
           def check_files(paths):
               """Check given files in place; replace one that does not pass with a short note."""
-              values = known_values()
+              known = known_values()
               clean = True
               for path in paths:
                   if not os.path.isfile(path):
                       continue
-                  found = findings(path, values)
+                  found = findings(path, known)
                   if found:
                       clean = False
                       print(f"::warning title=Report held back::{path!r} did not pass the content check ({', '.join(found)}).")
@@ -563,7 +638,14 @@ jobs:
             echo "No report files to commit"
             exit 0
           fi
-          git add --pathspec-from-file="$PATHS" --pathspec-file-nul
+          # Stage the copies the check passed, not what is in the working tree now
+          REPORTS="$RUNNER_TEMP/eval-reports"
+          while IFS= read -r -d '' FILE; do
+            rm -rf -- "./$FILE"
+            mkdir -p -- "$(dirname -- "./$FILE")"
+            cp -- "$REPORTS/$FILE" "./$FILE"
+          done < <(cd "$REPORTS" && find . -type f -printf '%P\0')
+          git --literal-pathspecs add --pathspec-from-file="$PATHS" --pathspec-file-nul
 
           # Check if there are changes to commit
           if git diff --staged --quiet; then
@@ -627,7 +709,7 @@ jobs:
         # github.event.inputs.notify is empty on scheduled runs, so they always notify
         # failure()/cancelled() needed: without a status-check function GitHub
         # implies success(), which skips this step exactly when it should run
-        if: (failure() || cancelled()) && steps.run-benchmarks.outcome != 'success' && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
+        if: (failure() || cancelled()) && (steps.run-benchmarks.outcome != 'success' || steps.collect-reports.outcome != 'success') && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
         run: |

@@ -6,9 +6,7 @@ models fail a test.
 """
 
 import importlib.util
-import io
 import json
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -257,37 +255,21 @@ def _review_script():
     return module
 
 
-def _fake_gh_api(files):
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for name, content in files.items():
-            archive.writestr(name, content)
-
-    def gh_api(path):
-        if path.endswith("/artifacts"):
-            return json.dumps({"artifacts": [{"id": 7, "name": "eval-results-123", "expired": False}]}).encode()
-        return buffer.getvalue()
-
-    return gh_api
-
-
-def test_run_id_reads_results_json_from_the_artifact(tmp_path, monkeypatch):
+def test_results_are_read_from_a_local_file(tmp_path):
     script = _review_script()
-    monkeypatch.setattr(script.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(script, "gh_api", _fake_gh_api({"eval_results.json": json.dumps(_report(_answered("a", "m1")))}))
+    results = tmp_path / "eval_results.json"
+    results.write_text(json.dumps(_report(_answered("a", "m1"))))
 
-    path = script.download_results("123", "owner/repo")
+    runs, total_costs = script.load_runs(str(results))
 
-    assert path.name == "eval_results.json"
-    assert json.loads(path.read_text())["tests"]
+    assert [run.model for run in runs] == ["m1"]
+    assert total_costs == {}
 
 
-def test_run_id_without_results_json_in_the_artifact_stops(tmp_path, monkeypatch):
+def test_a_source_that_is_not_a_file_stops(tmp_path):
     script = _review_script()
-    monkeypatch.setattr(script.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(script, "gh_api", _fake_gh_api({"docs/results_2026-01-01.md": "# report"}))
 
     with pytest.raises(SystemExit) as stopped:
-        script.download_results("123", "owner/repo")
+        script.load_runs("123")
 
-    assert "markdown report only" in str(stopped.value)
+    assert "is not a file" in str(stopped.value)

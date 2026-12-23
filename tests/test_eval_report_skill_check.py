@@ -112,7 +112,7 @@ def test_passed_run_is_never_a_skill_check_failure():
     )
 
 
-def test_section_shows_judge_verdict_and_skill_title():
+def test_section_shows_judge_verdict_and_skill_count():
     results = {
         "tests": [
             _new_format("51_logs", "kimi", 1),
@@ -123,15 +123,16 @@ def test_section_shows_judge_verdict_and_skill_title():
     }
     section = generate_skill_check_section(results)
     title = "Workload naming convention in this cluster"
+    assert title not in section
     assert "## Skill-Suggestion Check Failures" in section
     assert (
-        f"| 🧩 | 51_logs | kimi | suggested a skill, expected none | correct | {title} |"
+        "| 🧩 | 51_logs | kimi | suggested a skill, expected none | correct | 1 |"
         in section
     )
     assert "| 24_pvc | deepseek | suggested a skill, expected none | wrong |" in section
-    # Old report: the title comes from suggested_memories, the verdict is unknown.
+    # Old report: the count comes from suggested_memories, the verdict is unknown.
     assert (
-        f"| 227_count | glm | suggested a skill, expected none | not recorded | {title} |"
+        "| 227_count | glm | suggested a skill, expected none | not recorded | 1 |"
         in section
     )
     assert '"not recorded"' in section
