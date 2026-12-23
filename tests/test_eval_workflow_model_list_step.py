@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-WORKFLOWS = ["eval-benchmarks", "eval-master", "eval-regression", "verify-models"]
 STEP = "Register model list values with the log filter"
+WORKFLOW_DIR = Path(__file__).parent.parent / ".github" / "workflows"
+# Every workflow that writes the model list file has the step.
+WORKFLOWS = sorted(p.stem for p in WORKFLOW_DIR.glob("*.yaml") if "/tmp/model_list.yaml" in p.read_text())
 
 MODEL_LIST = """
 defaults: &defaults
@@ -70,7 +72,7 @@ NOT_REGISTERED = [
 
 
 def _step_script(workflow: str) -> str:
-    path = Path(__file__).parent.parent / ".github" / "workflows" / f"{workflow}.yaml"
+    path = WORKFLOW_DIR / f"{workflow}.yaml"
     jobs = yaml.safe_load(path.read_text())["jobs"]
     scripts = [
         step["run"]
@@ -107,4 +109,5 @@ def test_step_registers_string_values_only(workflow, tmp_path):
 
 
 def test_all_workflows_use_the_same_script():
+    assert len(WORKFLOWS) >= 3
     assert len({_step_script(workflow) for workflow in WORKFLOWS}) == 1
