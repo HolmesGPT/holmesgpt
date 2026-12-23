@@ -204,3 +204,31 @@ def test_benchmark_baseline_counts_skill_check_failure_as_failed():
     assert metrics is not None and metrics.passed is False
     span["scores"]["skill_check"] = 1
     assert _extract_metrics(span).passed is True
+
+
+def test_the_count_is_of_suggestions_not_of_titles():
+    untitled = [{"title": "", "content": "made-up"}, {"title": "A", "content": "made-up"}]
+    by_list = _test(
+        "31_made_up",
+        "kimi",
+        "failed",
+        {
+            "actual_correctness_score": 1,
+            "fail_reason": "unexpected_skill_suggestion",
+            "suggested_memories": untitled,
+        },
+    )
+    by_record = _test(
+        "32_made_up",
+        "kimi",
+        "failed",
+        {
+            "actual_correctness_score": 1,
+            "fail_reason": "unexpected_skill_suggestion",
+            "memories_count": 3,
+            "suggested_memories": untitled,
+        },
+    )
+    section = generate_skill_check_section({"tests": [by_list, by_record]})
+    assert "| 31_made_up | kimi | suggested a skill, expected none | correct | 2 |" in section
+    assert "| 32_made_up | kimi | suggested a skill, expected none | correct | 3 |" in section

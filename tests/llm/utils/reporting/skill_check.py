@@ -85,6 +85,21 @@ def suggested_skill_titles(props: Dict[str, Any]) -> List[str]:
     return skill_titles(props.get("suggested_memories"))
 
 
+def suggested_skill_count(props: Dict[str, Any]) -> int:
+    """How many skills the run suggested: the recorded count, else the list's length."""
+    try:
+        recorded = int(props.get("memories_count") or 0)
+    except (TypeError, ValueError):
+        recorded = 0
+    if recorded > 0:
+        return recorded
+    for key in ("suggested_memories", "suggested_skill_titles"):
+        listed = props.get(key)
+        if isinstance(listed, list):
+            return len(listed)
+    return 0
+
+
 def judge_verdict(props: Dict[str, Any]) -> Optional[bool]:
     """The judge's correctness for a skill-check failure, None when not recorded.
 
