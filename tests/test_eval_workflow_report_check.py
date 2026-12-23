@@ -354,7 +354,7 @@ def test_the_regression_comment_uses_the_failure_count_only_when_it_is_a_number(
     script = post["with"]["script"]
 
     assert check["env"]["COUNT_FILE"] == "code/regressions.txt"
-    assert "const failuresText = ${{ toJSON(steps.check-report.outputs.count) }} || '';" in script
+    assert "const failuresText = ${{ toJSON(steps.check-report.outputs.failures) }} || '';" in script
     assert "const failures = /^\\d+$/.test(failuresText) ? failuresText : '';" in script
     assert "regressions.txt" not in script
 
@@ -371,7 +371,7 @@ def test_the_check_hands_on_the_text_it_read(tmp_path):
     values = _outputs(tmp_path)
     assert values["clean"] == "true"
     assert values["report"] == text
-    assert values["count"] == "12"
+    assert values["failures"] == "12"
 
 
 @pytest.mark.parametrize("count", ["", "1 2", "12; made-up text", "-3", "1" * 12, "١٢"])
@@ -380,7 +380,7 @@ def test_a_count_that_is_not_a_plain_number_is_left_out(count, tmp_path):
     (tmp_path / "count.txt").write_text(count)
     _run("eval-regression", "Check the evaluation report", tmp_path, "report.md", env={"COUNT_FILE": "count.txt"})
     values = _outputs(tmp_path)
-    assert values["count"] == ""
+    assert values["failures"] == ""
     assert values["report"] == "made-up report\n"
 
 
@@ -406,4 +406,4 @@ def test_a_run_without_a_report_hands_on_no_text(tmp_path):
     values = _outputs(tmp_path)
     assert values["clean"] == "true"
     assert values["report"] == ""
-    assert values["count"] == ""
+    assert values["failures"] == ""

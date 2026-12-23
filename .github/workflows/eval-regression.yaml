@@ -1439,7 +1439,7 @@ jobs:
               return text if re.fullmatch(r"[0-9]{1,9}", text) else ""
 
 
-          texts = {"count": counted()} if sys.argv[1:] else None
+          texts = {"failures": counted()} if sys.argv[1:] else None
           try:
               if sys.argv[1:]:
                   result, texts["report"] = check_files(sys.argv[1:])
@@ -1478,7 +1478,7 @@ jobs:
             const report = reportChecked
               ? (${{ toJSON(steps.check-report.outputs.report) }} || '')
               : 'The report for this run was held back by the content check. See the workflow run for details.\n';
-            const failuresText = ${{ toJSON(steps.check-report.outputs.count) }} || '';
+            const failuresText = ${{ toJSON(steps.check-report.outputs.failures) }} || '';
             const failures = /^\d+$/.test(failuresText) ? failuresText : '';
             const hasFailures = failures && failures !== '0';
             const pytestError = ${{ toJSON(steps.evals.outputs.pytest_error) }} || '';
