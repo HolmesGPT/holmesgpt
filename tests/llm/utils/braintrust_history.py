@@ -192,13 +192,13 @@ def _find_recent_benchmark_run_ids(limit: int = BENCHMARK_RUN_LOOKBACK) -> List[
     """Recent successful benchmark run IDs, newest first.
 
     BENCHMARK_RUN_IDS (comma-separated) takes the place of the GitHub lookup
-    when it is set, so CI can do the lookup in a step of its own.
+    whenever it is set, so CI can do the lookup in a step of its own. Set and
+    empty means that step found no runs; only an unset variable is looked up here.
     """
-    given = [part.strip() for part in os.environ.get(BENCHMARK_RUN_IDS_ENV, "").split(",")]
-    run_ids = [int(part) for part in given if part.isdigit()]
-    if run_ids:
-        return run_ids[:limit]
-    return _find_recent_workflow_run_ids(BENCHMARK_WORKFLOW, limit)
+    given = os.environ.get(BENCHMARK_RUN_IDS_ENV)
+    if given is None:
+        return _find_recent_workflow_run_ids(BENCHMARK_WORKFLOW, limit)
+    return [int(part) for part in (p.strip() for p in given.split(",")) if part.isdigit()][:limit]
 
 
 def _find_latest_benchmark_experiment(

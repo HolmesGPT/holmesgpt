@@ -65,12 +65,21 @@ def test_benchmark_run_ids_come_from_the_environment_when_set(monkeypatch):
     assert braintrust_history._find_recent_benchmark_run_ids(limit=2) == [300, 200]
 
 
-def test_benchmark_run_ids_fall_back_to_the_lookup(monkeypatch):
+def test_benchmark_run_ids_are_looked_up_only_when_unset(monkeypatch):
     monkeypatch.setattr(
         braintrust_history,
         "_find_recent_workflow_run_ids",
         lambda workflow, limit: [7, 6],
     )
-    for value in ("", "not-a-number"):
+    monkeypatch.delenv("BENCHMARK_RUN_IDS", raising=False)
+    assert braintrust_history._find_recent_benchmark_run_ids() == [7, 6]
+
+
+def test_empty_benchmark_run_ids_mean_no_runs(monkeypatch):
+    def no_lookup(*args, **kwargs):
+        raise AssertionError("the GitHub lookup should not run")
+
+    monkeypatch.setattr(braintrust_history, "_find_recent_workflow_run_ids", no_lookup)
+    for value in ("", " ", "not-a-number"):
         monkeypatch.setenv("BENCHMARK_RUN_IDS", value)
-        assert braintrust_history._find_recent_benchmark_run_ids() == [7, 6]
+        assert braintrust_history._find_recent_benchmark_run_ids() == []
