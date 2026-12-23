@@ -5,7 +5,7 @@ Holmes Helm Chart tab.
 A deployment tab group has only the tabs `Holmes CLI`, `Holmes Helm Chart` and
 `Robusta Helm Chart`, in that order. Its Holmes Helm Chart tab holds, in order:
 the service account line (when the page needs it), the secret step (when the
-group has a secret), the values step, and the upgrade step with
+fence creates a secret), the values step, and the upgrade step with
 `helm upgrade holmes robusta/holmes -f values.yaml`. A fence whose values
 reference `{{ env.X }}` or whose `secret` field lists a key of its own, and that
 is not `{reuse}`, has a secret step creating the group's secret. Every
