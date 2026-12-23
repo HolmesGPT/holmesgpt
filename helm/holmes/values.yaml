@@ -472,6 +472,8 @@ mcpAddons:
       observability: ""
       storage: ""
 
+    nodeSelector: {}  # On GKE Standard with Workload Identity: iam.gke.io/gke-metadata-server-enabled: "true"
+
   # Azure MCP Server Configuration
   azure:
     enabled: false

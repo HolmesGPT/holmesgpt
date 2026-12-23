@@ -157,6 +157,15 @@ mcpAddons:
       enabled: true
 ```
 
+On a GKE Standard cluster, also add the node selector below, which keeps the GCP MCP pod on node pools that have Workload Identity. Skip it on Autopilot, where every node has Workload Identity and the selector is rejected.
+
+```yaml-helm-values
+mcpAddons:
+  gcp:
+    nodeSelector:
+      iam.gke.io/gke-metadata-server-enabled: "true"
+```
+
 ### Service Account Key
 
 If you're not using GKE, or prefer not to use Workload Identity, you can authenticate with a service account key instead.
