@@ -12,7 +12,7 @@ Goal: separate real model failures from broken evals, harness bugs and judge mis
 
 The run's pytest report (`eval_results.json`) is the source of truth for pass/fail, answers, the judge's rationale (`judge_rationale`), provider errors and skill-check failures. Braintrust (experiment `ci-benchmark-<run_id>`) only adds trace links and tool spans: it drops rows, and the script warns which runs it is missing.
 
-The script reads an `eval_results.json` file from disk. `run_benchmarks_local.py` writes it to the repo root, so run the same benchmark locally to get one. A CI run publishes its markdown report, which gives the summary but not the per-run detail this review needs.
+The script reads an `eval_results.json` file from disk. `run_benchmarks_local.py` writes it to the repo root, so run the same benchmark locally to get one. A local run is a separate run: report its results as the local run's. A CI run publishes its markdown report, which gives the summary but not the per-run detail this review needs.
 
 ```bash
 poetry run python .claude/skills/review-eval-run/review_eval_run.py <eval_results.json> \

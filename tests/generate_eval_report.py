@@ -19,7 +19,7 @@ from tests.llm.utils.reporting.skill_check import (
     classify_skill_check_failure,
     failure_message,
     judge_verdict,
-    suggested_skill_titles,
+    suggested_skill_count,
 )
 from tests.llm.utils.test_env_vars import (
     BRAINTRUST_API_KEY,
@@ -700,7 +700,7 @@ def generate_skill_check_section(results: Dict[str, Any]) -> str:
             judge = "not recorded"
         else:
             judge = "correct" if verdict else "wrong"
-        suggested = len(suggested_skill_titles(props))
+        suggested = suggested_skill_count(props)
         rows.append(
             (
                 get_model_sort_key(model),
@@ -856,8 +856,8 @@ def generate_eval_dashboard_heatmap(results: Dict[str, Any]) -> str:
     lines.append("- ⏭️ Test skipped (e.g., known issue or precondition not met)")
     lines.append(
         f"- {SKILL_CHECK_MARKER} Failed the skill-suggestion check (counted as a "
-        f"failure; see Skill-Suggestion Check Failures for the skill and the "
-        f"judge's verdict)"
+        f"failure; see Skill-Suggestion Check Failures for the number of "
+        f"suggested skills and the judge's verdict)"
     )
     lines.append("")
 

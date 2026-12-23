@@ -43,6 +43,27 @@ def _script(workflow: str, name: str) -> str:
     return step["run"]
 
 
+def _parse_outputs(text: str) -> dict:
+    """The step outputs as GitHub reads them: name=value lines and name<<MARK blocks."""
+    lines = text.split("\n")
+    values, index = {}, 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if "<<" in line.split("=")[0]:
+            name, mark = line.split("<<", 1)
+            block = []
+            while lines[index] != mark:
+                block.append(lines[index])
+                index += 1
+            index += 1
+            values[name] = "\n".join(block)
+        elif "=" in line:
+            name, value = line.split("=", 1)
+            values[name] = value
+    return values
+
+
 def _run(workflow: str, name: str, cwd: Path, *files: str, env=None):
     # The step's script is a heredoc; pass the wanted files in place of the step's own argument.
     script = _script(workflow, name).replace("python3 -I - code/evals_report.md <<", "python3 -I - <<")
@@ -74,7 +95,7 @@ def _run(workflow: str, name: str, cwd: Path, *files: str, env=None):
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
-    return dict(line.split("=", 1) for line in output.read_text().splitlines()), temp
+    return _parse_outputs(output.read_text(encoding="utf-8")), temp
 
 
 def _check(tmp_path: Path, text: str, env=None) -> bool:
@@ -320,13 +341,69 @@ def test_the_regression_comment_takes_the_report_only_from_a_finished_clean_chec
     assert check["id"] == "check-report"
     assert "steps.check-report.outcome) }} === 'success'" in script
     assert "steps.check-report.outputs.clean) }} === 'true'" in script
-    assert script.count("readFileSync('code/evals_report.md'") == 1
-    assert "reportChecked\n" in script.split("readFileSync('code/evals_report.md'")[0][-40:]
+    assert "? (${{ toJSON(steps.check-report.outputs.report) }} || '')" in script
+    # The step reads no file: the text comes from the check step.
+    assert "require('fs')" not in script
+    assert "readFileSync" not in script
+    assert "evals_report.md" not in script
 
 
 def test_the_regression_comment_uses_the_failure_count_only_when_it_is_a_number():
+    (check,) = _steps("eval-regression", "Check the evaluation report")
     (post,) = _steps("eval-regression", "Post evaluation results")
     script = post["with"]["script"]
 
-    assert script.count("readFileSync('code/regressions.txt'") == 1
+    assert check["env"]["COUNT_FILE"] == "code/regressions.txt"
+    assert "const failuresText = ${{ toJSON(steps.check-report.outputs.count) }} || '';" in script
     assert "const failures = /^\\d+$/.test(failuresText) ? failuresText : '';" in script
+    assert "regressions.txt" not in script
+
+
+def _outputs(tmp_path):
+    return _parse_outputs((tmp_path / "step-output").read_text(encoding="utf-8"))
+
+
+def test_the_check_hands_on_the_text_it_read(tmp_path):
+    text = "# Made-up report\n\n| a | b |\n|---|---|\n| END_0 | name<<x |\n\nlast line\n"
+    (tmp_path / "report.md").write_text(text)
+    (tmp_path / "count.txt").write_text(" 12\n")
+    _run("eval-regression", "Check the evaluation report", tmp_path, "report.md", env={"COUNT_FILE": "count.txt"})
+    values = _outputs(tmp_path)
+    assert values["clean"] == "true"
+    assert values["report"] == text
+    assert values["count"] == "12"
+
+
+@pytest.mark.parametrize("count", ["", "1 2", "12; made-up text", "-3", "1" * 12, "١٢"])
+def test_a_count_that_is_not_a_plain_number_is_left_out(count, tmp_path):
+    (tmp_path / "report.md").write_text("made-up report\n")
+    (tmp_path / "count.txt").write_text(count)
+    _run("eval-regression", "Check the evaluation report", tmp_path, "report.md", env={"COUNT_FILE": "count.txt"})
+    values = _outputs(tmp_path)
+    assert values["count"] == ""
+    assert values["report"] == "made-up report\n"
+
+
+def test_a_report_that_does_not_pass_is_handed_on_as_the_note(tmp_path):
+    (tmp_path / "report.md").write_text(f"made-up report with {ENV_VALUE}\n")
+    _run("eval-regression", "Check the evaluation report", tmp_path, "report.md")
+    values = _outputs(tmp_path)
+    assert values["clean"] == "false"
+    assert ENV_VALUE not in (tmp_path / "step-output").read_text()
+    assert values["report"].startswith("The report for this run was held back")
+
+
+def test_a_report_too_long_for_one_comment_is_handed_on_as_the_note(tmp_path):
+    (tmp_path / "report.md").write_text("made-up line\n" * 5000)
+    _run("eval-regression", "Check the evaluation report", tmp_path, "report.md")
+    values = _outputs(tmp_path)
+    assert values["clean"] == "false"
+    assert values["report"].startswith("The report for this run was held back")
+
+
+def test_a_run_without_a_report_hands_on_no_text(tmp_path):
+    _run("eval-regression", "Check the evaluation report", tmp_path, "report.md")
+    values = _outputs(tmp_path)
+    assert values["clean"] == "true"
+    assert values["report"] == ""
+    assert values["count"] == ""

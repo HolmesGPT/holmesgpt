@@ -250,6 +250,7 @@ jobs:
           import json
           import os
           import re
+          import secrets
           import shutil
           import subprocess
           import sys
@@ -421,6 +422,10 @@ jobs:
                       text = f.read()
               except (OSError, UnicodeDecodeError):
                   return ["unreadable"]
+              return text_findings(text, known)
+
+
+          def text_findings(text, known):
               found = []
               if known.found_in(text):
                   found.append("known value")
@@ -429,10 +434,15 @@ jobs:
               return found
 
 
-          def report(clean, empty=False):
+          def report(clean, empty=False, texts=None):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                   f.write(f"clean={'true' if clean else 'false'}\n")
                   f.write(f"empty={'true' if empty else 'false'}\n")
+                  for name, text in (texts or {}).items():
+                      mark = "END_" + secrets.token_hex(16)
+                      while mark in text:
+                          mark = "END_" + secrets.token_hex(16)
+                      f.write(f"{name}<<{mark}\n{text}\n{mark}\n")
 
 
           def collect():
@@ -495,28 +505,59 @@ jobs:
               return True
 
 
+          NOTE = "The report for this run was held back by the content check. See the workflow run for details.\n"
+          # A longer text does not fit in one pull request comment.
+          LONGEST = 60000
+
+
           def check_files(paths):
-              """Check given files in place; replace one that does not pass with a short note."""
+              """Check given files; return whether all passed, and the text of the first as it was checked."""
               known = known_values()
-              clean = True
-              for path in paths:
+              clean, shown = True, ""
+              for index, path in enumerate(paths):
                   if not os.path.isfile(path):
                       continue
-                  found = findings(path, known)
+                  try:
+                      with open(path, encoding="utf-8") as f:
+                          text = f.read()
+                      found = text_findings(text, known)
+                  except (OSError, UnicodeDecodeError):
+                      text, found = "", ["unreadable"]
+                  if not found and len(text) > LONGEST:
+                      found = ["too long"]
                   if found:
                       clean = False
                       print(f"::warning title=Report held back::{path!r} did not pass the content check ({', '.join(found)}).")
+                      text = NOTE
                       with open(path, "w", encoding="utf-8") as f:
-                          f.write("The report for this run was held back by the content check. See the workflow run for details.\n")
-              return clean
+                          f.write(NOTE)
+                  if index == 0:
+                      shown = text
+              return clean, shown
 
 
+          def counted():
+              """The number in COUNT_FILE, or nothing when the file holds anything else."""
+              try:
+                  with open(os.environ.get("COUNT_FILE", ""), encoding="utf-8") as f:
+                      text = f.read(64).strip()
+              except (OSError, UnicodeDecodeError):
+                  return ""
+              return text if re.fullmatch(r"[0-9]{1,9}", text) else ""
+
+
+          texts = {"count": counted()} if sys.argv[1:] else None
           try:
-              result = check_files(sys.argv[1:]) if sys.argv[1:] else collect()
+              if sys.argv[1:]:
+                  result, texts["report"] = check_files(sys.argv[1:])
+              else:
+                  result = collect()
           except Exception as error:  # any failure holds the reports back
               print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
               result = False
-          report(bool(result), empty=result is None)
+              if texts:
+                  texts.pop("report", None)
+          report(bool(result), empty=result is None, texts=texts)
           PY
 
       - name: Upload eval results

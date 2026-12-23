@@ -1101,8 +1101,8 @@ jobs:
             echo "> Braintrust dropped $DROPS upload batches; the experiment is missing results." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # Checks the report before it is posted. A report that does not pass is
-      # replaced by a one-line note.
+      # Checks the report before it is posted and hands the checked text to the
+      # next step. A report that does not pass is replaced by a one-line note.
       - name: Check the evaluation report
         id: check-report
         if: always() && steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''
@@ -1129,6 +1129,7 @@ jobs:
           CONFLUENCE_SA_USER: ${{ secrets.CONFLUENCE_SA_USER }}
           CONFLUENCE_USER: ${{ secrets.CONFLUENCE_USER }}
           MODEL_LIST_YAML: ${{ secrets.MODEL_LIST_YAML }}
+          COUNT_FILE: code/regressions.txt
           # The values above that the check compares the report with.
           CHECKED_ENV: >-
             AZURE_API_KEY AWS_BEARER_TOKEN_BEDROCK BRAINTRUST_API_KEY OPENAI_API_KEY
@@ -1143,6 +1144,7 @@ jobs:
           import json
           import os
           import re
+          import secrets
           import shutil
           import subprocess
           import sys
@@ -1314,6 +1316,10 @@ jobs:
                       text = f.read()
               except (OSError, UnicodeDecodeError):
                   return ["unreadable"]
+              return text_findings(text, known)
+
+
+          def text_findings(text, known):
               found = []
               if known.found_in(text):
                   found.append("known value")
@@ -1322,10 +1328,15 @@ jobs:
               return found
 
 
-          def report(clean, empty=False):
+          def report(clean, empty=False, texts=None):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                   f.write(f"clean={'true' if clean else 'false'}\n")
                   f.write(f"empty={'true' if empty else 'false'}\n")
+                  for name, text in (texts or {}).items():
+                      mark = "END_" + secrets.token_hex(16)
+                      while mark in text:
+                          mark = "END_" + secrets.token_hex(16)
+                      f.write(f"{name}<<{mark}\n{text}\n{mark}\n")
 
 
           def collect():
@@ -1388,28 +1399,59 @@ jobs:
               return True
 
 
+          NOTE = "The report for this run was held back by the content check. See the workflow run for details.\n"
+          # A longer text does not fit in one pull request comment.
+          LONGEST = 60000
+
+
           def check_files(paths):
-              """Check given files in place; replace one that does not pass with a short note."""
+              """Check given files; return whether all passed, and the text of the first as it was checked."""
               known = known_values()
-              clean = True
-              for path in paths:
+              clean, shown = True, ""
+              for index, path in enumerate(paths):
                   if not os.path.isfile(path):
                       continue
-                  found = findings(path, known)
+                  try:
+                      with open(path, encoding="utf-8") as f:
+                          text = f.read()
+                      found = text_findings(text, known)
+                  except (OSError, UnicodeDecodeError):
+                      text, found = "", ["unreadable"]
+                  if not found and len(text) > LONGEST:
+                      found = ["too long"]
                   if found:
                       clean = False
                       print(f"::warning title=Report held back::{path!r} did not pass the content check ({', '.join(found)}).")
+                      text = NOTE
                       with open(path, "w", encoding="utf-8") as f:
-                          f.write("The report for this run was held back by the content check. See the workflow run for details.\n")
-              return clean
+                          f.write(NOTE)
+                  if index == 0:
+                      shown = text
+              return clean, shown
 
 
+          def counted():
+              """The number in COUNT_FILE, or nothing when the file holds anything else."""
+              try:
+                  with open(os.environ.get("COUNT_FILE", ""), encoding="utf-8") as f:
+                      text = f.read(64).strip()
+              except (OSError, UnicodeDecodeError):
+                  return ""
+              return text if re.fullmatch(r"[0-9]{1,9}", text) else ""
+
+
+          texts = {"count": counted()} if sys.argv[1:] else None
           try:
-              result = check_files(sys.argv[1:]) if sys.argv[1:] else collect()
+              if sys.argv[1:]:
+                  result, texts["report"] = check_files(sys.argv[1:])
+              else:
+                  result = collect()
           except Exception as error:  # any failure holds the reports back
               print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
               result = False
-          report(bool(result), empty=result is None)
+              if texts:
+                  texts.pop("report", None)
+          report(bool(result), empty=result is None, texts=texts)
           PY
 
       - name: Post evaluation results
@@ -1417,8 +1459,6 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
-            const fs = require('fs');
-
             // SECURITY: Load helpers from trusted checkout (base branch) to prevent code injection from PRs
             const {
               buildParams, buildBody, buildRerunFooter, parseRunHistory, buildAutoCommentWithHistory
@@ -1433,15 +1473,13 @@ jobs:
               triggered_by: ${{ toJSON(steps.eval-params.outputs.triggered_by) }}
             });
             const isPersistent = ${{ toJSON(steps.initial-comment.outputs.is_persistent) }} === 'true';
-            // The report is posted only after its check finished and passed it.
+            // The report and the count are the text the check step read and passed on;
+            // this step opens neither file.
             const reportChecked = ${{ toJSON(steps.check-report.outcome) }} === 'success' && ${{ toJSON(steps.check-report.outputs.clean) }} === 'true';
-            const report = !fs.existsSync('code/evals_report.md')
-              ? ''
-              : reportChecked
-                ? fs.readFileSync('code/evals_report.md', 'utf8')
-                : 'The report for this run was held back by the content check. See the workflow run for details.\n';
-            // The count is used only when the file holds a number and nothing else.
-            const failuresText = fs.existsSync('code/regressions.txt') ? fs.readFileSync('code/regressions.txt', 'utf8').trim() : '';
+            const report = reportChecked
+              ? (${{ toJSON(steps.check-report.outputs.report) }} || '')
+              : 'The report for this run was held back by the content check. See the workflow run for details.\n';
+            const failuresText = ${{ toJSON(steps.check-report.outputs.count) }} || '';
             const failures = /^\d+$/.test(failuresText) ? failuresText : '';
             const hasFailures = failures && failures !== '0';
             const pytestError = ${{ toJSON(steps.evals.outputs.pytest_error) }} || '';
