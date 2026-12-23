@@ -60,7 +60,7 @@ spec:
       port: 53
     - protocol: UDP
       port: 53
-  # Allow traffic to GCP APIs (all IPs except the metadata server)
+  # Allow traffic to GCP APIs (all IPs except the metadata server, which is allowed only for Workload Identity)
   - to:
     - ipBlock:
         cidr: 0.0.0.0/0
