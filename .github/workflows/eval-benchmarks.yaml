@@ -628,7 +628,7 @@ jobs:
               return text if re.fullmatch(r"[0-9]{1,9}", text) else ""
 
 
-          texts = {"count": counted()} if sys.argv[1:] else None
+          texts = {"failures": counted()} if sys.argv[1:] else None
           try:
               if sys.argv[1:]:
                   result, texts["report"] = check_files(sys.argv[1:])
