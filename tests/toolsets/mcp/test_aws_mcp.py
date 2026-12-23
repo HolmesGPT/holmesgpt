@@ -283,4 +283,4 @@ def test_legacy_aws_mcp_server_url_warns(caplog):
         }
     )
     assert "deprecated" in caplog.text
-    assert "https://holmesgpt.dev/data-sources/builtin-toolsets/aws/" in caplog.text
+    assert "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/aws/" in caplog.text
