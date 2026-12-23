@@ -700,16 +700,14 @@ def generate_skill_check_section(results: Dict[str, Any]) -> str:
             judge = "not recorded"
         else:
             judge = "correct" if verdict else "wrong"
-        titles = "; ".join(
-            _table_safe(title, 120) for title in suggested_skill_titles(props)
-        )
+        suggested = len(suggested_skill_titles(props))
         rows.append(
             (
                 get_model_sort_key(model),
                 eval_case,
                 f"| {SKILL_CHECK_MARKER} | {eval_case} | "
                 f"{get_model_display_name(model)} | {failure.label} | {judge} | "
-                f"{titles or '—'} |",
+                f"{suggested or '—'} |",
             )
         )
 
@@ -723,8 +721,8 @@ def generate_skill_check_section(results: Dict[str, Any]) -> str:
         "judge decided about the answer. They count as failures in the success "
         "rates above.",
         "",
-        "| | Eval | Model | Check | Judge | Suggested skill(s) |",
-        "|---|------|-------|-------|-------|--------------------|",
+        "| | Eval | Model | Check | Judge | Suggested skills |",
+        "|---|------|-------|-------|-------|------------------|",
     ]
     lines.extend(row for _, _, row in sorted(rows))
     if has_unrecorded_verdict:
