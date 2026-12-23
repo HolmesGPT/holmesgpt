@@ -330,12 +330,7 @@ class TabFenceError(Exception):
 
 class FenceBodyError(Exception):
     """A fence body that cannot be rendered, with the reason; the preprocessor
-    adds the page and line: the fence's opening line, or the line of the body
-    (1 is the line below the opening) that `body_line` gives."""
-
-    def __init__(self, message: str, body_line: int = 0):
-        super().__init__(message)
-        self.body_line = body_line
+    adds the page and line."""
 
 
 def _code_block(language: str, text: str) -> str:
@@ -356,53 +351,17 @@ def _secret_placeholder(key: str) -> str:
     return "your-" + key.lower().replace("_", "-")
 
 
-def _load(text: str, first_line: int = 1):
-    """What `text` loads as; `first_line` is the line of the fence body where it starts."""
+def _load(text: str):
     try:
         return yaml.safe_load(text)
     except yaml.YAMLError as e:
-        mark = getattr(e, "problem_mark", None)
-        reason = getattr(e, "problem", None) or str(e)
-        raise FenceBodyError(
-            f"the fence body is not valid YAML: {reason}", first_line + mark.line if mark else 0
-        ) from e
+        raise FenceBodyError(f"the fence body is not valid YAML: {e}") from e
 
 
-def key_lines(text: str, first_line: int, path: tuple = (), node=None) -> Dict[tuple, int]:
-    """{key path: line of that key, `first_line` is the first line of `text`} of every mapping
-    key and list entry written in `text`, a YAML document."""
-    if node is None:
-        node = yaml.compose(text)
-    lines: Dict[tuple, int] = {}
-    if isinstance(node, yaml.MappingNode):
-        for key, value in node.value:
-            if key.tag == "tag:yaml.org,2002:merge":
-                continue  # `<<:` is not a key of the loaded mapping
-            # The key as `yaml.safe_load` loads it, `42:` an int, not the scalar's text.
-            here = path + (yaml.SafeLoader("").construct_object(key, deep=True),)
-            lines[here] = first_line + key.start_mark.line
-            lines.update(key_lines(text, first_line, here, value))
-    elif isinstance(node, yaml.SequenceNode):
-        for index, item in enumerate(node.value):
-            here = path + (index,)
-            lines[here] = first_line + item.start_mark.line
-            lines.update(key_lines(text, first_line, here, item))
-    return lines
-
-
-def nearest_line(lines: Dict[tuple, int], path: tuple, default: int) -> int:
-    """The line in `lines` of the key at `path`, or of its nearest ancestor there; `default`
-    when `lines` has neither."""
-    while path and path not in lines:
-        path = path[:-1]
-    return lines.get(path, default)
-
-
-def _block_mapping(body: str, first_line: int = 1):
-    """The mapping `body`, which starts at line `first_line` of the fence body, loads as, if
-    it is a block mapping whose first key starts at the first column, below any comment
-    lines, else None."""
-    data = _load(body, first_line)
+def _block_mapping(body: str):
+    """The mapping `body` loads as, if it is a block mapping whose first key starts at
+    the first column, below any comment lines, else None."""
+    data = _load(body)
     first = next(
         (line for line in body.split("\n") if line.strip() and not line.startswith("#")), ""
     )
@@ -497,6 +456,14 @@ class Form(BaseModel):
     value of its type."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def every_field_has_a_value(cls, data):
+        # `None` stands for an absent field, so a field written with no value is refused here.
+        if isinstance(data, dict) and None in data.values():
+            raise ValueError("a field with no value")
+        return data
 
 
 class NamedSecret(Form):
@@ -602,8 +569,6 @@ class DeploymentBody(NamedTuple):
     keys: dict
     # The variables the group gives Holmes: its secret's keys and its `additionalEnvVars`.
     environment: Dict[str, str]
-    # The line of the fence body, 1 being the line below the opening, where `values_text` starts.
-    values_line: int
 
     @property
     def chart_values_text(self) -> str:
@@ -613,61 +578,38 @@ class DeploymentBody(NamedTuple):
         return f"extraEnvVarsSecrets:\n  - {self.secret}\n\n{self.values_text}"
 
 
-def _stripped(lines: List[str], first_line: int) -> Tuple[str, int]:
-    """`lines`, which start at line `first_line` of the fence body, as text without the blank
-    lines around it, and the line of the body where that text starts."""
-    text = "\n".join(lines)
-    return text.strip("\n"), first_line + len(text) - len(text.lstrip("\n"))
-
-
 def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
     """A deployment fence body parsed and checked, or None if it is not a supported form."""
     lines = body.split("\n")
     split = lines.index(FIELDS_SEPARATOR) if FIELDS_SEPARATOR in lines else len(lines)
-    values_text, values_line = _stripped(lines[:split], 1)
-    fields_text, fields_line = _stripped(lines[split + 1 :], split + 2)
-    values = _block_mapping(values_text, values_line) if values_text else {}
-    fields_data = _block_mapping(fields_text, fields_line) if split < len(lines) else {}
+    values_text = "\n".join(lines[:split]).strip("\n")
+    fields_text = "\n".join(lines[split + 1 :]).strip("\n")
+    values = _block_mapping(values_text) if values_text else {}
+    fields_data = _block_mapping(fields_text) if split < len(lines) else {}
     if values is None or fields_data is None:
         return None
-    # `None` stands for an absent field, so a key written with no value is refused before
-    # the fields are validated.
-    for text, part, first_line in ((values_text, values, values_line), (fields_text, fields_data, fields_line)):
-        empty = empty_value(part)
-        if empty:
-            raise FenceBodyError(f"`{key_path(empty)}` has no value", nearest_line(key_lines(text, first_line), empty, 0))
     toolset_config = opening["deployment"] == TOOLSET_CONFIG_FENCE
     try:
         fields = (ToolsetConfigFields if toolset_config else HelmValuesFields).model_validate(fields_data)
-    except ValidationError as e:
-        # A field written but refused names its own line; a refusal of the fields together
-        # (`test` beside `cli`) names the fields' first line.
-        error = e.errors()[0]
-        path = tuple(error["loc"])
-        where = f"`{key_path(path)}`: " if path else ""
-        raise FenceBodyError(
-            f"{where}{error['msg']}", nearest_line(key_lines(fields_text, fields_line), path, fields_line)
-        ) from e
+    except ValidationError:
+        return None
     if opening["option"] == "reuse" and fields.model_fields_set - {"cli"}:
-        # The group's secret is made elsewhere, so the first field written other than `cli` is refused.
-        written = key_lines(fields_text, fields_line)
-        names = {name: type(fields).model_fields[name].alias or name for name in fields.model_fields_set - {"cli"}}
-        refused = min(names.values(), key=lambda key: nearest_line(written, (key,), 0))
-        raise FenceBodyError(
-            f"`{refused}` is not allowed in a `{{reuse}}` fence, whose secret an earlier group creates; only `cli` is",
-            nearest_line(written, (refused,), 0),
-        )
+        return None
+    empty = empty_value(values)
+    if empty:
+        raise FenceBodyError(f"`{key_path(empty)}` has no value")
+
     if not values_text:
         # A setting with no Kubernetes counterpart: the Holmes CLI tab alone.
         if not isinstance(fields, ToolsetConfigFields) or opening["option"] or fields.model_fields_set != {"cli"}:
             return None
-        return DeploymentBody(values_text, values, fields, "", {}, {}, values_line)
+        return DeploymentBody(values_text, values, fields, "", {}, {})
 
     keys = _environment_keys(values_text, values, fields.secret or {})
     secret = ""
     if keys:
         if "extraEnvVarsSecrets" in values:
-            raise FenceBodyError("`extraEnvVarsSecrets` is written by the fence, listing the group's secret; add the keys another secret would hold to the `secret` field", nearest_line(key_lines(values_text, values_line), ("extraEnvVarsSecrets",), 0))
+            raise FenceBodyError("`extraEnvVarsSecrets` is written by the fence, listing the group's secret; add the keys another secret would hold to the `secret` field")
         secret = f"holmes-{PurePosixPath(page).stem}"
         if opening["qualifier"]:
             secret += f"-{opening['qualifier']}"
@@ -675,7 +617,7 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
         return None
     environment = {key: "value" for key in keys}
     environment.update({entry["name"]: entry.get("value", "") for entry in _env_vars(values)})
-    return DeploymentBody(values_text, values, fields, secret, keys, environment, values_line)
+    return DeploymentBody(values_text, values, fields, secret, keys, environment)
 
 
 def _deployment_section(opening, body: str, page: str):
@@ -684,7 +626,7 @@ def _deployment_section(opening, body: str, page: str):
     parsed = _deployment_body(opening, body, page)
     if parsed is None:
         return None
-    _, _, fields, secret, keys, _, _ = parsed
+    _, _, fields, secret, keys, _ = parsed
     toolset_config = isinstance(fields, ToolsetConfigFields)
     cli = fields.cli if isinstance(fields, ToolsetConfigFields) else None
     test = fields.test if isinstance(fields, ToolsetConfigFields) else None
@@ -759,7 +701,7 @@ def _custom_fences(lines: List[str], page: str, offset: int) -> Iterator[Tuple[i
         end = next((j for j in range(i + 1, len(lines)) if lines[j] == CLOSING_LINE), None)
         if not end:
             raise _unsupported(page, offset + i + 1, lines[i])
-        yield i, end, opening, "\n".join(lines[i + 1 : end])
+        yield i, end, opening, "\n".join(lines[i + 1 : end]).strip("\n")
         i = end + 1
 
 
@@ -842,13 +784,12 @@ def _check_includes(
 
 def _checked(parse, page: str, line: int, text: str):
     """What `parse()` returns for the fence that `text` opens at `line` of the page;
-    a FenceBodyError fails the build naming the page line of the key at fault (the
-    fence's opening line where its `body_line` is 0), and None, a body in an unsupported
-    form, naming the fence's opening line."""
+    a FenceBodyError, or None for a body in an unsupported form, fails the build
+    naming the fence."""
     try:
         result = parse()
     except FenceBodyError as e:
-        raise TabFenceError(f"{page}:{line + e.body_line}: {e}") from e
+        raise TabFenceError(f"{page}:{line}: {e}") from e
     if result is None:
         raise _unsupported(page, line, text)
     return result
@@ -870,13 +811,6 @@ class DeploymentFence:
     values: dict
     # The variables the group gives Holmes: its secret's keys and its `additionalEnvVars`.
     environment: Dict[str, str]
-    # The page's line of each key path of the values as the fence writes them.
-    key_lines: Dict[tuple, int]
-
-    def line_of(self, path: tuple) -> int:
-        """The page's line of the key at `path`, or of its nearest ancestor the fence writes;
-        the fence's opening line for a path none of whose keys the fence writes."""
-        return nearest_line(self.key_lines, path, self.line)
 
 
 def deployment_fences(markdown: str, page: str, offset: int = 0) -> Iterator[DeploymentFence]:
@@ -887,8 +821,7 @@ def deployment_fences(markdown: str, page: str, offset: int = 0) -> Iterator[Dep
         if opening["deployment"]:
             line = offset + i + 1
             parsed = _checked(lambda: _deployment_body(opening, body, page), page, line, lines[i])
-            written = key_lines(parsed.values_text, line + parsed.values_line)
-            yield DeploymentFence(line, _load(parsed.chart_values_text) or {}, parsed.environment, written)
+            yield DeploymentFence(line, _load(parsed.chart_values_text) or {}, parsed.environment)
 
 
 class TabFencePreprocessor(Preprocessor):

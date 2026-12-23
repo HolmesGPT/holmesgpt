@@ -314,7 +314,7 @@ PAGE = f"```{cf.TOOLSET_CONFIG_FENCE}\n{DATADOG}```\n"
 def test_a_renderer_that_drops_the_secret_step_of_a_fence_with_only_an_explicit_secret_key_fails(monkeypatch):
     """A `secret` key no value references still makes the group's secret, so the group has a secret step."""
     page = "x/p.md"
-    text = f"```{cf.HELM_VALUES_FENCE}\npodLabels:\n  a: b\n---\nsecret:\n  - --from-literal=EXTRA=x\n```\n"
+    text = f"```{cf.HELM_VALUES_FENCE}\npodAnnotations:\n  a: b\n---\nsecret:\n  - --from-literal=EXTRA=x\n```\n"
     assert text_problems(page, text) == []
     monkeypatch.setattr(cf, "_environment_keys", lambda *args: {})
     problems = text_problems(page, text)
