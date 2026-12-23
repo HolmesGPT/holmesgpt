@@ -145,6 +145,9 @@ mcpAddons:
       name: gcp-mcp-sa
       annotations:
         iam.gke.io/gcp-service-account: "holmes-gcp-mcp@PROJECT_ID.iam.gserviceaccount.com"
+    # GKE Standard only (Autopilot rejects it): run the pod on node pools that have Workload Identity.
+    # nodeSelector:
+    #   iam.gke.io/gke-metadata-server-enabled: "true"
     # Optional: defaults when user doesn't specify. Holmes can query any project the SA has access to.
     config:
       project: "your-primary-project"
@@ -157,14 +160,7 @@ mcpAddons:
       enabled: true
 ```
 
-On a GKE Standard cluster, also add the node selector below, which keeps the GCP MCP pod on node pools that have Workload Identity. Skip it on Autopilot, where every node has Workload Identity and the selector is rejected.
-
-```yaml-helm-values
-mcpAddons:
-  gcp:
-    nodeSelector:
-      iam.gke.io/gke-metadata-server-enabled: "true"
-```
+If the Kubernetes service account has no annotation in these values, because you grant IAM roles to it directly or create it outside the chart, set `mcpAddons.gcp.workloadIdentity.enabled: true` instead. Either setting lets the GCP MCP pod reach the GKE metadata server.
 
 ### Service Account Key
 
