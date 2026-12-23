@@ -67,6 +67,42 @@ class TestConfig:
         )
         assert config.api_url == "https://mattermost.example.com"
 
+    def test_bot_token_trailing_newline_stripped(self):
+        config = MattermostConfig(
+            api_url="https://mattermost.example.com", bot_token="secret-token\n"
+        )
+        assert config.bot_token == "secret-token"
+
+    def test_bot_token_with_internal_whitespace_rejected_without_leak(self):
+        ts = MattermostToolset()
+        ok, msg = ts.prerequisites_callable(
+            {
+                "api_url": "https://mattermost.example.com",
+                "bot_token": "secret token value",
+            }
+        )
+        assert ok is False
+        assert "secret" not in msg
+
+    def test_http_public_host_rejected(self):
+        with pytest.raises(Exception):
+            MattermostConfig(api_url="http://mattermost.example.com", bot_token="t")
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://localhost:8065",
+            "http://127.0.0.1:8065",
+            "http://10.0.0.5:8065",
+            "http://192.168.1.10:8065",
+            "http://mattermost.internal:8065",
+            "http://mattermost:8065",
+            "https://mattermost.example.com",
+        ],
+    )
+    def test_http_private_hosts_and_https_allowed(self, url):
+        assert MattermostConfig(api_url=url, bot_token="t").api_url == url
+
     def test_max_results_bounds(self):
         with pytest.raises(Exception):
             MattermostConfig(api_url="https://x", bot_token="t", max_results=0)
@@ -152,7 +188,24 @@ class TestSearchMessages:
             result = toolset.tools[0]._invoke({"query": "hello"}, context)
         assert [p["id"] for p in result.data["posts"]] == ["p1"]
 
-    def test_search_since_hours_and_limit_cap(self, toolset, context):
+    def test_search_since_hours_filter(self, toolset, context):
+        # No result cap masking the filter: assert exactly which posts the
+        # time window keeps (hours avoid the cutoff boundary).
+        posts = [make_post(f"p{i}", hours_ago=h) for i, h in enumerate([0, 1, 2, 5, 6])]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(posts),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke(
+                {"query": "hello", "since_hours": 3}, context
+            )
+        assert [p["id"] for p in result.data["posts"]] == ["p0", "p1", "p2"]
+
+    def test_search_limit_cap(self, toolset, context):
         toolset.config.max_results = 2
         posts = [make_post(f"p{i}", hours_ago=i) for i in range(5)]
         with responses.RequestsMock() as rsps:
@@ -163,11 +216,55 @@ class TestSearchMessages:
                 status=200,
             )
             add_username_mock(rsps)
-            result = toolset.tools[0]._invoke(
-                {"query": "hello", "limit": 100, "since_hours": 3}, context
-            )
-        # since_hours=3 keeps p0..p2, max_results caps at 2
+            result = toolset.tools[0]._invoke({"query": "hello", "limit": 100}, context)
         assert result.data["count"] == 2
+
+    def test_search_since_hours_zero_is_empty_window(self, toolset, context):
+        posts = [make_post("p1", hours_ago=1)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(posts),
+                status=200,
+            )
+            result = toolset.tools[0]._invoke(
+                {"query": "hello", "since_hours": 0}, context
+            )
+        assert result.status == StructuredToolResultStatus.NO_DATA
+
+    def test_search_since_hours_negative_is_error(self, toolset, context):
+        result = toolset.tools[0]._invoke(
+            {"query": "hello", "since_hours": -1}, context
+        )
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "since_hours" in result.error
+
+    def test_search_pages_past_blocked_channel_results(self, toolset, context):
+        # First page is full (200) of blocked-channel matches; allowed
+        # matches on the next page must still be found.
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        blocked = [
+            make_post(f"b{i}", channel_id=OTHER_CHANNEL_ID, message="secret")
+            for i in range(200)
+        ]
+        allowed = [make_post("p1", message="allowed hit")]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(blocked),
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(allowed),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello"}, context)
+        assert [p["id"] for p in result.data["posts"]] == ["p1"]
 
     def test_search_no_results(self, toolset, context):
         with responses.RequestsMock() as rsps:
@@ -216,6 +313,23 @@ class TestChannelHistory:
         assert result.status == StructuredToolResultStatus.ERROR
         assert "allowlist" in result.error
 
+    def test_history_does_not_send_since_param(self, toolset, context):
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/channels/{CHANNEL_ID}/posts",
+                json=posts_response(
+                    [make_post("p2", hours_ago=1), make_post("p1", hours_ago=10)]
+                ),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[1]._invoke(
+                {"channel_id": CHANNEL_ID, "since_hours": 3}, context
+            )
+            assert "since=" not in rsps.calls[0].request.url
+        assert [p["id"] for p in result.data["posts"]] == ["p2"]
+
 
 class TestThread:
     def test_thread_sorted_chronologically(self, toolset, context):
@@ -244,6 +358,53 @@ class TestThread:
             result = toolset.tools[2]._invoke({"post_id": "p9"}, context)
         assert result.status == StructuredToolResultStatus.ERROR
         assert "allowlist" in result.error
+
+
+class TestThreadPaging:
+    def test_thread_truncated_flag_when_more_replies_exist(self, toolset, context):
+        posts = [make_post(f"p{i}", hours_ago=10 - i, root_id="p0") for i in range(5)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response(posts),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 2}, context)
+        assert result.data["count"] == 2
+        assert result.data["truncated"] is True
+
+    def test_thread_pages_with_cursor(self, toolset, context):
+        # limit=2 -> page_size=2; first page full, tool must follow the
+        # fromPost cursor to learn a third post exists (truncated).
+        page1 = [
+            make_post("p0", hours_ago=3),
+            make_post("p1", hours_ago=2, root_id="p0"),
+        ]
+        page2 = [
+            make_post("p1", hours_ago=2, root_id="p0"),
+            make_post("p2", hours_ago=1, root_id="p0"),
+        ]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response(page1),
+                status=200,
+            )
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response(page2),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 2}, context)
+            assert "fromPost=p1" in rsps.calls[1].request.url
+            assert "direction=down" in rsps.calls[1].request.url
+        assert [p["id"] for p in result.data["posts"]] == ["p0", "p1"]
+        assert result.data["truncated"] is True
 
 
 class TestListChannels:

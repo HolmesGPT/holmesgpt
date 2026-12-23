@@ -13,12 +13,15 @@ Privacy controls, enforced client-side before anything reaches the model:
 - ``since_hours`` tool parameter: time-window filter on search/history.
 """
 
+import ipaddress
 import logging
 import os
+import re
 import time
 from abc import ABC
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type, cast
+from urllib.parse import urlparse
 
 import requests  # type: ignore
 from pydantic import Field, field_validator
@@ -139,8 +142,42 @@ class MattermostConfig(ToolsetConfig):
 
     @field_validator("api_url")
     @classmethod
-    def _strip_trailing_slash(cls, value: str) -> str:
-        return value.rstrip("/")
+    def _validate_api_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("api_url must be an http(s) URL with a hostname")
+        if parsed.scheme == "http" and not cls._is_private_host(parsed.hostname):
+            raise ValueError(
+                "api_url must use https for public hosts so the bot token "
+                "is not sent in plaintext; http is only allowed for "
+                "localhost/private/self-hosted hosts"
+            )
+        return value
+
+    @staticmethod
+    def _is_private_host(hostname: str) -> bool:
+        host = hostname.lower()
+        if host in ("localhost",) or host.endswith((".local", ".internal")):
+            return True
+        if "." not in host:  # bare service name, e.g. Kubernetes service DNS
+            return True
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+
+    @field_validator("bot_token")
+    @classmethod
+    def _validate_bot_token(cls, value: str) -> str:
+        # Tokens copied from consoles often carry a trailing newline; strip
+        # it rather than letting Requests reject the Authorization header
+        # (whose error text would contain the credential).
+        value = value.strip()
+        if not value or any(ch.isspace() for ch in value):
+            raise ValueError("bot_token must be a single non-empty token")
+        return value
 
 
 class MattermostToolset(Toolset):
@@ -172,11 +209,31 @@ class MattermostToolset(Toolset):
     def mattermost_config(self) -> MattermostConfig:
         return cast(MattermostConfig, self.config)
 
+    @staticmethod
+    def _redact(text: str, *secrets: Optional[str]) -> str:
+        for secret in secrets:
+            if secret:
+                text = text.replace(secret, "[redacted]")
+        # Belt and braces: strip any Authorization header value that an
+        # underlying library may have embedded in an exception message.
+        return re.sub(r"(Bearer\s+)\S+", r"\1[redacted]", text)
+
+    def _safe_error_text(self, error: Exception) -> str:
+        token = None
+        try:
+            token = self.mattermost_config.bot_token
+        except Exception:
+            pass
+        return self._redact(str(error), token)
+
     def prerequisites_callable(self, config: dict[str, Any]) -> Tuple[bool, str]:
         try:
             self.config = MattermostConfig(**config)
         except Exception as e:
-            return False, f"Invalid Mattermost configuration: {e}"
+            # Pydantic errors echo the offending input value, which may be
+            # the bot token; never surface it.
+            detail = self._redact(str(e), config.get("bot_token"))
+            return False, f"Invalid Mattermost configuration: {detail}"
         return self._perform_health_check()
 
     def _perform_health_check(self) -> Tuple[bool, str]:
@@ -195,12 +252,12 @@ class MattermostToolset(Toolset):
         except requests.exceptions.ConnectionError as e:
             return (
                 False,
-                f"Failed to connect to Mattermost at {self.mattermost_config.api_url}: {e}",
+                f"Failed to connect to Mattermost at {self.mattermost_config.api_url}: {self._safe_error_text(e)}",
             )
         except requests.exceptions.Timeout:
             return False, "Mattermost health check timed out"
         except Exception as e:
-            return False, f"Mattermost health check failed: {e}"
+            return False, f"Mattermost health check failed: {self._safe_error_text(e)}"
 
     # ── API plumbing ──
 
@@ -251,8 +308,11 @@ class MattermostToolset(Toolset):
 
     @staticmethod
     def _since_ms(since_hours: Optional[float]) -> Optional[int]:
-        if not since_hours:
+        if since_hours is None:
             return None
+        if float(since_hours) < 0:
+            raise ValueError("since_hours must be >= 0")
+        # since_hours=0 is an empty window (from now), not "no filter".
         return int((time.time() - float(since_hours) * 3600) * 1000)
 
     def _normalize_posts(self, posts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -295,7 +355,9 @@ class MattermostToolset(Toolset):
         try:
             users = self._api_request("POST", "/users/ids", json_body=unique)
         except Exception as e:  # best-effort: usernames are a nicety, not required
-            logger.debug("Mattermost username resolution failed: %s", e)
+            logger.debug(
+                "Mattermost username resolution failed: %s", self._safe_error_text(e)
+            )
             return {}
         return {
             user["id"]: user.get("username", "")
@@ -327,7 +389,7 @@ class BaseMattermostTool(Tool, ABC):
         ):
             detail = f"HTTP {error.response.status_code}: {(error.response.text or '').strip()[:500]}"
         else:
-            detail = str(error)
+            detail = self._toolset._safe_error_text(error)
         return StructuredToolResult(
             status=StructuredToolResultStatus.ERROR,
             error=f"Mattermost {action} failed: {detail}",
@@ -340,6 +402,7 @@ class BaseMattermostTool(Tool, ABC):
         posts: List[Dict[str, Any]],
         limit: int,
         searched: str,
+        truncated: bool = False,
     ) -> StructuredToolResult:
         normalized = self._toolset._normalize_posts(posts)[:limit]
         if not normalized:
@@ -348,11 +411,30 @@ class BaseMattermostTool(Tool, ABC):
                 data={"posts": [], "note": f"No messages found for {searched}."},
                 params=params,
             )
+        data: Dict[str, Any] = {"posts": normalized, "count": len(normalized)}
+        if truncated:
+            data["truncated"] = True
+            data["note"] = (
+                "More messages exist beyond the returned limit; "
+                "increase limit (up to the toolset cap) to see more."
+            )
         return StructuredToolResult(
             status=StructuredToolResultStatus.SUCCESS,
-            data={"posts": normalized, "count": len(normalized)},
+            data=data,
             params=params,
         )
+
+    def _since_ms_or_error(
+        self, params: dict
+    ) -> Tuple[Optional[int], Optional[StructuredToolResult]]:
+        try:
+            return self._toolset._since_ms(params.get("since_hours")), None
+        except ValueError as e:
+            return None, StructuredToolResult(
+                status=StructuredToolResultStatus.ERROR,
+                error=str(e),
+                params=params,
+            )
 
 
 _LIMIT_PARAM = ToolParameter(
@@ -393,16 +475,47 @@ class SearchMessages(BaseMattermostTool):
     def _invoke(self, params: dict, context: ToolInvokeContext) -> StructuredToolResult:
         query = params["query"]
         limit = self._toolset._effective_limit(params.get("limit"))
-        since_ms = self._toolset._since_ms(params.get("since_hours"))
+        since_ms, error = self._since_ms_or_error(params)
+        if error is not None:
+            return error
         try:
             posts: List[Dict[str, Any]] = []
+            seen_ids = set()
             for team_id in self._toolset._team_ids():
-                data = self._toolset._api_request(
-                    "POST",
-                    f"/teams/{team_id}/posts/search",
-                    json_body={"terms": query, "is_or_search": False},
-                )
-                posts.extend(self._toolset._posts_from_response(data))
+                # Page through results: allowlist/time filtering happens
+                # client-side, so a first page full of blocked-channel
+                # matches must not hide allowed matches on later pages.
+                # Bounded pages + repeated-page detection keep this safe on
+                # backends that ignore pagination and return everything.
+                for page in range(5):
+                    data = self._toolset._api_request(
+                        "POST",
+                        f"/teams/{team_id}/posts/search",
+                        json_body={
+                            "terms": query,
+                            "is_or_search": False,
+                            "page": page,
+                            "per_page": _API_MAX_PER_PAGE,
+                        },
+                    )
+                    page_posts = self._toolset._posts_from_response(data)
+                    new_posts = [
+                        post for post in page_posts if post.get("id") not in seen_ids
+                    ]
+                    if not new_posts:
+                        break
+                    seen_ids.update(post.get("id") for post in new_posts)
+                    posts.extend(new_posts)
+                    usable = [
+                        post
+                        for post in posts
+                        if self._toolset._is_channel_allowed(post.get("channel_id", ""))
+                        and (
+                            since_ms is None or (post.get("create_at") or 0) >= since_ms
+                        )
+                    ]
+                    if len(usable) >= limit or len(page_posts) < _API_MAX_PER_PAGE:
+                        break
         except Exception as e:
             return self._error_result(params, f"search for '{query}'", e)
 
@@ -448,10 +561,14 @@ class GetChannelHistory(BaseMattermostTool):
                 params=params,
             )
         limit = self._toolset._effective_limit(params.get("limit"))
+        since_ms, error = self._since_ms_or_error(params)
+        if error is not None:
+            return error
+        # Do not pass the API "since" parameter: GetPostsSince selects up
+        # to 1,000 updated posts without a guaranteed order, which can
+        # silently omit recent messages in busy channels. Fetch the
+        # latest posts and apply the time window locally instead.
         query_params: Dict[str, Any] = {"page": 0, "per_page": limit}
-        since_ms = self._toolset._since_ms(params.get("since_hours"))
-        if since_ms is not None:
-            query_params["since"] = since_ms
         try:
             data = self._toolset._api_request(
                 "GET", f"/channels/{channel_id}/posts", params=query_params
@@ -490,14 +607,37 @@ class GetThread(BaseMattermostTool):
         post_id = params["post_id"]
         limit = self._toolset._effective_limit(params.get("limit"))
         try:
-            data = self._toolset._api_request(
-                "GET",
-                f"/posts/{post_id}/thread",
-                params={"perPage": limit},
-            )
+            posts: List[Dict[str, Any]] = []
+            seen_ids = set()
+            cursor: Dict[str, Any] = {}
+            page_size = max(1, min(limit, 50))
+            # Page with fromPost/fromCreateAt + direction=down until we
+            # have one post beyond the limit (to report truncation) or
+            # the thread is exhausted. Bounded; repeated pages stop us.
+            for _ in range(10):
+                data = self._toolset._api_request(
+                    "GET",
+                    f"/posts/{post_id}/thread",
+                    params={"perPage": page_size, **cursor},
+                )
+                page_posts = self._toolset._posts_from_response(data)
+                new_posts = [
+                    post for post in page_posts if post.get("id") not in seen_ids
+                ]
+                if not new_posts:
+                    break
+                seen_ids.update(post.get("id") for post in new_posts)
+                posts.extend(new_posts)
+                if len(posts) > limit or len(page_posts) < page_size:
+                    break
+                last = max(page_posts, key=lambda p: p.get("create_at") or 0)
+                cursor = {
+                    "direction": "down",
+                    "fromPost": last.get("id"),
+                    "fromCreateAt": last.get("create_at"),
+                }
         except Exception as e:
             return self._error_result(params, f"thread {post_id}", e)
-        posts = self._toolset._posts_from_response(data)
         # _normalize_posts drops posts outside the channel allowlist; if the
         # whole thread is filtered out, say so instead of returning empty.
         if posts and not any(
@@ -512,7 +652,10 @@ class GetThread(BaseMattermostTool):
                 params=params,
             )
         posts.sort(key=lambda p: p.get("create_at") or 0)
-        return self._posts_result(params, posts, limit, f"thread {post_id}")
+        truncated = len(posts) > limit
+        return self._posts_result(
+            params, posts, limit, f"thread {post_id}", truncated=truncated
+        )
 
     def get_parameterized_one_liner(self, params: Dict) -> str:
         return f"{toolset_name_for_one_liner(self._toolset.name)}: Thread {params.get('post_id', '')}"
