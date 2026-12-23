@@ -5885,7 +5885,7 @@
 </div>
 </div>
 <h3 id="release-namespace-only">Release namespace only<a class="headerlink" href="#release-namespace-only" title="Permanent link">&para;</a></h3>
-<p>With <code>namespaceScopedRBAC: true</code>, the chart renders all of Holmes's RBAC rules, not only these, as a Role and RoleBinding in the release namespace. Holmes can then read Secrets, Helm releases and every other resource only in that namespace, and cluster-scoped resources such as nodes not at all.</p>
+<p>With <code>namespaceScopedRBAC: true</code>, the chart renders all of Holmes's RBAC rules, not only these, as a Role and RoleBinding in the release namespace. Holmes can then read Secrets, Helm releases and every other resource only in that namespace, and cluster-scoped resources such as nodes not at all. <code>helm_list</code> then needs the <code>namespace</code> parameter; without it, the call returns a forbidden error.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="release-namespace-only-holmes-helm-chart" name="__tabbed_2" type="radio" /><input id="release-namespace-only-robusta-helm-chart" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="release-namespace-only-holmes-helm-chart">Holmes Helm Chart</label><label for="release-namespace-only-robusta-helm-chart">Robusta Helm Chart</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -5953,7 +5953,7 @@
 <tbody>
 <tr>
 <td>helm_list</td>
-<td>Use to get all the current helm releases</td>
+<td>List the Helm releases in every namespace, or in one namespace when given</td>
 </tr>
 <tr>
 <td>helm_values</td>
