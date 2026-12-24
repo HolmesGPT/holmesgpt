@@ -338,7 +338,7 @@ def responses():
         # Mattermost is self-hosted at an arbitrary URL; allow the live
         # integration tests to reach the instance under test.
         mattermost_api_url = os.getenv("MATTERMOST_API_URL")
-        if mattermost_api_url:
+        if mattermost_api_url and os.getenv("RUN_SLOW_TESTS") == "1":
             rsps.add_passthru(mattermost_api_url.rstrip("/"))
         yield rsps
 

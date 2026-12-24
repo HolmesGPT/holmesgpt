@@ -61,6 +61,45 @@ _DB_SEARCH_CAP = 100
 # back to a team-wide search, so blocked-channel matches cannot fill the
 # database backend's 100-match cap and hide allowed matches.
 _IN_MODIFIER_RE = re.compile(r"(?:^|\s)(-?)in:(\S+)", re.IGNORECASE)
+_QUOTED_SPAN_RE = re.compile(r'"[^"]*"')
+
+
+def _is_valid_id(value: Any) -> bool:
+    """Mattermost IDs are alphanumeric; anything else in an ID slot is
+    path traversal / query injection, not an ID."""
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_-]+", value))
+
+
+def _normalize_channel_handle(handle: str) -> str:
+    """Normalize an in:/-in: selector: Mattermost accepts ~channel and
+    @user (DM) spellings; compare lowercased without the prefix."""
+    return handle.strip().lower().lstrip("~@")
+
+
+def _extract_in_modifiers(query: str) -> Tuple[set, set, str]:
+    """Extract in:/-in: modifiers outside quoted phrases.
+
+    A quoted phrase is literal search text: in "failure in:parser" the
+    in: is part of the phrase, not a channel modifier, and must reach
+    the server untouched. Returns (include, exclude, base_query) with
+    handles normalized and unquoted modifiers removed from base_query.
+    """
+    include: set = set()
+    exclude: set = set()
+    parts: List[str] = []
+    pos = 0
+    for match in _QUOTED_SPAN_RE.finditer(query):
+        segment = query[pos : match.start()]
+        for negated, handle in _IN_MODIFIER_RE.findall(segment):
+            (exclude if negated else include).add(_normalize_channel_handle(handle))
+        parts.append(_IN_MODIFIER_RE.sub(" ", segment))
+        parts.append(match.group(0))
+        pos = match.end()
+    segment = query[pos:]
+    for negated, handle in _IN_MODIFIER_RE.findall(segment):
+        (exclude if negated else include).add(_normalize_channel_handle(handle))
+    parts.append(_IN_MODIFIER_RE.sub(" ", segment))
+    return include, exclude, " ".join("".join(parts).split())
 
 
 class MattermostConfig(ToolsetConfig):
@@ -134,12 +173,14 @@ class MattermostConfig(ToolsetConfig):
     max_message_chars: int = Field(
         default=2000,
         ge=100,
+        le=20000,
         title="Max Message Characters",
         description="Messages longer than this are truncated before reaching the model.",
     )
     request_timeout_seconds: int = Field(
         default=30,
         ge=1,
+        le=300,
         title="Request Timeout (seconds)",
         description="Timeout for Mattermost API requests.",
     )
@@ -171,6 +212,14 @@ class MattermostConfig(ToolsetConfig):
         parsed = urlparse(value)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise ValueError("api_url must be an http(s) URL with a hostname")
+        try:
+            _ = parsed.port
+        except ValueError:
+            raise ValueError("api_url has an invalid port")
+        if value.endswith("/api/v4"):
+            value = value[: -len("/api/v4")]
+        if parsed.query or parsed.fragment:
+            raise ValueError("api_url must not contain a query string or fragment")
         if parsed.username or parsed.password:
             # Credentials in the URL would be echoed in connection errors;
             # authentication is via bot_token only.
@@ -212,6 +261,16 @@ class MattermostConfig(ToolsetConfig):
             return ipaddress.ip_address(host).is_loopback
         except ValueError:
             return False
+
+    @field_validator("team_id")
+    @classmethod
+    def _validate_team_id(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value or not (value.isascii() and value.isalnum()):
+            raise ValueError("team_id must be a Mattermost team ID")
+        return value
 
     @field_validator("channel_allowlist")
     @classmethod
@@ -258,7 +317,7 @@ class MattermostToolset(Toolset):
                 "for incident context (read-only)"
             ),
             icon_url=MATTERMOST_ICON_URL,
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/mattermost/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/mattermost/",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[
                 SearchMessages(self),
@@ -296,7 +355,17 @@ class MattermostToolset(Toolset):
 
     def prerequisites_callable(self, config: dict[str, Any]) -> Tuple[bool, str]:
         try:
-            self.config = MattermostConfig(**config)
+            parsed_config = MattermostConfig(**config)
+            unknown = sorted((parsed_config.model_extra or {}).keys())
+            if unknown:
+                # A typo like channel_allow_list would otherwise fail
+                # open: every bot channel readable, no warning.
+                return False, (
+                    "Invalid Mattermost configuration: unknown keys "
+                    f"{unknown}; check for typos (privacy controls such "
+                    "as channel_allowlist only apply when spelled exactly)"
+                )
+            self.config = parsed_config
         except Exception as e:
             # Pydantic errors echo the offending input value (possibly the
             # bot token, escaped or truncated, so string redaction cannot
@@ -318,7 +387,17 @@ class MattermostToolset(Toolset):
             username = (
                 me.get("username", "unknown") if isinstance(me, dict) else "unknown"
             )
-            return True, f"Mattermost API is accessible (bot user: {username})."
+            warning = ""
+            if isinstance(me, dict) and me.get("is_bot") is False:
+                warning = (
+                    " WARNING: this token belongs to a regular user, not a "
+                    "bot account; it can read everything that user can. "
+                    "Use a bot token."
+                )
+            return (
+                True,
+                f"Mattermost API is accessible (bot user: {username}).{warning}",
+            )
         except requests.exceptions.HTTPError as e:
             status = e.response.status_code if e.response is not None else "unknown"
             body = (
@@ -355,7 +434,18 @@ class MattermostToolset(Toolset):
         """Call the Mattermost REST API v4. The bot token is only ever sent
         in the Authorization header and never included in errors/logs."""
         url = f"{self.mattermost_config.api_url}/api/v4{path}"
-        response = requests.request(
+        kwargs: Dict[str, Any] = {}
+        if self._direct_routing_required():
+            # The loopback http exception assumes the token never leaves
+            # this host; a deployment proxy (HTTP_PROXY etc.) would break
+            # that assumption, so bypass proxies entirely for loopback.
+            kwargs["proxies"] = {"http": None, "https": None}
+            session = requests.Session()
+            session.trust_env = False
+            request_fn = session.request
+        else:
+            request_fn = requests.request
+        response = request_fn(
             method,
             url,
             headers={
@@ -367,9 +457,16 @@ class MattermostToolset(Toolset):
             json=json_body,
             timeout=timeout or self.mattermost_config.request_timeout_seconds,
             verify=self.mattermost_config.verify_ssl,
+            **kwargs,
         )
         response.raise_for_status()
         return response.json()
+
+    def _direct_routing_required(self) -> bool:
+        parsed = urlparse(self.mattermost_config.api_url)
+        return parsed.scheme == "http" and MattermostConfig._is_loopback_host(
+            parsed.hostname or ""
+        )
 
     def _team_ids(self) -> List[str]:
         if self.mattermost_config.team_id:
@@ -399,16 +496,19 @@ class MattermostToolset(Toolset):
     def _since_ms(since_hours: Optional[float]) -> Optional[int]:
         if since_hours is None:
             return None
-        if float(since_hours) < 0:
-            raise ValueError("since_hours must be >= 0")
+        hours = float(since_hours)
+        if hours < 0 or hours != hours or hours == float("inf"):
+            raise ValueError("since_hours must be a finite number >= 0")
         # since_hours=0 is an empty window (from now), not "no filter".
-        return int((time.time() - float(since_hours) * 3600) * 1000)
+        return int((time.time() - hours * 3600) * 1000)
 
     def _normalize_posts(self, posts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Reduce raw Mattermost posts to the fields the model needs,
         applying allowlist, truncation, and username resolution."""
         allowed = [
-            p for p in posts if self._is_channel_allowed(p.get("channel_id", ""))
+            p
+            for p in posts
+            if isinstance(p, dict) and self._is_channel_allowed(p.get("channel_id", ""))
         ]
         usernames = self._resolve_usernames([p.get("user_id", "") for p in allowed])
         max_chars = self.mattermost_config.max_message_chars
@@ -433,6 +533,9 @@ class MattermostToolset(Toolset):
                         else None
                     ),
                     "root_id": post.get("root_id") or None,
+                    "type": post.get("type") or None,
+                    "file_count": len(post.get("file_ids") or []),
+                    "reply_count": post.get("reply_count"),
                 }
             )
         return normalized
@@ -498,7 +601,15 @@ class BaseMattermostTool(Tool, ABC):
         truncated: bool = False,
         incomplete: bool = False,
     ) -> StructuredToolResult:
-        normalized = self._toolset._normalize_posts(posts)[:limit]
+        # Slice before normalizing so discarded posts cost no username
+        # resolution or truncation work.
+        allowed_posts = [
+            p
+            for p in posts
+            if isinstance(p, dict)
+            and self._toolset._is_channel_allowed(p.get("channel_id", ""))
+        ]
+        normalized = self._toolset._normalize_posts(allowed_posts[:limit])
         if not normalized:
             note = f"No messages found for {searched}."
             if incomplete or truncated:
@@ -609,23 +720,39 @@ class SearchMessages(BaseMattermostTool):
             exclude_handles = set()
             base_query = query
             if scope_per_channel:
-                for negated, handle in _IN_MODIFIER_RE.findall(query):
-                    target = exclude_handles if negated else include_handles
-                    target.add(handle.lower())
-                base_query = _IN_MODIFIER_RE.sub(" ", query).strip()
+                include_handles, exclude_handles, base_query = _extract_in_modifiers(
+                    query
+                )
             matched_allowlist_ids = set()
+            scoped_channel_ids = set()
             for team_id in self._toolset._team_ids():
                 scopes = [query]
                 if scope_per_channel:
                     scopes = []
-                    for channel in self._toolset._member_channels(team_id):
+                    member_channels = self._toolset._member_channels(team_id)
+                    # Only resolve DM @user handles when a selector
+                    # actually names one (avoids extra API calls).
+                    dm_handles = (
+                        self._dm_channel_handles(member_channels)
+                        if any(handle for handle in include_handles | exclude_handles)
+                        and "@" in query
+                        else {}
+                    )
+                    for channel in member_channels:
                         if channel.get("id") not in allowlist:
                             continue
                         matched_allowlist_ids.add(channel.get("id"))
+                        if channel.get("type") in ("D", "G"):
+                            if channel.get("id") in scoped_channel_ids:
+                                continue  # DM/group repeats across teams
+                            scoped_channel_ids.add(channel.get("id"))
                         name = channel.get("name")
-                        handles = {str(channel.get("id")).lower()}
+                        handles = {_normalize_channel_handle(str(channel.get("id")))}
                         if name:
-                            handles.add(str(name).lower())
+                            handles.add(_normalize_channel_handle(str(name)))
+                        # in:@alice selects the DM with alice; resolve it
+                        # to this channel before allowlist intersection.
+                        handles.update(dm_handles.get(str(channel.get("id")), set()))
                         if include_handles and not handles & include_handles:
                             continue
                         if handles & exclude_handles:
@@ -641,9 +768,16 @@ class SearchMessages(BaseMattermostTool):
                     # No scopes: no allowlisted channel in this team is
                     # both readable and inside the query's in:/-in: scope.
                 for terms in scopes:
-                    scope_incomplete, scope_more = self._search_scope(
-                        team_id, terms, limit, since_ms, seen_ids, posts
-                    )
+                    try:
+                        scope_incomplete, scope_more = self._search_scope(
+                            team_id, terms, limit, since_ms, seen_ids, posts
+                        )
+                    except Exception:
+                        if not posts:
+                            raise
+                        # Partial results beat discarding other scopes.
+                        incomplete = True
+                        continue
                     incomplete = incomplete or scope_incomplete
                     may_have_more = may_have_more or scope_more
             if scope_per_channel and matched_allowlist_ids != set(allowlist):
@@ -671,6 +805,37 @@ class SearchMessages(BaseMattermostTool):
             truncated=usable_total > limit or may_have_more,
             incomplete=incomplete,
         )
+
+    def _dm_channel_handles(self, channels: List[Dict[str, Any]]) -> Dict[str, set]:
+        """Map DM channel ID -> {@username} handles for in:@user selectors.
+
+        A DM channel's name is "<user_id>__<other_user_id>"; the selector
+        names the other party, so resolve that user ID to a username.
+        """
+        if not any(c.get("type") == "D" for c in channels):
+            return {}
+        # Identify the bot so the handle names the other party, not us.
+        try:
+            me = self._toolset._api_request("GET", "/users/me")
+            bot_id = me.get("id") if isinstance(me, dict) else None
+        except Exception:
+            bot_id = None
+        other_ids: Dict[str, str] = {}
+        for channel in channels:
+            if channel.get("type") != "D" or not channel.get("id"):
+                continue
+            parts = str(channel.get("name") or "").split("__")
+            if len(parts) != 2:
+                continue
+            others = [part for part in parts if part != bot_id]
+            if others:
+                other_ids[str(channel["id"])] = others[0]
+        usernames = self._toolset._resolve_usernames(list(other_ids.values()))
+        return {
+            channel_id: {_normalize_channel_handle(usernames[user_id])}
+            for channel_id, user_id in other_ids.items()
+            if usernames.get(user_id)
+        }
 
     def _search_scope(
         self,
@@ -776,6 +941,12 @@ class GetChannelHistory(BaseMattermostTool):
 
     def _invoke(self, params: dict, context: ToolInvokeContext) -> StructuredToolResult:
         channel_id = params["channel_id"]
+        if not _is_valid_id(channel_id):
+            return StructuredToolResult(
+                status=StructuredToolResultStatus.ERROR,
+                error="channel_id must be a Mattermost channel ID from mattermost_list_channels.",
+                params=params,
+            )
         if not self._toolset._is_channel_allowed(channel_id):
             return StructuredToolResult(
                 status=StructuredToolResultStatus.ERROR,
@@ -793,7 +964,12 @@ class GetChannelHistory(BaseMattermostTool):
         # to 1,000 updated posts without a guaranteed order, which can
         # silently omit recent messages in busy channels. Fetch the
         # latest posts and apply the time window locally instead.
-        query_params: Dict[str, Any] = {"page": 0, "per_page": limit}
+        # Fetch one extra post (API cap permitting) so truncation is
+        # reported instead of silently presenting a full page as all.
+        query_params: Dict[str, Any] = {
+            "page": 0,
+            "per_page": min(limit + 1, _API_MAX_PER_PAGE),
+        }
         try:
             data = self._toolset._api_request(
                 "GET", f"/channels/{channel_id}/posts", params=query_params
@@ -801,9 +977,12 @@ class GetChannelHistory(BaseMattermostTool):
         except Exception as e:
             return self._error_result(params, f"history for channel {channel_id}", e)
         posts = self._toolset._posts_from_response(data)
+        truncated = len(posts) > limit
         if since_ms is not None:
             posts = [p for p in posts if (p.get("create_at") or 0) >= since_ms]
-        return self._posts_result(params, posts, limit, f"channel {channel_id}")
+        return self._posts_result(
+            params, posts, limit, f"channel {channel_id}", truncated=truncated
+        )
 
     def get_parameterized_one_liner(self, params: Dict) -> str:
         return f"{toolset_name_for_one_liner(self._toolset.name)}: History of channel {params.get('channel_id', '')}"
@@ -830,6 +1009,12 @@ class GetThread(BaseMattermostTool):
 
     def _invoke(self, params: dict, context: ToolInvokeContext) -> StructuredToolResult:
         post_id = params["post_id"]
+        if not _is_valid_id(post_id):
+            return StructuredToolResult(
+                status=StructuredToolResultStatus.ERROR,
+                error="post_id must be a Mattermost post ID from a previous tool result.",
+                params=params,
+            )
         limit = self._toolset._effective_limit(params.get("limit"))
 
         def unreadable() -> StructuredToolResult:
@@ -951,8 +1136,12 @@ class ListChannels(BaseMattermostTool):
     def _invoke(self, params: dict, context: ToolInvokeContext) -> StructuredToolResult:
         try:
             channels: List[Dict[str, Any]] = []
+            seen_channel_ids = set()
             for team_id in self._toolset._team_ids():
                 for channel in self._toolset._member_channels(team_id):
+                    if channel.get("id") in seen_channel_ids:
+                        continue  # DM/group channels repeat across teams
+                    seen_channel_ids.add(channel.get("id"))
                     if not self._toolset._is_channel_allowed(channel.get("id", "")):
                         continue
                     channels.append(
@@ -975,9 +1164,19 @@ class ListChannels(BaseMattermostTool):
                 },
                 params=params,
             )
+        data: Dict[str, Any] = {
+            "channels": channels[:200],
+            "count": min(len(channels), 200),
+        }
+        if len(channels) > 200:
+            data["truncated"] = True
+            data["note"] = (
+                f"Showing 200 of {len(channels)} channels; set team_id or "
+                "channel_allowlist to narrow the list."
+            )
         return StructuredToolResult(
             status=StructuredToolResultStatus.SUCCESS,
-            data={"channels": channels, "count": len(channels)},
+            data=data,
             params=params,
         )
 

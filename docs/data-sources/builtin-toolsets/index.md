@@ -55,7 +55,6 @@ HolmesGPT includes pre-built integrations for popular monitoring and observabili
 <div class="grid cards" markdown>
 
 -   [:material-ticket:{ .lg .middle } **ServiceNow**](servicenow.md)
--   [:simple-mattermost:{ .lg .middle } **Mattermost**](mattermost.md)
 
 </div>
 
@@ -64,6 +63,7 @@ HolmesGPT includes pre-built integrations for popular monitoring and observabili
 <div class="grid cards" markdown>
 
 -   [:simple-jira:{ .lg .middle } **Atlassian Rovo (MCP)**](atlassian-rovo-mcp.md)
+-   [:simple-mattermost:{ .lg .middle } **Mattermost**](mattermost.md)
 -   [:simple-confluence:{ .lg .middle } **Confluence**](confluence.md)
 -   [:simple-confluence:{ .lg .middle } **Confluence (MCP)**](confluence-mcp.md)
 -   [:material-github:{ .lg .middle } **GitHub (MCP)**](github-mcp.md)
@@ -75,7 +75,7 @@ HolmesGPT includes pre-built integrations for popular monitoring and observabili
 
 ### Kubernetes & Containers
 
-**Core Kubernetes access** — pick one read-only toolset, plus the remediation MCP if you need write actions:
+**Core Kubernetes access** — pick one read-only toolset, plus the remediation MCP if you need write actions. The built-in Kubernetes toolset covers only the cluster the agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context): for another cluster, run an agent there ([Cross-Cluster Tools](../cross-cluster-tools.md), requires the Robusta platform) or use [Kubernetes (MCP)](kubernetes-mcp.md#multiple-clusters-mounted-kubeconfig). For Amazon ECS, use [AWS (MCP)](aws.md).
 
 <div class="grid cards" markdown>
 

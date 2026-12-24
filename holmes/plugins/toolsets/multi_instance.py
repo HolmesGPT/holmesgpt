@@ -74,9 +74,11 @@ _ATOMIC_GROUPS: List[set] = [
     # by a different server (and vice versa); it must set both, or neither
     # and inherit the pair. allow_insecure_http rides along so a plaintext
     # opt-in granted for one endpoint is never inherited by another.
+    # verify_ssl rides along too: a self-signed exception granted for
+    # one endpoint must not silently weaken TLS verification elsewhere.
     # Other toolsets have no bot_token, so for them this group only drops
     # an inherited api_url the instance replaced.
-    {"api_url", "bot_token", "allow_insecure_http"},
+    {"api_url", "bot_token", "allow_insecure_http", "verify_ssl", "team_id", "channel_allowlist"},
 ]
 
 # Non-secret fields surfaced by the list-instances tool when present on an instance.
