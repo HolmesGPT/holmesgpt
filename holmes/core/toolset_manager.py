@@ -566,8 +566,10 @@ class ToolsetManager:
             lazy_toolsets: List[Toolset] = []
             eager_toolsets: List[Toolset] = []
             for toolset in enabled_toolsets_from_cache:
-                if toolset.type == ToolsetType.MCP:
-                    # MCP servers must be eagerly initialized to load tool definitions
+                if toolset.type == ToolsetType.MCP or not toolset.tools:
+                    # MCP servers and toolsets that build their tools in the
+                    # prerequisite check (e.g. multi-instance, HTTP) must be eagerly
+                    # initialized, or the LLM never sees their tools
                     eager_toolsets.append(toolset)
                 else:
                     lazy_toolsets.append(toolset)
