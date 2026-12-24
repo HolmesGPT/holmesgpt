@@ -15,5 +15,5 @@ spec:
           image: curlimages/curl:latest
           command:
             - curl
-            - "http://kldsvklnsdiogjerkngernjk23432i90erfefjio.com/fsdkhjsadfjhsadfjsadu343"
+            - "http://kldsvklnsdiogjerkngernjk23432i90erfefjio.invalid/fsdkhjsadfjhsadfjsadu343"
       restartPolicy: Never

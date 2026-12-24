@@ -14,6 +14,7 @@ from holmes.core.tracing import (
     BRAINTRUST_PROJECT,
     get_experiment_name,
 )
+from tests.llm.utils.env_vars import is_attach_tool_images_enabled
 from tests.llm.utils.test_case_utils import AskHolmesTestCase, HolmesTestCase  # type: ignore
 
 
@@ -198,7 +199,11 @@ def log_to_braintrust(
 
     # Collect images from tool call results as Braintrust Attachments
     tool_call_images: list[Attachment] = []
-    if result and getattr(result, "tool_calls", None):
+    if (
+        is_attach_tool_images_enabled()
+        and result
+        and getattr(result, "tool_calls", None)
+    ):
         for tc in result.tool_calls:
             if tc.result and tc.result.images:
                 for img_idx, img in enumerate(tc.result.images):

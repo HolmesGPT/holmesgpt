@@ -59,17 +59,6 @@ The API key requires the following permissions:
 - **Project Data Access Admin** - To access database logs and metrics
 - **Project Monitoring Admin** - To access monitoring data and alerts
 
-## Capabilities
-
-| Tool Name | Description |
-|-----------|-------------|
-| atlas_return_project_alerts | Get alerts for the MongoDB Atlas project |
-| atlas_return_project_processes | Get information about processes in the project |
-| atlas_return_project_slow_queries | Get slow queries from the project (last 24 hours) |
-| atlas_return_events_from_project | Get events from the project (last 24 hours) |
-| atlas_return_logs_for_host_in_project | Get logs for a specific host in the project |
-| atlas_return_event_type_from_project | Get events of a specific type from the project |
-
 ## Usage Guidelines
 
 ### Performance Analysis
@@ -77,13 +66,14 @@ The API key requires the following permissions:
 When investigating performance issues:
 
 1. **Start with alerts and events**: Use `atlas_return_project_alerts` and `atlas_return_events_from_project` first to identify known issues
-2. **Check slow queries**: Use `atlas_return_project_slow_queries` to identify performance bottlenecks
+2. **Check slow queries**: Use `atlas_return_project_processes_slow_queries` to identify performance bottlenecks
 3. **Review logs**: Use `atlas_return_logs_for_host_in_project` for detailed log analysis
 
 ### Time Range Limitations
 
-- `atlas_return_project_slow_queries` returns data from the last 24 hours only
-- `atlas_return_events_from_project` returns data from the last 24 hours only
+- `atlas_return_project_processes_slow_queries` returns data from the last 24 hours only
+- `atlas_return_events_from_project` and `atlas_return_events_type_from_project` return data from the last 4 hours only
+- `atlas_return_logs_for_host_in_project` returns data from the last hour only
 - If you need data from a different time range, the toolset will inform you it's not currently supported
 
 ### Query Analysis

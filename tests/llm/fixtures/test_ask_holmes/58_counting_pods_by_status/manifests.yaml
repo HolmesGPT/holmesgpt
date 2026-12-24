@@ -73,7 +73,7 @@ metadata:
 spec:
   containers:
   - name: failing
-    image: nonexistent/invalid-image:latest
+    image: registry.invalid/invalid-image:latest
     imagePullPolicy: Always
 ---
 apiVersion: v1
@@ -84,7 +84,7 @@ metadata:
 spec:
   containers:
   - name: failing
-    image: nonexistent/invalid-image:latest
+    image: registry.invalid/invalid-image:latest
     imagePullPolicy: Always
 ---
 apiVersion: v1
@@ -95,7 +95,7 @@ metadata:
 spec:
   containers:
   - name: failing
-    image: nonexistent/invalid-image:latest
+    image: registry.invalid/invalid-image:latest
     imagePullPolicy: Always
 ---
 # CrashLoopBackOff pods (2) - containers that exit immediately
