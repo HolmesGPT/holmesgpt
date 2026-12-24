@@ -952,28 +952,20 @@ class TestSearchDatabaseCap:
         assert [p["id"] for p in result.data["posts"]] == ["a0", "a1", "a2"]
         assert "incomplete" not in result.data
 
-    def test_db_cap_no_data_reports_incomplete(self, toolset, context):
-        # in: query falls back to team search; 100 blocked matches fill
-        # the cap and page 1 is empty, so allowed matches may be hidden.
+    def test_in_modifier_naming_only_blocked_channel_searches_nothing(
+        self, toolset, context
+    ):
+        # in: is intersected with the allowlist: naming only a blocked
+        # channel must not fall back to a team-wide search whose 100
+        # cap blocked matches could fill. Nothing readable is in scope,
+        # so NO_DATA here is exhaustive, not incomplete.
         toolset.config.channel_allowlist = [CHANNEL_ID]
-        blocked = [make_post(f"b{i}", channel_id=OTHER_CHANNEL_ID) for i in range(100)]
         with responses.RequestsMock() as rsps:
-            rsps.add(
-                responses.POST,
-                f"{BASE}/teams/{TEAM_ID}/posts/search",
-                json=posts_response(blocked),
-                status=200,
-            )
-            rsps.add(
-                responses.POST,
-                f"{BASE}/teams/{TEAM_ID}/posts/search",
-                json=posts_response([]),
-                status=200,
-            )
+            add_channel_list_mock(rsps)
             result = toolset.tools[0]._invoke({"query": "hello in:secret-ops"}, context)
-            assert len(rsps.calls) == 2
+            assert len(rsps.calls) == 1  # channel listing only, no search
         assert result.status == StructuredToolResultStatus.NO_DATA
-        assert "incomplete" in result.data["note"]
+        assert "incomplete" not in result.data["note"]
 
     def test_db_cap_with_results_reports_incomplete(self, toolset, context):
         toolset.config.max_results = 200
@@ -1014,31 +1006,39 @@ class TestSearchDatabaseCap:
         assert result.data["truncated"] is True
         assert "incomplete" not in result.data
 
-    def test_in_modifier_query_falls_back_to_team_search(self, toolset, context):
-        # No channel-listing mock: per-channel scoping must not happen,
-        # and the user's terms must be sent unchanged.
+    def test_in_modifier_query_scopes_per_allowlisted_channel(self, toolset, context):
+        # in: naming an allowlisted channel keeps per-channel scoping
+        # (modifier stripped, then re-applied per channel), so blocked
+        # matches still cannot fill the database backend cap.
         toolset.config.channel_allowlist = [CHANNEL_ID]
         with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
             rsps.add(
                 responses.POST,
                 f"{BASE}/teams/{TEAM_ID}/posts/search",
-                json=posts_response(
-                    [make_post("p1"), make_post("p2", channel_id=OTHER_CHANNEL_ID)]
-                ),
+                json=posts_response([make_post("p1")]),
                 status=200,
             )
             add_username_mock(rsps)
             result = toolset.tools[0]._invoke({"query": "hello in:incidents"}, context)
-            assert json.loads(rsps.calls[0].request.body)["terms"] == (
+            assert json.loads(rsps.calls[1].request.body)["terms"] == (
                 "hello in:incidents"
             )
         assert [p["id"] for p in result.data["posts"]] == ["p1"]
+        assert "incomplete" not in result.data
 
-    def test_unnamed_allowlisted_channel_falls_back_to_team_search(
-        self, toolset, context
-    ):
-        # DM/group channels may lack a name usable with in:; fall back
-        # to team search + client-side filtering for them.
+    def test_negated_in_modifier_excludes_allowlisted_channel(self, toolset, context):
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello -in:incidents"}, context)
+            assert len(rsps.calls) == 1  # channel listing only, no search
+        assert result.status == StructuredToolResultStatus.NO_DATA
+
+    def test_unnamed_allowlisted_channel_scoped_by_channel_id(self, toolset, context):
+        # DM/group channels may lack a name usable with in:; scope them
+        # by channel ID instead of a team-wide fallback whose cap
+        # blocked matches could fill.
         toolset.config.channel_allowlist = [CHANNEL_ID]
         with responses.RequestsMock() as rsps:
             add_channel_list_mock(
@@ -1055,7 +1055,9 @@ class TestSearchDatabaseCap:
             )
             add_username_mock(rsps)
             result = toolset.tools[0]._invoke({"query": "hello"}, context)
-            assert json.loads(rsps.calls[1].request.body)["terms"] == "hello"
+            assert json.loads(rsps.calls[1].request.body)["terms"] == (
+                f"hello in:{CHANNEL_ID}"
+            )
         assert [p["id"] for p in result.data["posts"]] == ["p1"]
 
     def test_search_continues_past_100_when_backend_pages(self, toolset, context):
@@ -1123,6 +1125,31 @@ class TestThreadHasNext:
             result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 10}, context)
         assert result.data["count"] == 10
         assert "incomplete" not in result.data
+
+    def test_thread_timestamp_tie_at_page_boundary_reports_incomplete(
+        self, toolset, context
+    ):
+        # Full first page whose newest posts share one timestamp: unseen
+        # posts may share it too and a create_at cursor could skip them
+        # while the next page's has_next=false looks exhaustive.
+        page = [make_post(f"p{i}", hours_ago=20 - i, root_id="p0") for i in range(9)]
+        tie_at = page[-1]["create_at"]
+        page.append(make_post("p9", root_id="p0"))
+        page[-1]["create_at"] = tie_at
+        tail = posts_response([make_post("p10", hours_ago=1, root_id="p0")])
+        tail["has_next"] = False
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response(page),
+                status=200,
+            )
+            rsps.add(responses.GET, f"{BASE}/posts/p0/thread", json=tail, status=200)
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 10}, context)
+        assert result.data["count"] == 10
+        assert result.data["incomplete"] is True
 
 
 class TestSearchUnmatchedAllowlist:
