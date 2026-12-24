@@ -1,9 +1,13 @@
+import json
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlparse
+
+import pytest
 
 from holmes.core.tools import (
     StructuredToolResultStatus,
 )
-from holmes.plugins.toolsets.grafana.common import GrafanaTempoConfig, GrafanaTempoLabelsConfig
+from holmes.plugins.toolsets.grafana.common import GrafanaTempoConfig
 from holmes.plugins.toolsets.grafana.toolset_grafana_tempo import (
     FetchTracesSimpleComparison,
     GrafanaTempoToolset,
@@ -223,7 +227,15 @@ def test_fetch_traces_simple_comparison_with_multiple_filters():
         assert 'resource.k8s.node.name=~".*node-1.*"' in query
 
 
-def test_fetch_traces_simple_comparison_with_base_query():
+@pytest.mark.parametrize(
+    "custom_query, expected_query",
+    [
+        ("span.http.status_code >= 400", "{span.http.status_code >= 400}"),
+        ("{duration>100ms}", "{duration>100ms}"),
+        ("  {status = error} | count() > 1  ", "{status = error} | count() > 1"),
+    ],
+)
+def test_fetch_traces_simple_comparison_with_base_query(custom_query, expected_query):
     """Test FetchTracesSimpleComparison with a custom base query."""
     config = GrafanaTempoConfig(
         api_key="test_key",
@@ -253,7 +265,6 @@ def test_fetch_traces_simple_comparison_with_base_query():
         mock_api.search_traces_by_query.return_value = mock_traces
         mock_api.query_trace_by_id_v2.return_value = {"batches": []}
 
-        custom_query = "span.http.status_code >= 400"
         context = create_mock_tool_invoke_context()
         result = tool.invoke(params={"base_query": custom_query}, context=context)
 
@@ -261,7 +272,10 @@ def test_fetch_traces_simple_comparison_with_base_query():
 
         # Verify the custom query was used
         call_args = mock_api.search_traces_by_query.call_args[1]
-        assert call_args["q"] == f"{{{custom_query}}}"
+        assert call_args["q"] == expected_query
+        assert result.url is not None
+        panes = json.loads(parse_qs(urlparse(result.url).query)["panes"][0])
+        assert panes["tmp"]["queries"][0]["query"] == expected_query
 
 
 def test_fetch_traces_simple_comparison_error_handling():
@@ -470,9 +484,7 @@ def test_build_k8s_filters_after_prerequisites_callable():
         "grafana_datasource_uid": "tempo_uid",
     }
 
-    with patch(
-        "holmes.plugins.toolsets.grafana.toolset_grafana_tempo.GrafanaTempoAPI"
-    ):
+    with patch("holmes.plugins.toolsets.grafana.toolset_grafana_tempo.GrafanaTempoAPI"):
         toolset.prerequisites_callable(config)
 
     # This is the call path that failed with:
