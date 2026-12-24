@@ -11,6 +11,7 @@ from holmes.core.tools import (
 from holmes.plugins.prompts import load_and_render_prompt
 
 template = "builtin://_toolsets_instructions.jinja2"
+DOCS_BASE = "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/"
 
 
 class DummyTool(Tool):
@@ -76,6 +77,20 @@ def test_renders_disabled_toolsets():
         ),
         MockToolset(
             {
+                "name": "default/core",
+                "enabled": False,
+                "docs_url": f"{DOCS_BASE}default/",
+            }
+        ),
+        MockToolset(
+            {
+                "name": "other/core",
+                "enabled": False,
+                "docs_url": f"{DOCS_BASE}other-page/#anchor",
+            }
+        ),
+        MockToolset(
+            {
                 "name": "Toolset2",
                 "description": "this is tool 2",
                 "enabled": True,
@@ -89,10 +104,13 @@ def test_renders_disabled_toolsets():
         ),
     ]
     result = load_and_render_prompt(template, {"toolsets": toolsets})
-    expected = """
-* Toolset1: this is tool 1
+    expected = f"""
+* Toolset1: this is tool 1 [no docs]
+* default/core: default/core
+* other/core: other/core [setup: {DOCS_BASE}other-page/#anchor]
 * Toolset2 (FAILED, error: Health check failed): this is tool 2 [setup: https://example.com]
 """.strip()
     print(f"** result:\n{result}")
     print(f"** expected:\n{expected}")
     assert expected in result
+    assert f"`{DOCS_BASE}<name before any slash>/`" in result
