@@ -238,9 +238,9 @@ The `llmInstructions` block above helps holmes with multi-cluster awareness.
 
 ### Step 5: Route chats to the right cluster (Robusta UI)
 
-Only needed if you use the [Robusta platform](https://platform.robusta.dev) with Slack or Teams. Go to **Settings → HolmesGPT → Multi-Agent Routing** and fill in:
+Only needed if you use the [Robusta platform](https://platform.robusta.dev) with Slack or Teams. Go to **Settings → Slack & Teams** and fill in:
 
-- **Routing Agent** — prompt for picking the cluster from chat context. Example:
+- **Routing Logic** — prompt for picking the cluster from chat context. Example:
 
     > If the `cluster_name` or `cluster` field is available in the chat context, route to that cluster. Otherwise, use the `<your-hub-holmes>` cluster/agent for the question.
 

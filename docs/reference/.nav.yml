@@ -1,5 +1,6 @@
 nav:
   - Python SDK: python-sdk.md
+  - Context Management: context-management.md
   - Environment Variables: environment-variables.md
   - Helm Configuration: helm-configuration.md
   - Kubernetes Permissions: kubernetes-permissions.md
