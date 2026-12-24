@@ -32,6 +32,89 @@ jobs:
           ${{ secrets.MODEL_LIST_YAML }}
           EOF
 
+      # Registers each string value of the model list with the log filter.
+      - name: Register model list values with the log filter
+        shell: bash
+        run: |
+          python3 -I - << 'PY'
+          import json
+          import os
+          import re
+          import sys
+          from urllib.parse import parse_qsl, urlsplit
+
+          READABLE = re.compile(r"model|name|region|version|provider|deployment", re.I)
+          BY_NAME = re.compile(r"key|token|secret|password|credential|auth", re.I)
+
+
+          def leaves(node, key=""):
+              if isinstance(node, dict):
+                  for k, v in node.items():
+                      yield from leaves(v, str(k))
+              elif isinstance(node, list):
+                  for v in node:
+                      yield from leaves(v, key)
+              elif isinstance(node, str):
+                  yield key, node
+
+
+          def url_parts(value):
+              try:
+                  parts = urlsplit(value)
+                  inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+              except ValueError:
+                  inner = []
+              return {part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8}
+
+
+          def pick(key, value, out):
+              value = value.strip()
+              if not value or value.startswith(("{{", "os.environ")):
+                  return
+              try:
+                  parsed = json.loads(value)
+              except ValueError:
+                  parsed = None
+              if isinstance(parsed, (dict, list)):
+                  for k, v in leaves(parsed, key):
+                      pick(k, v, out)
+              lines = [part.strip() for part in value.splitlines() if part.strip()]
+              if len(lines) > 1:
+                  out.update(part for part in lines if len(part) >= 8)
+                  return
+              if "://" in value:
+                  out.update(url_parts(value))
+              if len(value) < 8:
+                  return
+              if READABLE.search(key) and not BY_NAME.search(key):
+                  opaque = any(len(t) >= 32 and not re.search(r"[/.:]", t) for t in value.split())
+                  if not re.search(r"[@?=]", value) and not opaque:
+                      return
+              elif not BY_NAME.search(key) and len(value) < 16 and not re.search(r"\d", value):
+                  return
+              out.add(value)
+
+
+          def model_list_values(text):
+              import yaml
+
+              out = set()
+              for key, value in leaves(yaml.safe_load(text)):
+                  pick(key, value, out)
+              return out
+
+
+          try:
+              with open(os.environ.get("MODEL_LIST_FILE", "/tmp/model_list.yaml"), encoding="utf-8") as f:
+                  values = model_list_values(f.read())
+          except Exception as error:  # the job stops when nothing could be registered
+              print(f"::error title=Model list not read::The model list values could not be registered ({type(error).__name__}).")
+              sys.exit(1)
+          for value in sorted(values):
+              if "\n" not in value and "\r" not in value:  # one command per line
+                  print(f"::add-mask::{value}")
+          PY
+
       - name: Verify models
         uses: ./.github/actions/verify-models
         with:
@@ -48,3 +131,8 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
           MODEL_LIST_FILE_LOCATION: /tmp/model_list.yaml
+
+      - name: Remove model list file
+        if: always()
+        shell: bash
+        run: rm -f /tmp/model_list.yaml

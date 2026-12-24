@@ -11,7 +11,7 @@ description: |
 
   This is deterministic and requires no Kubernetes/external infrastructure. It
   also exercises the "Denied commands" column in the eval report (the denied
-  command is surfaced there).
+  command is counted there).
 before_test: |
   # No Kubernetes resources needed - the command is denied before execution.
   echo "Test setup complete - no infrastructure needed"
