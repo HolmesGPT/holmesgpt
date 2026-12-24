@@ -41,15 +41,10 @@ CODE_FENCE_RE = re.compile(r"^(?P<fence>`{3,})(?P<info>.*)$")
 SERVICE_ACCOUNT_LINE = cf.SERVICE_ACCOUNT_LINE.partition("`")[0]
 SECRET_COMMAND = "kubectl create secret generic "
 
-# Robusta platform pages, which set up the platform rather than Holmes and are
-# not written as deployment tab groups.
-PLATFORM_PAGES = {"data-sources/cross-cluster-tools.md"}
-
 PAGES = sorted(
     path
     for section in SECTIONS
     for path in (DOCS / section).rglob("*.md")
-    if path.relative_to(DOCS).as_posix() not in PLATFORM_PAGES
 )
 
 
@@ -277,11 +272,6 @@ def page_problems(path):
 
 def test_there_are_pages():
     assert PAGES
-
-
-def test_every_platform_page_exists():
-    """An entry whose page is gone is removed with the page."""
-    assert [page for page in PLATFORM_PAGES if not (DOCS / page).exists()] == []
 
 
 @pytest.mark.parametrize(
