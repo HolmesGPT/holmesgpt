@@ -56,9 +56,11 @@ _API_MAX_PER_PAGE = 200
 # this size therefore does not establish that results are exhausted.
 _DB_SEARCH_CAP = 100
 
-# A user query that already scopes itself with in: must not be re-scoped
-# per allowlisted channel (that would change its meaning).
-_IN_MODIFIER_RE = re.compile(r"(?:^|\s)-?in:\S", re.IGNORECASE)
+# in:/-in: modifiers in a user query. With a channel allowlist these are
+# intersected with the allowlist (see SearchMessages) instead of falling
+# back to a team-wide search, so blocked-channel matches cannot fill the
+# database backend's 100-match cap and hide allowed matches.
+_IN_MODIFIER_RE = re.compile(r"(?:^|\s)(-?)in:(\S+)", re.IGNORECASE)
 
 
 class MattermostConfig(ToolsetConfig):
@@ -592,34 +594,52 @@ class SearchMessages(BaseMattermostTool):
             may_have_more = False
             allowlist = self._toolset.mattermost_config.channel_allowlist
             # With an allowlist, search each allowlisted channel
-            # separately (in:<channel-name>): on the database search
-            # backend a team-wide search returns only the 100 newest
-            # matches, so newer matches in blocked channels could fill
-            # that cap and silently hide older allowed matches. A query
-            # that already carries an in: modifier keeps its own scope
-            # and falls back to team search + client-side filtering.
-            scope_per_channel = bool(allowlist) and not _IN_MODIFIER_RE.search(query)
+            # separately (in:<channel>): on the database search backend
+            # a team-wide search returns only the 100 newest matches, so
+            # newer matches in blocked channels could fill that cap and
+            # silently hide older allowed matches. in:/-in: modifiers in
+            # the user's query are intersected with the allowlist rather
+            # than widening the search back to team-wide: an in: naming
+            # only blocked channels searches nothing readable, and -in:
+            # excludes that allowlisted channel. DM/group channels
+            # without a usable name are scoped by channel ID, which in:
+            # also accepts, so no team-wide fallback scope is needed.
+            scope_per_channel = bool(allowlist)
+            include_handles = set()
+            exclude_handles = set()
+            base_query = query
+            if scope_per_channel:
+                for negated, handle in _IN_MODIFIER_RE.findall(query):
+                    target = exclude_handles if negated else include_handles
+                    target.add(handle.lower())
+                base_query = _IN_MODIFIER_RE.sub(" ", query).strip()
             matched_allowlist_ids = set()
             for team_id in self._toolset._team_ids():
                 scopes = [query]
                 if scope_per_channel:
                     scopes = []
-                    needs_fallback = False
                     for channel in self._toolset._member_channels(team_id):
                         if channel.get("id") not in allowlist:
                             continue
                         matched_allowlist_ids.add(channel.get("id"))
                         name = channel.get("name")
-                        # in: only resolves named public/private channels;
-                        # DM/group channels may lack a usable name.
-                        if name and channel.get("type") in ("O", "P", None):
-                            scopes.append(f"{query} in:{name}")
-                        else:
-                            needs_fallback = True
-                    if needs_fallback:
-                        scopes.append(query)
-                    # No scopes: the bot is a member of no allowlisted
-                    # channel in this team, so nothing here is readable.
+                        handles = {str(channel.get("id")).lower()}
+                        if name:
+                            handles.add(str(name).lower())
+                        if include_handles and not handles & include_handles:
+                            continue
+                        if handles & exclude_handles:
+                            continue
+                        # in: resolves named public/private channels by
+                        # name and any channel (incl. DM/group) by ID.
+                        handle = (
+                            name
+                            if name and channel.get("type") in ("O", "P", None)
+                            else channel.get("id")
+                        )
+                        scopes.append(f"{base_query} in:{handle}".strip())
+                    # No scopes: no allowlisted channel in this team is
+                    # both readable and inside the query's in:/-in: scope.
                 for terms in scopes:
                     scope_incomplete, scope_more = self._search_scope(
                         team_id, terms, limit, since_ms, seen_ids, posts
@@ -867,6 +887,21 @@ class GetThread(BaseMattermostTool):
                 ):
                     break
                 last = max(page_posts, key=lambda p: p.get("create_at") or 0)
+                # Timestamp-tie boundary: if several posts on this full
+                # page share the cursor timestamp, unseen posts may
+                # share it too, and a create_at-based cursor can skip
+                # them while a later has_next=false looks exhaustive.
+                # fromPost may disambiguate server-side, but that is not
+                # guaranteed, so report incomplete conservatively.
+                if (
+                    sum(
+                        1
+                        for p in page_posts
+                        if (p.get("create_at") or 0) == (last.get("create_at") or 0)
+                    )
+                    > 1
+                ):
+                    incomplete = True
                 cursor = {
                     "direction": "down",
                     "fromPost": last.get("id"),
