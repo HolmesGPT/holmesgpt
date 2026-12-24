@@ -36,8 +36,7 @@ Send rich, formatted notifications to Slack channels when health checks fail.
 
 Configure the Slack token globally for all checks (On Holmes, not Operator):
 
-```yaml
-# values.yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: SLACK_TOKEN
     value: "xoxb-your-slack-bot-token"
@@ -136,8 +135,7 @@ Create incidents in PagerDuty when health checks fail, with full context and ana
 
 Configure globally for all checks:
 
-```yaml
-# values.yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: PAGERDUTY_INTEGRATION_KEY
     value: "your-integration-key"

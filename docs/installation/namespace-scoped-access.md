@@ -10,7 +10,7 @@ When Holmes is scoped to one namespace, it can only see resources in that namesp
 
 To limit Holmes to the namespace it is deployed in, set one Helm value:
 
-```yaml
+```yaml-helm-values
 namespaceScopedRBAC: true
 ```
 
@@ -24,7 +24,7 @@ Point Holmes at your own service account instead of the chart-managed cluster-wi
 
 Set the following in your Helm values:
 
-```yaml
+```yaml-helm-values
 # Don't let the chart create its cluster-wide ClusterRole/ClusterRoleBinding
 createServiceAccount: false
 # Use the namespace-scoped service account you create below

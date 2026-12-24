@@ -18,6 +18,8 @@ apiAuth:
   existingSecret: ""       # your own Secret with the key "apiKey"
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 If `additionalEnvVars` already sets `HOLMES_API_KEY`, the chart keeps your key and generates nothing. Set the same variable in `operator.additionalEnvVars` when the operator is enabled.
 
 **ArgoCD and other GitOps tools:** these render the chart with `helm template`, which cannot read the cluster, so `lookup` finds nothing and every sync would generate a new key. As with Grafana, PostgreSQL and RabbitMQ, set `apiAuth.apiKey` or `apiAuth.existingSecret`.
@@ -73,8 +75,7 @@ with HTTP status `401 Unauthorized`.
 When using the API with a Helm deployment, the `model` parameter must reference a model name from your `modelList` configuration in your Helm values, **not** the direct model identifier.
 
 **Example Configuration:**
-```yaml
-# In your values.yaml
+```yaml-helm-values
 modelList:
   fast-model:
     api_key: "{{ env.ANTHROPIC_API_KEY }}"

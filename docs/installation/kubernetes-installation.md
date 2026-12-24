@@ -176,12 +176,12 @@ When enabled, the chart mounts your TLS secret into the pod, points the server a
 kubectl create secret tls holmes-tls \
   --cert=/path/to/tls.crt \
   --key=/path/to/tls.key \
-  -n {your-namespace}
+  -n <namespace>
 ```
 
-**Enable TLS in `values.yaml`:**
+**Enable TLS in the Helm values:**
 
-```yaml
+```yaml-helm-values
 tls:
   enabled: true
   secretName: holmes-tls               # required: secret with tls.crt and tls.key
@@ -207,7 +207,7 @@ Use the release name you installed with; `helm list -A` shows it.
 
 ```bash
 helm repo update
-helm upgrade holmes robusta/holmes -f values.yaml
+helm upgrade holmes robusta/holmes -f values.yaml -n <namespace>
 ```
 
 > **Note**: The chart's [NetworkPolicy](../reference/helm-configuration.md#network-policy) limits the Holmes API to the Robusta runner and the Holmes operator, so add any other caller to `networkPolicy.additionalIngressRules` before upgrading.

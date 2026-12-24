@@ -325,8 +325,8 @@ SECRET_CAPTION = "Create a Kubernetes secret in the namespace Holmes runs in:"
 SECRETS_CAPTION = "Create the Kubernetes secrets in the namespace Holmes runs in:"
 APPLY_CAPTION = "Apply the configuration:"
 TEST_CAPTION = "To test, run:"
-HOLMES_UPGRADE_COMMAND = "helm upgrade holmes robusta/holmes -f values.yaml"
-ROBUSTA_UPGRADE_COMMAND = "helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME>"
+HOLMES_UPGRADE_COMMAND = "helm upgrade holmes robusta/holmes -f values.yaml -n <namespace>"
+ROBUSTA_UPGRADE_COMMAND = "helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME> -n <namespace>"
 MULTI_INSTANCE_LEAD = "List each one under `instances:` with a unique `name`."
 REFRESH_WARNING_INCLUDE = '--8<-- "snippets/toolset_refresh_warning.md"'
 

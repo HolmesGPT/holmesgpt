@@ -4,16 +4,16 @@ This page covers advanced configuration options for the Holmes Operator, includi
 
 ## Operator Helm Configuration
 
-The operator is configured through the `operator` section in your Helm `values.yaml` file. All settings are optional and have sensible defaults.
+The operator is configured through the `operator` section of the Helm values. All settings are optional and have sensible defaults.
 
 ### Basic Configuration
 
-```yaml
+```yaml-helm-values
 operator:
   enabled: true  # Deploy the operator
 
   # Holmes API connection
-  holmesApiUrl: ""  # Defaults to "http://<release-name>-holmes:80"
+  # holmesApiUrl: "http://<release-name>-holmes:80"  # default
   holmesApiTimeout: 300  # API timeout in seconds
 
   # Logging
@@ -27,13 +27,11 @@ operator:
 
 ### Complete Configuration Example
 
-```yaml
+```yaml-helm-values
 operator:
   enabled: true
 
   # Container image
-  image: holmes-operator:0.0.0
-  registry: robustadev
   imagePullPolicy: IfNotPresent
 
   # Holmes API connection
@@ -92,8 +90,9 @@ Base URL for the Holmes API service that executes health checks.
 
 Example:
 
-```yaml
-holmesApiUrl: "http://holmes-api.monitoring:80"
+```yaml-helm-values
+operator:
+  holmesApiUrl: "http://holmes-api.monitoring:80"
 ```
 
 **holmesApiTimeout** (integer)
@@ -116,8 +115,9 @@ Operator logging verbosity.
 - Use `DEBUG` for troubleshooting schedule execution and API calls
 - Use `ERROR` for production to reduce log volume
 
-```yaml
-logLevel: DEBUG
+```yaml-helm-values
+operator:
+  logLevel: DEBUG
 ```
 
 ### History Management
@@ -161,9 +161,10 @@ Time-to-live in hours for completed HealthCheck resources (when cleanup is enabl
 
 Example for aggressive cleanup:
 
-```yaml
-cleanupCompletedChecks: true
-completedCheckTTLHours: 6  # Delete after 6 hours
+```yaml-helm-values
+operator:
+  cleanupCompletedChecks: true
+  completedCheckTTLHours: 6  # Delete after 6 hours
 ```
 
 ### Resource Management
@@ -174,13 +175,14 @@ Kubernetes resource requests and limits for the operator pod.
 
 Default:
 
-```yaml
-resources:
-  requests:
-    memory: 256Mi
-    cpu: 100m
-  limits:
-    memory: 512Mi
+```yaml-helm-values
+operator:
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
 ```
 
 
@@ -190,36 +192,39 @@ resources:
 
 Node selector for operator pod placement.
 
-```yaml
-nodeSelector:
-  workload-type: system
+```yaml-helm-values
+operator:
+  nodeSelector:
+    workload-type: system
 ```
 
 **tolerations** (array)
 
 Tolerations for tainted nodes.
 
-```yaml
-tolerations:
-  - key: "dedicated"
-    operator: "Equal"
-    value: "system"
-    effect: "NoSchedule"
+```yaml-helm-values
+operator:
+  tolerations:
+    - key: "dedicated"
+      operator: "Equal"
+      value: "system"
+      effect: "NoSchedule"
 ```
 
 **affinity** (object)
 
 Node and pod affinity rules.
 
-```yaml
-affinity:
-  nodeAffinity:
-    preferredDuringSchedulingIgnoredDuringExecution:
-      - weight: 100
-        preference:
-          matchExpressions:
-            - key: node-role.kubernetes.io/control-plane
-              operator: DoesNotExist
+```yaml-helm-values
+operator:
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: DoesNotExist
 ```
 
 ### Environment Variables
@@ -228,12 +233,13 @@ affinity:
 
 Additional environment variables for the operator container.
 
-```yaml
-additionalEnvVars:
-  - name: TZ
-    value: "America/New_York"
-  - name: CUSTOM_SETTING
-    value: "value"
+```yaml-helm-values
+operator:
+  additionalEnvVars:
+    - name: TZ
+      value: "America/New_York"
+    - name: CUSTOM_SETTING
+      value: "value"
 ```
 
 ## RBAC and Permissions

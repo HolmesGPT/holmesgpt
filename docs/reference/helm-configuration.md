@@ -10,12 +10,7 @@ Configuration reference for HolmesGPT Helm chart.
 
 ## Basic Configuration
 
-```yaml
-# values.yaml
-# Image settings
-image: holmes:0.0.0
-registry: robustadev
-
+```yaml-helm-values
 # Logging level
 logLevel: INFO
 
@@ -42,7 +37,6 @@ toolsets:
     enabled: true
   prometheus/metrics:
     enabled: true
-  ...
 ```
 
 ## Configuration Options
@@ -67,7 +61,7 @@ toolsets:
 
 The most important configuration is setting up API keys for your chosen AI provider:
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
 - name: OPENAI_API_KEY
   value: "your-api-key"
@@ -87,30 +81,23 @@ in `additionalEnvVars` and once in the model config — becomes noisy. The
 Holmes pod with a single line each, and the `envRef:VAR` shorthand in `modelList`
 is rewritten at chart-render time to the runtime template `{{ env.VAR }}`.
 
-Create the Secret once, with one key per API key you need:
+Create the Secret once, with one key per API key you need, and reference it in the Helm values:
 
-```bash
-kubectl create secret generic holmes-secrets \
-  --from-literal=OPENAI_API_KEY=sk-... \
-  --from-literal=ANTHROPIC_API_KEY=sk-ant-... \
-  -n <namespace>
-```
-
-Then reference it in `values.yaml`:
-
-```yaml
-extraEnvVarsSecrets:
-  - holmes-secrets
-
+```yaml-helm-values
 modelList:
   gpt-4.1:
     model: openai/gpt-4.1
-    api_key: envRef:OPENAI_API_KEY   # → "{{ env.OPENAI_API_KEY }}" at render time
+    # envRef:OPENAI_API_KEY becomes "{{ env.OPENAI_API_KEY }}" at render time
+    api_key: envRef:OPENAI_API_KEY
     temperature: 0
   claude-sonnet-4:
     model: anthropic/claude-sonnet-4-5-20250929
     api_key: envRef:ANTHROPIC_API_KEY
     temperature: 1
+---
+secret:
+  - --from-literal=OPENAI_API_KEY=sk-...
+  - --from-literal=ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 **Notes:**
@@ -131,7 +118,7 @@ modelList:
 
 Control which capabilities HolmesGPT has access to:
 
-```yaml
+```yaml-toolset-config
 toolsets:
   kubernetes/core:
     enabled: true      # Core Kubernetes functionality
@@ -163,6 +150,8 @@ serviceAccount:
 customClusterRoleRules: []
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 For detailed information about the required Kubernetes permissions, see [Kubernetes Permissions](kubernetes-permissions.md).
 
 ### Network Policy
@@ -181,7 +170,7 @@ Only the Robusta runner (pods labeled `robustaComponent: runner`) and the Holmes
 
 Any other client of the [HTTP API](http-api.md) times out until you add it as a peer:
 
-```yaml
+```yaml-helm-values
 networkPolicy:
   additionalIngressRules:
     # a pod in the release namespace
@@ -203,7 +192,7 @@ The policy also opens port 15008 to the same callers, because Istio ambient mode
 
 ### Resource Configuration
 
-```yaml
+```yaml-helm-values
 resources:
   requests:
     cpu: 100m
@@ -219,7 +208,7 @@ Holmes also enforces a separate **per-subprocess** virtual memory cap on every t
 
 Enable or disable specific toolsets:
 
-```yaml
+```yaml-toolset-config
 toolsets:
   kubernetes/core:
     enabled: true      # Core Kubernetes functionality
@@ -252,6 +241,8 @@ tolerations: []
 priorityClassName: ""
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 #### Additional Configuration
 
 ```yaml
@@ -282,14 +273,13 @@ mcp_servers: {}
 modelList: {}
 ```
 
+When Holmes is installed through the Robusta chart, put this block under `holmes:`.
+
 ## Example Configurations
 
 ### Minimal Setup
 
-```yaml
-# values.yaml
-image: holmes:0.0.0
-registry: robustadev
+```yaml-helm-values
 logLevel: INFO
 enableTelemetry: false
 
@@ -315,8 +305,7 @@ toolsets:
 
 ### Multiple AI Providers Setup
 
-```yaml
-# values.yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OPENAI_API_KEY
     valueFrom:
@@ -365,18 +354,7 @@ modelList:
 The same setup using `extraEnvVarsSecrets` + the `envRef:` sugar (~40% fewer lines
 of YAML, and adding another key never requires a new `additionalEnvVars` entry):
 
-```yaml
-# values.yaml
-# Create the secret once:
-#   kubectl create secret generic holmes-secrets \
-#     --from-literal=OPENAI_API_KEY=sk-... \
-#     --from-literal=ANTHROPIC_API_KEY=sk-ant-... \
-#     --from-literal=AWS_ACCESS_KEY_ID=... \
-#     --from-literal=AWS_SECRET_ACCESS_KEY=... \
-#     -n <namespace>
-extraEnvVarsSecrets:
-  - holmes-secrets
-
+```yaml-helm-values {secret-qualifier=providers}
 modelList:
   gpt-4.1:
     model: openai/gpt-4.1
@@ -398,13 +376,17 @@ modelList:
     thinking:
       budget_tokens: 10000
       type: enabled
+---
+secret:
+  - --from-literal=OPENAI_API_KEY=sk-...
+  - --from-literal=ANTHROPIC_API_KEY=sk-ant-...
+  - --from-literal=AWS_ACCESS_KEY_ID=...
+  - --from-literal=AWS_SECRET_ACCESS_KEY=...
 ```
-
 
 ### OpenShift Setup
 
-```yaml
-# values.yaml
+```yaml-helm-values
 openshift: true
 createServiceAccount: true
 
