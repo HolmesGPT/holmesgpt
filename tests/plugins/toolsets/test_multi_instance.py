@@ -14,7 +14,9 @@ from holmes.core.tools import (
     Tool,
     ToolParameter,
     Toolset,
+    ToolsetStatusEnum,
     ToolsetTag,
+    ToolsetYamlFromConfig,
 )
 from holmes.plugins.toolsets.multi_instance import (
     INSTANCE_PARAM_NAME,
@@ -324,6 +326,27 @@ class _RuntimeInstructionsToolset(_FakeToolset):
 
 
 class TestLlmInstructionsPropagation:
+    def test_explicit_instructions_survive_prerequisite_refresh(self):
+        ts = multi_instance(_RuntimeInstructionsToolset)
+        ts.override_with(
+            ToolsetYamlFromConfig(
+                name=ts.name,
+                llm_instructions="Use local field names",
+                config={"api_url": "http://one"},
+            )
+        )
+        for _ in range(2):
+            ts.check_prerequisites()
+            assert ts.status is ToolsetStatusEnum.ENABLED
+            assert ts.llm_instructions == "Use local field names"
+
+    def test_empty_override_keeps_runtime_instructions_up_to_date(self):
+        ts = multi_instance(_RuntimeInstructionsToolset)
+        ts.override_with(ToolsetYamlFromConfig(name=ts.name, llm_instructions=""))
+        for url in ("http://one", "http://two"):
+            ts.prerequisites_callable({"api_url": url})
+            assert ts.llm_instructions == f"Base URL: {url}"
+
     def test_runtime_instructions_reach_wrapper_for_flat_config(self):
         # Regression test: ConfluenceToolset builds llm_instructions inside
         # prerequisites_callable. The wrapper used to mirror instructions only
