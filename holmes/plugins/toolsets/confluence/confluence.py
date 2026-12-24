@@ -230,7 +230,7 @@ class ConfluenceToolset(Toolset):
             name="confluence",
             description="Fetch and search Confluence pages",
             icon_url=CONFLUENCE_ICON_URL,
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/confluence/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/confluence/",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[],
             tags=[ToolsetTag.CORE],
