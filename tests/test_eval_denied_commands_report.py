@@ -1,7 +1,7 @@
 """Tests for the "Denied commands" column in the eval report.
 
 The eval report (evals_report.md, posted on CI/CD and GitHub Actions) includes a
-column listing the bash commands HolmesGPT tried to run that were denied. During
+column counting the bash commands HolmesGPT tried to run that were denied. During
 evals there is no interactive approver and the bash toolset enforces an
 allow/deny list, so any command that is not pre-approved is effectively denied.
 """
@@ -109,15 +109,14 @@ def test_extract_denied_commands_works_through_llmresult_coercion():
     assert extract_denied_commands(result.tool_calls) == ["kubectl get secret mysecret"]
 
 
-def test_fmt_denied_commands_escapes_table_breaking_characters():
+def test_fmt_denied_commands_shows_the_count():
     assert _fmt_denied_commands([]) == "—"
     assert _fmt_denied_commands(None) == "—"
 
     rendered = _fmt_denied_commands(
         ["kubectl get secret foo", "kubectl get pods | grep x"]
     )
-    # Each command wrapped in backticks, pipes escaped, stacked with <br>.
-    assert rendered == "`kubectl get secret foo`<br>`kubectl get pods \\| grep x`"
+    assert rendered == "2"
 
 
 def test_report_includes_denied_commands_column():
@@ -163,8 +162,9 @@ def test_report_includes_denied_commands_column():
 
     # Column header is present.
     assert "Denied commands" in markdown
-    # The denied commands of the first test appear, the second shows an em dash.
-    assert "`kubectl get secret mysecret`<br>`kubectl describe secret foo`" in markdown
+    # The first test shows its count of denied commands, not their text.
+    assert "kubectl get secret mysecret" not in markdown
+    assert "kubectl describe secret foo" not in markdown
     # The Total row aggregates the count of denied commands across tests.
     header, separator, *body = [
         line for line in markdown.splitlines() if line.startswith("|")
@@ -175,6 +175,10 @@ def test_report_includes_denied_commands_column():
         assert row.count("|") == header.count("|")
     total_row = next(row for row in body if "**Total**" in row)
     assert "**2**" in total_row
+    # Each test's row shows its own count in the "Denied commands" column.
+    column = [cell.strip() for cell in header.split("|")].index("Denied commands")
+    first_row = next(row for row in body if "197_bash_secrets_denied" in row)
+    assert first_row.split("|")[column].strip() == "2"
 
     # A warning line above the table announces the total denied bash command count.
     assert "**Warning:** this eval run contains 2 denied bash commands." in markdown
