@@ -121,7 +121,7 @@ mcpAddons:
     hosted:
       enabled: true
     config:
-      region: "us-east-1"  # Your region, or the closest one with an AWS MCP endpoint (https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html); queries that name no region use it
+      region: "us-east-1"  # Default region for AWS queries. Set your region, or the closest one with an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
 ---
 deployment-values: [service-account, holmes-deployment]
 cli: |
@@ -137,7 +137,7 @@ cli: |
       description: "AWS MCP Server - query any AWS API for investigating infrastructure issues"
       config:
         mode: aws
-        region: "us-east-1"   # Your region, or the closest one with an AWS MCP endpoint (https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html); queries that name no region use it
+        region: "us-east-1"   # Default region for AWS queries. Set your region, or the closest one with an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
         # profile: "your-profile"  # Optional: AWS profile from ~/.aws/config
       llm_instructions: |
         IMPORTANT: When investigating issues related to AWS resources or Kubernetes workloads running on AWS, you MUST actively use this MCP server to gather data rather than providing manual instructions to the user.
@@ -184,12 +184,13 @@ cli: |
 !!! note "EKS Pod Identity instead of IRSA"
     EKS Pod Identity works in place of IRSA. Holmes signs requests with the AWS SDK's default credential chain, which includes the container credential provider that EKS Pod Identity uses; the SDK version Holmes ships is above the minimum that supports it ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
 
-    To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. If Holmes already uses IRSA, remove that annotation and upgrade the chart before step 4, because the AWS SDK picks IRSA over Pod Identity. Then:
+    To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. Instead:
 
     1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
     2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
-    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)): `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`. Every pod that runs as this service account gets the role, so if Holmes runs as `default`, set `customServiceAccountName` to a dedicated account first.
-    4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
+    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)). Every pod that runs as that account gets the role, so if Holmes runs as `default`, first create a dedicated service account with the Kubernetes permissions Holmes needs, set `customServiceAccountName` to it and upgrade the chart. Then run: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
+    4. If Holmes used IRSA, remove the `eks.amazonaws.com/role-arn` annotation from its service account (upgrade the chart if you set the annotation in the values).
+    5. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
     For several accounts, keep Pod Identity for the Holmes pod and set `credential_source: EcsContainer` in place of `source_profile` on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), so each profile assumes its `role_arn` from the Pod Identity credentials. `setup-multi-account-iam.sh` writes OIDC (IRSA) trust policies, so each target role instead needs a trust policy for the Pod Identity role that allows `sts:AssumeRole` and `sts:TagSession`. The Pod Identity role also needs a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. Both are described in Step 1 of [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html); do not follow its Step 2, which sets a target role on the Pod Identity association.
 
@@ -315,7 +316,7 @@ aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.is
 
 ### Step 4: Configure Helm Chart
 
-Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script writes the values for this to `holmes_config.yaml`, which works with both the Holmes and the Robusta chart: add `-f holmes_config.yaml` after your own values file when you upgrade. It sets every profile's `region` to the first cluster's region; edit it for accounts whose resources are in another region. The block below shows the same values with the optional settings. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`, each entry with its `account_id` and `description`.
+Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script writes the values for this to `holmes_config.yaml`, which works with both the Holmes and the Robusta chart: add `-f holmes_config.yaml` after your own values file when you upgrade. The script sets every profile's `region` to the first cluster's region. Change it for accounts whose resources are in another region, and again after each `setup` run, which rewrites the file. The block below shows the same values with the optional settings. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`, each entry with its `account_id` and `description`.
 
 ```yaml-helm-values
 # No IRSA annotation needed: by default each role is assumed with the pod's projected token
