@@ -5,6 +5,9 @@
 
 By enabling this toolset, HolmesGPT will be able to provide read access to a cluster's Helm charts and releases.
 
+!!! note "This cluster only"
+    This toolset reads only the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+
 ## Configuration
 
 In Kubernetes, the `secrets` rule is needed because Helm stores each release's record as a Secret. Unless `namespaceScopedRBAC` is `true`, the chart puts these rules in a ClusterRole, which lets Holmes read every Secret in the cluster. To limit Holmes to the namespace it runs in, use [Release namespace only](#release-namespace-only) below.
