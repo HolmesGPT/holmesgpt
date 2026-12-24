@@ -5825,6 +5825,10 @@
 <p>Most users should start with the built-in <a href="../kubernetes/">Kubernetes</a> integration and the <a href="../azure-mcp/">Azure MCP</a> integration. Together, these provide broad access to Kubernetes resources and all Azure APIs including AKS. This standalone toolset is only needed if you require specific AKS CLI commands that aren't available through the MCP server.</p>
 </div>
 <p>By enabling this toolset, HolmesGPT will be able to interact with Azure Kubernetes Service clusters, providing Azure-specific troubleshooting capabilities and cluster management.</p>
+<div class="admonition note">
+<p class="admonition-title">Which cluster these tools read</p>
+<p>The <code>kubectl</code> commands this toolset runs use the current context of the kubeconfig on the machine running the Holmes CLI, while the <code>az aks</code> commands that act on a cluster name it in their arguments. The toolset can also run <code>az aks get-credentials</code>, which makes the cluster it names the current context.</p>
+</div>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Azure CLI installed and configured</li>

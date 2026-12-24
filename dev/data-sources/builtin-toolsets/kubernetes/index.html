@@ -6097,6 +6097,10 @@
 <li><strong><a href="../kubernetes-remediation-mcp/">Kubernetes Remediation (MCP)</a></strong> — <em>add on top of either of the above when you want Holmes to perform write actions</em> (restart, scale, drain, patch, etc.). Complements the read-only toolsets rather than replacing them.</li>
 </ul>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Covers only the cluster Holmes runs in</p>
+<p>The built-in Kubernetes toolsets read the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To investigate another cluster, run a Holmes agent in it and let the agents work together through <a href="../../cross-cluster-tools/">Cross-Cluster Tools</a> (requires the Robusta platform), or use the <a href="../kubernetes-mcp/#multiple-clusters-mounted-kubeconfig">Kubernetes MCP server</a> with a kubeconfig that lists the clusters. Amazon ECS is not part of this toolset: query it through the <a href="../aws/">AWS MCP server</a>.</p>
+</div>
 <h2 id="toolsets">Toolsets<a class="headerlink" href="#toolsets" title="Permanent link">&para;</a></h2>
 <h3 id="core">Core<a class="headerlink" href="#core" title="Permanent link">&para;</a></h3>
 <div class="admonition info">

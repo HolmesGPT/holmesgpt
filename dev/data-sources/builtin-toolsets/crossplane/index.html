@@ -5799,6 +5799,10 @@
 
 <h1 id="crossplane">Crossplane<a class="headerlink" href="#crossplane" title="Permanent link">&para;</a></h1>
 <p>By enabling this toolset, HolmesGPT will be able to troubleshoot Crossplane-managed infrastructure by inspecting providers, compositions, claims, composite resources, and managed resources across the full resource hierarchy.</p>
+<div class="admonition note">
+<p class="admonition-title">This cluster only</p>
+<p>This toolset reads only the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To use it in an investigation of another cluster, see <a href="../../cross-cluster-tools/">Cross-Cluster Tools</a>.</p>
+</div>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h2>
 <p>Crossplane must be installed on your Kubernetes cluster. HolmesGPT uses <code>kubectl</code> to query Crossplane custom resources, so no additional CLI tools are required.</p>
 <p>HolmesGPT needs read access to Crossplane CRDs. If you use Kubernetes RBAC, ensure the service account has permissions to <code>get</code> and <code>list</code> the following API groups:</p>

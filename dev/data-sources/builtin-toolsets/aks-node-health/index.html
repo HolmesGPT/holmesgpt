@@ -5825,6 +5825,10 @@
 <p>Most users should start with the <a href="../azure-mcp/">Azure MCP</a> integration, which provides broad access to all Azure APIs including AKS node diagnostics. This standalone toolset is only needed if you require specific AKS node health CLI commands that aren't available through the MCP server.</p>
 </div>
 <p>By enabling this toolset, HolmesGPT will be able to perform specialized health checks and troubleshooting for Azure Kubernetes Service (AKS) nodes, including node-specific diagnostics and performance analysis.</p>
+<div class="admonition note">
+<p class="admonition-title">Which cluster these tools read</p>
+<p>The <code>kubectl</code> commands this toolset runs use the current context of the kubeconfig on the machine running the Holmes CLI, while the <code>az aks</code> commands that act on a cluster name it in their arguments. Switch context, for example with <code>az aks get-credentials</code>, so both read the cluster you are investigating.</p>
+</div>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Azure CLI installed and configured</li>

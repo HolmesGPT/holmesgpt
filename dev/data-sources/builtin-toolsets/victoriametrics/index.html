@@ -5901,6 +5901,7 @@
 </div>
 </div>
 <p>The <code>subtype</code> field is optional — omitting it still works, but the frontend catalog will display the integration under the generic "Prometheus" card rather than the dedicated "VictoriaMetrics" one.</p>
+<p>With the Robusta platform, Holmes in other clusters can query this cluster's in-cluster VictoriaMetrics instances. To choose which instances, see <a href="../../cross-cluster-tools/#prometheus-and-other-multi-instance-toolsets">Cross-Cluster Tools</a>.</p>
 <p>For the complete list of supported configuration fields (authentication headers, timeouts, label filters, SSL verification, etc.), see the <a href="../prometheus/#configuration">Prometheus toolset configuration reference</a>.</p>
 <h2 id="compatibility-notes">Compatibility Notes<a class="headerlink" href="#compatibility-notes" title="Permanent link">&para;</a></h2>
 <p>VictoriaMetrics implements the Prometheus query API, but a few less-common endpoints that Holmes uses have partial or no support:</p>

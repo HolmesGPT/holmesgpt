@@ -6121,6 +6121,10 @@
 
 <h1 id="cilium">Cilium<a class="headerlink" href="#cilium" title="Permanent link">&para;</a></h1>
 <p>By enabling this toolset, HolmesGPT will be able to interact with Cilium CNI and Hubble network observability, providing comprehensive network troubleshooting and monitoring capabilities for Kubernetes clusters.</p>
+<div class="admonition note">
+<p class="admonition-title">Which cluster these tools read</p>
+<p>The <code>cilium</code> commands use the current context of the kubeconfig on the machine running the Holmes CLI, so switch context to investigate another cluster. The <code>hubble</code> commands query a Hubble server instead (<code>localhost:4245</code> unless you configure another), so point that at the same cluster, for example by restarting <code>cilium hubble port-forward</code>.</p>
+</div>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Cilium CNI installed in your Kubernetes cluster</li>

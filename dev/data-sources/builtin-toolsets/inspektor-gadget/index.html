@@ -5799,6 +5799,10 @@
 
 <h1 id="inspektor-gadget">Inspektor Gadget<a class="headerlink" href="#inspektor-gadget" title="Permanent link">&para;</a></h1>
 <p>By enabling this toolset, HolmesGPT will be able to use <a href="https://inspektor-gadget.io/">Inspektor Gadget</a> eBPF-based observability tools for deep Kubernetes node-level troubleshooting.</p>
+<div class="admonition note">
+<p class="admonition-title">Which cluster these tools read</p>
+<p>The <code>kubectl</code> commands these toolsets run use the current context of the kubeconfig on the machine running the Holmes CLI. Switch context to investigate another cluster.</p>
+</div>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Kubernetes cluster with <code>kubectl</code> configured</li>

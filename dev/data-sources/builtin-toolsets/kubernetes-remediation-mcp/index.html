@@ -6030,6 +6030,10 @@ your cluster is kept. See <a href="#authentication-token">Authentication token</
 </div>
 <p>The Kubernetes Remediation MCP server is what lets Holmes <strong>act on your cluster</strong> — restart pods, scale deployments, drain nodes, patch and edit resources, and more — plus run <strong>deeper diagnostics</strong> than read-only access allows: reading files and processes <em>inside</em> running containers and launching short-lived troubleshooting pods (netshoot/busybox/curl).</p>
 <p>It runs <strong>alongside</strong> your existing <a href="../kubernetes/">built-in Kubernetes toolset</a> (which already covers <code>get</code>/<code>describe</code>/<code>logs</code>), extending Holmes from read-only investigation to investigation <strong>and</strong> remediation — with every mutating action gated behind human approval.</p>
+<div class="admonition note">
+<p class="admonition-title">This cluster only</p>
+<p>The server runs in the cluster where the Holmes agent is deployed and reads and acts on only that cluster. Once you set <code>expose_remotely: true</code> on the <code>kubernetes_remediation</code> entry under <code>mcp_servers</code>, other clusters can call its tools that need no approval through <a href="../../cross-cluster-tools/">Cross-Cluster Tools</a>. Tools listed in the entry's <code>approval_required_tools</code> need approval and are never offered to them. The chart fills that list from its <code>approvalRequiredTools</code> value, <code>run_kubectl_command</code> by default. For the CLI, the entry in the CLI tab below sets it.</p>
+</div>
 <div class="admonition info">
 <p class="admonition-title">What this adds over the built-in Kubernetes toolset</p>
 <table>

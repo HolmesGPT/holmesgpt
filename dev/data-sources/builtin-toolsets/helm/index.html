@@ -5815,6 +5815,10 @@
 <p>The Holmes CLI enables this toolset by default when <code>helm</code> is installed. The Holmes server, which the Helm charts deploy, loads it only when the config enables it, as in <a href="#configuration">Configuration</a> below.</p>
 </div>
 <p>By enabling this toolset, HolmesGPT will be able to provide read access to a cluster's Helm charts and releases.</p>
+<div class="admonition note">
+<p class="admonition-title">This cluster only</p>
+<p>This toolset reads only the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To use it in an investigation of another cluster, see <a href="../../cross-cluster-tools/">Cross-Cluster Tools</a>.</p>
+</div>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <p>In Kubernetes, the <code>secrets</code> rule is needed because Helm stores each release's record as a Secret. Unless <code>namespaceScopedRBAC</code> is <code>true</code>, the chart puts these rules in a ClusterRole, which lets Holmes read every Secret in the cluster. To limit Holmes to the namespace it runs in, use <a href="#release-namespace-only">Release namespace only</a> below.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="configuration-holmes-cli" name="__tabbed_1" type="radio" /><input id="configuration-holmes-helm-chart" name="__tabbed_1" type="radio" /><input id="configuration-robusta-helm-chart" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="configuration-holmes-cli">Holmes CLI</label><label for="configuration-holmes-helm-chart">Holmes Helm Chart</label><label for="configuration-robusta-helm-chart">Robusta Helm Chart</label></div>

@@ -5925,6 +5925,10 @@
 <p>This toolset is enabled by default and should typically remain enabled.</p>
 </div>
 <p>The bash toolset allows Holmes to execute shell commands for troubleshooting and system analysis. Commands are validated against configurable allow/deny lists before execution.</p>
+<div class="admonition note">
+<p class="admonition-title">kubectl commands: the kubeconfig's current context</p>
+<p>The <code>kubectl</code> commands in the default allowlist use the kubeconfig's current context (in Kubernetes without a kubeconfig, the pod's service account). A <code>--context</code> flag can select another context the kubeconfig holds, which matters for the CLI. To investigate a cluster that has its own Holmes agent, see <a href="../../cross-cluster-tools/">Cross-Cluster Tools</a>.</p>
+</div>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <p>In Kubernetes, <code>extended</code> is recommended, since Holmes runs in a container with a minimal filesystem.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="configuration-holmes-cli" name="__tabbed_1" type="radio" /><input id="configuration-holmes-helm-chart" name="__tabbed_1" type="radio" /><input id="configuration-robusta-helm-chart" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="configuration-holmes-cli">Holmes CLI</label><label for="configuration-holmes-helm-chart">Holmes Helm Chart</label><label for="configuration-robusta-helm-chart">Robusta Helm Chart</label></div>

@@ -2225,6 +2225,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-holmes-searches-jira" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When Holmes searches Jira
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#common-use-cases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5832,6 +5843,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-holmes-searches-jira" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When Holmes searches Jira
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#common-use-cases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6367,6 +6389,8 @@
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>holmes<span class="w"> </span>ask<span class="w"> </span><span class="s2">&quot;List the Jira projects I have access to&quot;</span>
 </span></code></pre></div>
 <p>If Holmes reports that it has no tool for this, or you see <code>Tool getVisibleJiraProjects not found</code>, your token is missing the scope — or is a classic token. Recheck the <a href="#prerequisites">prerequisites</a>.</p>
+<h2 id="when-holmes-searches-jira">When Holmes searches Jira<a class="headerlink" href="#when-holmes-searches-jira" title="Permanent link">&para;</a></h2>
+<p>Holmes's own prompts add no step that searches Jira for past tickets, and the MCP toolset adds no instructions of its own. Without <code>llm_instructions</code>, the Jira tools are available during an investigation and Holmes searches Jira only when your question, your other instructions or runbooks, or the tools' own descriptions lead it to. The <code>llm_instructions</code> in the <a href="#configuration">configuration</a> above are what tell Holmes to search for tickets with the same symptoms before it concludes. Holmes adds them to its investigation prompt while the toolset is enabled and the <code>toolset_instructions</code> prompt component is on (it is on by default). Edit them to change when Holmes looks at Jira.</p>
 <h2 id="common-use-cases">Common Use Cases<a class="headerlink" href="#common-use-cases" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>holmes<span class="w"> </span>ask<span class="w"> </span><span class="s2">&quot;Search Jira for open issues mentioning the checkout-api pod crashing&quot;</span>
 </span></code></pre></div>
