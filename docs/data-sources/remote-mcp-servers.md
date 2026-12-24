@@ -26,7 +26,7 @@ mcp_servers:
     llm_instructions: "Use Dynatrace to investigate application performance issues, analyze distributed traces, and query infrastructure metrics. Prefer this over Prometheus for APM data."
 ---
 secret:
-  - --from-literal=DYNATRACE_API_KEY=<YOUR_DYNATRACE_API_KEY>
+  - --from-literal=DYNATRACE_API_KEY='<YOUR_DYNATRACE_API_KEY>'
 test: |
   holmes ask "What services have high error rates in Dynatrace?"
 ```

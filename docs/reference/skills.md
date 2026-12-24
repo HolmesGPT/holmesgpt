@@ -32,14 +32,19 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
 
 #### Using a Personal Access Token
 
+The commands below prompt for the token, which keeps it out of shell history and off disk.
+
 === "Holmes Helm Chart"
 
     **1. Create a Secret with a GitHub Personal Access Token.** Use a fine-grained PAT scoped to a single repo with `Contents: Read`:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <holmes-namespace> \
-      --from-literal=token='<PAT>'
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <holmes-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -63,9 +68,12 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
     **1. Create a Secret with a GitHub Personal Access Token.** Use a fine-grained PAT scoped to a single repo with `Contents: Read`:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <robusta-namespace> \
-      --from-literal=token='<PAT>'
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <robusta-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret` block below.
@@ -99,8 +107,8 @@ Repo URLs must be `https://`. SSH URLs (`git@github.com:org/repo.git`) are not s
     ```
 
     ```bash
-    export GITHUB_SKILLS_TOKEN='<PAT>'
-    holmes ask "why is my pod crashing?"
+    printf 'Token: '; IFS= read -rs GITHUB_SKILLS_TOKEN && export GITHUB_SKILLS_TOKEN && \
+      holmes ask "why is my pod crashing?"
     ```
 
     Alternatively, clone the repo yourself and point `custom_skill_paths` at the clone — then `git pull` manually whenever you want updates.
@@ -197,12 +205,15 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
 
 === "Holmes Helm Chart"
 
-    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope:
+    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. The command prompts for it:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <holmes-namespace> \
-      --from-literal=token='<repository-access-token>'
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <holmes-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
@@ -224,12 +235,15 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
 
 === "Robusta Helm Chart"
 
-    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope:
+    **1. Create a Secret with a Bitbucket Repository Access Token.** Create the token under *Repository settings → Access tokens* with the `Repositories: Read` scope. The command prompts for it:
 
     ```bash
-    kubectl create secret generic holmes-skills-git-credentials \
-      -n <robusta-namespace> \
-      --from-literal=token='<repository-access-token>'
+    (
+      printf 'Token: '; IFS= read -rs TOKEN && printf '%s' "$TOKEN" | \
+        kubectl create secret generic holmes-skills-git-credentials \
+          -n <robusta-namespace> \
+          --from-file=token=/dev/stdin
+    )
     ```
 
     For a public repo, omit the Secret and the `tokenSecret`/`username` entries below.
@@ -265,8 +279,8 @@ Same pattern as GitHub — only the credentials differ. Bitbucket uses a [Reposi
     ```
 
     ```bash
-    export BITBUCKET_SKILLS_TOKEN='<repository-access-token>'
-    holmes ask "why is my pod crashing?"
+    printf 'Token: '; IFS= read -rs BITBUCKET_SKILLS_TOKEN && export BITBUCKET_SKILLS_TOKEN && \
+      holmes ask "why is my pod crashing?"
     ```
 
 ### Inline in Helm Values

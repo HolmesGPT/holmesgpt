@@ -43,7 +43,7 @@ mcpAddons:
 named-secrets:
   - name: holmes-prefect-mcp
     keys:
-      - --from-literal=token=<YOUR_PREFECT_API_KEY>
+      - --from-literal=token='<YOUR_PREFECT_API_KEY>'
 cli: |
   For CLI usage, you need to deploy the Prefect MCP server first, then configure Holmes to connect to it.
 
@@ -53,8 +53,8 @@ cli: |
   kubectl create namespace holmes-mcp
 
   kubectl create secret generic prefect-mcp-credentials \
-    --from-literal=api-url=<YOUR_PREFECT_API_URL> \
-    --from-literal=token=<YOUR_PREFECT_API_KEY> \
+    --from-literal=api-url='<YOUR_PREFECT_API_URL>' \
+    --from-literal=token='<YOUR_PREFECT_API_KEY>' \
     -n holmes-mcp
   ```
 
