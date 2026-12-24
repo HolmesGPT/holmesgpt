@@ -24,7 +24,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type, cast
 from urllib.parse import urlparse
 
 import requests  # type: ignore
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationError, field_validator
 
 from holmes.core.tools import (
     CallablePrerequisite,
@@ -48,6 +48,17 @@ MATTERMOST_ICON_URL = (
 
 # Mattermost caps per_page at 200 for post listing endpoints.
 _API_MAX_PER_PAGE = 200
+
+# Mattermost's database search backend (used when Elasticsearch is not
+# configured, the default for Team Edition) ignores per_page and
+# hard-caps search at the 100 newest matches; page > 0 returns nothing
+# (verified live against Team Edition 12.2.1). A search page of exactly
+# this size therefore does not establish that results are exhausted.
+_DB_SEARCH_CAP = 100
+
+# A user query that already scopes itself with in: must not be re-scoped
+# per allowlisted channel (that would change its meaning).
+_IN_MODIFIER_RE = re.compile(r"(?:^|\s)-?in:\S", re.IGNORECASE)
 
 
 class MattermostConfig(ToolsetConfig):
@@ -165,15 +176,19 @@ class MattermostConfig(ToolsetConfig):
     @staticmethod
     def _is_private_host(hostname: str) -> bool:
         host = hostname.lower()
+        # IP literals first: a public IPv6 literal contains no dot, so it
+        # must not fall through to the bare-service-name exception below.
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            return ip.is_private or ip.is_loopback or ip.is_link_local
         if host in ("localhost",) or host.endswith((".local", ".internal")):
             return True
         if "." not in host:  # bare service name, e.g. Kubernetes service DNS
             return True
-        try:
-            ip = ipaddress.ip_address(host)
-        except ValueError:
-            return False
-        return ip.is_private or ip.is_loopback or ip.is_link_local
+        return False
 
     @field_validator("bot_token")
     @classmethod
@@ -238,12 +253,17 @@ class MattermostToolset(Toolset):
         try:
             self.config = MattermostConfig(**config)
         except Exception as e:
-            # Pydantic errors echo the offending input value, which may be
-            # the bot token; never surface it.
-            url_password = None
-            if isinstance(config.get("api_url"), str):
-                url_password = urlparse(config["api_url"]).password
-            detail = self._redact(str(e), config.get("bot_token"), url_password)
+            # Pydantic errors echo the offending input value (possibly the
+            # bot token, escaped or truncated, so string redaction cannot
+            # be relied on); report location + message only, never input.
+            if isinstance(e, ValidationError):
+                detail = "; ".join(
+                    f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}"
+                    for err in e.errors(include_url=False, include_input=False)
+                )
+            else:
+                detail = "configuration could not be validated"
+            detail = self._redact(detail, config.get("bot_token"))
             return False, f"Invalid Mattermost configuration: {detail}"
         return self._perform_health_check()
 
@@ -313,6 +333,12 @@ class MattermostToolset(Toolset):
         return [
             team["id"] for team in teams if isinstance(team, dict) and team.get("id")
         ]
+
+    def _member_channels(self, team_id: str) -> List[Dict[str, Any]]:
+        data = self._api_request("GET", f"/users/me/teams/{team_id}/channels")
+        if not isinstance(data, list):
+            return []
+        return [channel for channel in data if isinstance(channel, dict)]
 
     def _is_channel_allowed(self, channel_id: str) -> bool:
         allowlist = self.mattermost_config.channel_allowlist
@@ -425,21 +451,37 @@ class BaseMattermostTool(Tool, ABC):
         limit: int,
         searched: str,
         truncated: bool = False,
+        incomplete: bool = False,
     ) -> StructuredToolResult:
         normalized = self._toolset._normalize_posts(posts)[:limit]
         if not normalized:
+            note = f"No messages found for {searched}."
+            if incomplete or truncated:
+                note += (
+                    " Retrieval stopped before all matching messages were "
+                    "checked, so this may be incomplete."
+                )
             return StructuredToolResult(
                 status=StructuredToolResultStatus.NO_DATA,
-                data={"posts": [], "note": f"No messages found for {searched}."},
+                data={"posts": [], "note": note},
                 params=params,
             )
         data: Dict[str, Any] = {"posts": normalized, "count": len(normalized)}
+        notes = []
         if truncated:
             data["truncated"] = True
-            data["note"] = (
+            notes.append(
                 "More messages exist beyond the returned limit; "
                 "increase limit (up to the toolset cap) to see more."
             )
+        if incomplete:
+            data["incomplete"] = True
+            notes.append(
+                "Retrieval stopped before all matching messages were "
+                "checked; results may be incomplete."
+            )
+        if notes:
+            data["note"] = " ".join(notes)
         return StructuredToolResult(
             status=StructuredToolResultStatus.SUCCESS,
             data=data,
@@ -503,48 +545,138 @@ class SearchMessages(BaseMattermostTool):
         try:
             posts: List[Dict[str, Any]] = []
             seen_ids = set()
+            incomplete = False
+            may_have_more = False
+            allowlist = self._toolset.mattermost_config.channel_allowlist
+            # With an allowlist, search each allowlisted channel
+            # separately (in:<channel-name>): on the database search
+            # backend a team-wide search returns only the 100 newest
+            # matches, so newer matches in blocked channels could fill
+            # that cap and silently hide older allowed matches. A query
+            # that already carries an in: modifier keeps its own scope
+            # and falls back to team search + client-side filtering.
+            scope_per_channel = bool(allowlist) and not _IN_MODIFIER_RE.search(query)
             for team_id in self._toolset._team_ids():
-                # Page through results: allowlist/time filtering happens
-                # client-side, so a first page full of blocked-channel
-                # matches must not hide allowed matches on later pages.
-                # Bounded pages + repeated-page detection keep this safe on
-                # backends that ignore pagination and return everything.
-                for page in range(5):
-                    data = self._toolset._api_request(
-                        "POST",
-                        f"/teams/{team_id}/posts/search",
-                        json_body={
-                            "terms": query,
-                            "is_or_search": False,
-                            "page": page,
-                            "per_page": _API_MAX_PER_PAGE,
-                        },
+                scopes = [query]
+                if scope_per_channel:
+                    scopes = []
+                    needs_fallback = False
+                    for channel in self._toolset._member_channels(team_id):
+                        if channel.get("id") not in allowlist:
+                            continue
+                        name = channel.get("name")
+                        # in: only resolves named public/private channels;
+                        # DM/group channels may lack a usable name.
+                        if name and channel.get("type") in ("O", "P", None):
+                            scopes.append(f"{query} in:{name}")
+                        else:
+                            needs_fallback = True
+                    if needs_fallback:
+                        scopes.append(query)
+                    # No scopes: the bot is a member of no allowlisted
+                    # channel in this team, so nothing here is readable.
+                for terms in scopes:
+                    scope_incomplete, scope_more = self._search_scope(
+                        team_id, terms, limit, since_ms, seen_ids, posts
                     )
-                    page_posts = self._toolset._posts_from_response(data)
-                    new_posts = [
-                        post for post in page_posts if post.get("id") not in seen_ids
-                    ]
-                    if not new_posts:
-                        break
-                    seen_ids.update(post.get("id") for post in new_posts)
-                    posts.extend(new_posts)
-                    usable = [
-                        post
-                        for post in posts
-                        if self._toolset._is_channel_allowed(post.get("channel_id", ""))
-                        and (
-                            since_ms is None or (post.get("create_at") or 0) >= since_ms
-                        )
-                    ]
-                    if len(usable) >= limit or len(page_posts) < _API_MAX_PER_PAGE:
-                        break
+                    incomplete = incomplete or scope_incomplete
+                    may_have_more = may_have_more or scope_more
         except Exception as e:
             return self._error_result(params, f"search for '{query}'", e)
 
         if since_ms is not None:
             posts = [p for p in posts if (p.get("create_at") or 0) >= since_ms]
         posts.sort(key=lambda p: p.get("create_at") or 0, reverse=True)
-        return self._posts_result(params, posts, limit, f"search '{query}'")
+        usable_total = sum(
+            1
+            for post in posts
+            if self._toolset._is_channel_allowed(post.get("channel_id", ""))
+        )
+        return self._posts_result(
+            params,
+            posts,
+            limit,
+            f"search '{query}'",
+            truncated=usable_total > limit or may_have_more,
+            incomplete=incomplete,
+        )
+
+    def _search_scope(
+        self,
+        team_id: str,
+        terms: str,
+        limit: int,
+        since_ms: Optional[int],
+        seen_ids: set,
+        posts: List[Dict[str, Any]],
+    ) -> Tuple[bool, bool]:
+        """Page through one search scope, appending new posts.
+
+        Returns (incomplete, may_have_more): incomplete when exhaustion
+        was not established while fewer than ``limit`` usable posts were
+        found; may_have_more when exactly ``limit`` usable posts were
+        found on a full/capped page, so more may exist beyond the limit.
+        Usable posts are counted per scope: an earlier scope filling the
+        limit must not stop a later scope after its first (possibly
+        all-blocked) page and hide newer allowed matches.
+        """
+        scope_posts: List[Dict[str, Any]] = []
+        previous_page_size = 0
+        # Bounded pages + repeated-page detection keep this safe on
+        # backends that ignore pagination.
+        for page in range(5):
+            data = self._toolset._api_request(
+                "POST",
+                f"/teams/{team_id}/posts/search",
+                json_body={
+                    "terms": terms,
+                    "is_or_search": False,
+                    "page": page,
+                    "per_page": _API_MAX_PER_PAGE,
+                },
+            )
+            page_posts = self._toolset._posts_from_response(data)
+            new_posts = [post for post in page_posts if post.get("id") not in seen_ids]
+            if not new_posts:
+                if page_posts:
+                    # A repeated full/capped page means paging is not
+                    # advancing; exhaustion is not established. A short
+                    # repeated page does establish it.
+                    return len(page_posts) >= _DB_SEARCH_CAP, False
+                # An empty page after an exactly cap-sized page is
+                # ambiguous: the database backend returns empty pages
+                # beyond page 0 even when more matches sit behind its
+                # 100 cap, and exactly 100 total matches looks the
+                # same. Report incomplete conservatively (a false
+                # positive only when exactly 100 matches exist).
+                return previous_page_size == _DB_SEARCH_CAP, False
+            seen_ids.update(post.get("id") for post in new_posts)
+            posts.extend(new_posts)
+            scope_posts.extend(new_posts)
+            usable = [
+                post
+                for post in scope_posts
+                if self._toolset._is_channel_allowed(post.get("channel_id", ""))
+                and (since_ms is None or (post.get("create_at") or 0) >= since_ms)
+            ]
+            if len(usable) >= limit:
+                # Truncation is already reported when usable > limit;
+                # exactly at the limit on a full/capped page, more
+                # matches may exist beyond what was returned.
+                return False, len(usable) == limit and len(page_posts) in (
+                    _DB_SEARCH_CAP,
+                    _API_MAX_PER_PAGE,
+                )
+            if len(page_posts) not in (_DB_SEARCH_CAP, _API_MAX_PER_PAGE):
+                # A short page (either backend) or an over-full page
+                # (per_page ignored) establishes exhaustion.
+                return False, False
+            # Exactly 100 (possible database-backend cap) or a full
+            # 200 page (Elasticsearch): probe the next page.
+            previous_page_size = len(page_posts)
+        # Page budget exhausted on full/capped pages without reaching
+        # the limit: unchecked matches may remain.
+        return True, False
 
     def get_parameterized_one_liner(self, params: Dict) -> str:
         return f"{toolset_name_for_one_liner(self._toolset.name)}: Search '{params.get('query', '')}'"
@@ -631,8 +763,12 @@ class GetThread(BaseMattermostTool):
         try:
             posts: List[Dict[str, Any]] = []
             seen_ids = set()
-            cursor: Dict[str, Any] = {}
+            # direction=down is the documented server default; send it
+            # explicitly so the first page is the earliest page and the
+            # fromPost cursor then advances toward newer replies.
+            cursor: Dict[str, Any] = {"direction": "down"}
             page_size = max(1, min(limit, 50))
+            incomplete = False
             # Page with fromPost/fromCreateAt + direction=down until we
             # have one post beyond the limit (to report truncation) or
             # the thread is exhausted. Bounded; repeated pages stop us.
@@ -647,6 +783,10 @@ class GetThread(BaseMattermostTool):
                     post for post in page_posts if post.get("id") not in seen_ids
                 ]
                 if not new_posts:
+                    # A repeated nonempty page does not establish that
+                    # the thread is exhausted; an empty page does.
+                    if page_posts:
+                        incomplete = True
                     break
                 seen_ids.update(post.get("id") for post in new_posts)
                 posts.extend(new_posts)
@@ -658,6 +798,9 @@ class GetThread(BaseMattermostTool):
                     "fromPost": last.get("id"),
                     "fromCreateAt": last.get("create_at"),
                 }
+            else:
+                # Paging budget exhausted without establishing exhaustion.
+                incomplete = True
         except Exception as e:
             return self._error_result(params, f"thread {post_id}", e)
         # _normalize_posts drops posts outside the channel allowlist; if the
@@ -676,7 +819,12 @@ class GetThread(BaseMattermostTool):
         posts.sort(key=lambda p: p.get("create_at") or 0)
         truncated = len(posts) > limit
         return self._posts_result(
-            params, posts, limit, f"thread {post_id}", truncated=truncated
+            params,
+            posts,
+            limit,
+            f"thread {post_id}",
+            truncated=truncated,
+            incomplete=incomplete,
         )
 
     def get_parameterized_one_liner(self, params: Dict) -> str:
@@ -700,10 +848,7 @@ class ListChannels(BaseMattermostTool):
         try:
             channels: List[Dict[str, Any]] = []
             for team_id in self._toolset._team_ids():
-                data = self._toolset._api_request(
-                    "GET", f"/users/me/teams/{team_id}/channels"
-                )
-                for channel in data if isinstance(data, list) else []:
+                for channel in self._toolset._member_channels(team_id):
                     if not self._toolset._is_channel_allowed(channel.get("id", "")):
                         continue
                     channels.append(

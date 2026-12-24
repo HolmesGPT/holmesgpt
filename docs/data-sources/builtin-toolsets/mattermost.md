@@ -42,3 +42,7 @@ Chat content is private, so the toolset bounds what can reach the model:
 - **Result cap** (`max_results`): hard cap on messages returned by any single tool call.
 - **Message truncation** (`max_message_chars`): long messages are truncated before reaching the model.
 - **Time window** (`since_hours` tool parameter): searches and history reads can be bounded to recent hours.
+
+## Search completeness
+
+Mattermost's database search backend (used when Elasticsearch is not configured, the default for Team Edition) ignores `per_page` and returns at most the 100 newest matches, with no further pages. The search tool accounts for this: with a `channel_allowlist` it searches each allowlisted channel separately, so newer matches in blocked channels cannot fill the 100-match cap and hide older allowed matches. When a search returns exactly 100 matches and fewer than the requested limit are usable, exhaustion cannot be established, so the result is flagged `incomplete` rather than silently presenting a partial result as complete (this can be a false positive when exactly 100 matches exist). With Elasticsearch configured, paging works normally.
