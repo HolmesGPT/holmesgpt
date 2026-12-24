@@ -36,7 +36,12 @@ from holmes.core.prompt import (
 )
 from holmes.core.resource_instruction import ResourceInstructionDocument
 from holmes.core.tool_calling_llm import LLMResult, ToolCallingLLM
-from holmes.core.tools import PrerequisiteCacheMode, ToolsetTag, pretty_print_toolset_status
+from holmes.core.tools import (
+    PrerequisiteCacheMode,
+    ToolsetTag,
+    forward_sigint_to_tool_commands,
+    pretty_print_toolset_status,
+)
 from holmes.core.tools_utils.filesystem_result_storage import tool_result_storage
 from holmes.common.env_vars import DEFAULT_CLI_USER
 from holmes.core.oauth_utils import enable_disk_token_store
@@ -1095,6 +1100,7 @@ def run():
     # Default to "ask" command when no subcommand is given
     if len(sys.argv) == 1:
         sys.argv.insert(1, "ask")
+    forward_sigint_to_tool_commands()
     app()
 
 
