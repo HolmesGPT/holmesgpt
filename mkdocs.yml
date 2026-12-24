@@ -87,6 +87,7 @@ nav:
                 - "Kubernetes Remediation (MCP)": data-sources/builtin-toolsets/kubernetes-remediation-mcp.md
                 - "KubeVela": data-sources/builtin-toolsets/kubevela.md
                 - "MariaDB": data-sources/builtin-toolsets/database-mariadb.md
+                - "Mattermost": data-sources/builtin-toolsets/mattermost.md
                 - "MongoDB": data-sources/builtin-toolsets/mongodb.md
                 - "MongoDB Atlas": data-sources/builtin-toolsets/mongodb-atlas.md
                 - "MySQL": data-sources/builtin-toolsets/database-mysql.md
