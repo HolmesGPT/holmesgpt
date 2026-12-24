@@ -87,6 +87,50 @@ def process_timestamps_to_rfc3339(
     return (parsed_start_timestamp, parsed_end_timestamp)
 
 
+_RELATIVE_DURATION_PATTERN = re.compile(r"^-(\d+[wdhms])+$")
+# Grafana-style "now-7d": only "now" is case-insensitive, units stay lowercase
+_NOW_MINUS_DURATION_PATTERN = re.compile(r"^(?i:now)-((?:\d+[wdhms])+)$")
+
+
+def _before_epoch_error(value: str) -> ValueError:
+    return ValueError(
+        f'Time value "{value}" resolves to a time before the Unix epoch '
+        "(1970-01-01T00:00:00Z). Use a shorter duration or an RFC3339 timestamp."
+    )
+
+
+def normalize_relative_time(
+    value: Optional[Union[int, str]],
+) -> Optional[Union[int, str]]:
+    """
+    Convert "now", "now-7d" and relative durations such as "-7d" or "-1h30m"
+    to integers.
+
+    LLMs often send these forms even though tool params ask for RFC3339 or
+    integers. "now" becomes the current Unix time, "now-<duration>" becomes
+    the absolute Unix time that long ago, and "-<duration>" becomes a negative
+    number of seconds. Any other value is returned unchanged.
+
+    Raises ValueError when "now-<duration>" resolves before the Unix epoch:
+    falling back to the date parser could read it as an unrelated date.
+    """
+    if not isinstance(value, str):
+        return value
+    stripped = value.strip()
+    if stripped.lower() == "now":
+        return int(time.time())
+    now_minus = _NOW_MINUS_DURATION_PATTERN.match(stripped)
+    if now_minus:
+        absolute = int(time.time()) - duration_string_to_seconds(now_minus.group(1))
+        # A value before the epoch would be read as a relative offset downstream
+        if absolute <= 0:
+            raise _before_epoch_error(value)
+        return absolute
+    if _RELATIVE_DURATION_PATTERN.match(stripped):
+        return -duration_string_to_seconds(stripped[1:])
+    return value
+
+
 def process_timestamps_to_int(
     start: Optional[Union[int, str]],
     end: Optional[Union[int, str]],
@@ -99,11 +143,24 @@ def process_timestamps_to_int(
     - Integer timestamps (Unix time)
     - RFC3339 formatted timestamps
     - Negative integers as relative time from the other timestamp
+    - "now", "now-7d" and relative durations such as "-7d"
+      (see normalize_relative_time); a relative duration end is relative to now
     - Auto-inversion if start is after end
 
     Returns:
     Tuple of (start_timestamp, end_timestamp)
     """
+    start = normalize_relative_time(start)
+    normalized_end = normalize_relative_time(end)
+    # A relative string end such as "-1h" means "1h ago", unlike a negative
+    # integer end, which is an inversion relative to start (see below)
+    if isinstance(end, str) and isinstance(normalized_end, int) and normalized_end < 0:
+        resolved_end = int(time.time()) + normalized_end
+        if resolved_end <= 0:
+            raise _before_epoch_error(end)
+        normalized_end = resolved_end
+    end = normalized_end
+
     # If no end_timestamp provided, use current time
     if not end or end == "0" or end == 0:
         end = int(time.time())
