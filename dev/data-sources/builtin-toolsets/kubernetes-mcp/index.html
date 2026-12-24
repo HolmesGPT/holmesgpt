@@ -6709,10 +6709,10 @@
 </div>
 <p>The <code>llmInstructions</code> block above helps holmes with multi-cluster awareness.</p>
 <h3 id="step-5-route-chats-to-the-right-cluster-robusta-ui">Step 5: Route chats to the right cluster (Robusta UI)<a class="headerlink" href="#step-5-route-chats-to-the-right-cluster-robusta-ui" title="Permanent link">&para;</a></h3>
-<p>Only needed if you use the <a href="https://platform.robusta.dev">Robusta platform</a> with Slack or Teams. Go to <strong>Settings → HolmesGPT → Multi-Agent Routing</strong> and fill in:</p>
+<p>Only needed if you use the <a href="https://platform.robusta.dev">Robusta platform</a> with Slack or Teams. Go to <strong>Settings → Slack &amp; Teams</strong> and fill in:</p>
 <ul>
 <li>
-<p><strong>Routing Agent</strong> — prompt for picking the cluster from chat context. Example:</p>
+<p><strong>Routing Logic</strong> — prompt for picking the cluster from chat context. Example:</p>
 <blockquote>
 <p>If the <code>cluster_name</code> or <code>cluster</code> field is available in the chat context, route to that cluster. Otherwise, use the <code>&lt;your-hub-holmes&gt;</code> cluster/agent for the question.</p>
 </blockquote>

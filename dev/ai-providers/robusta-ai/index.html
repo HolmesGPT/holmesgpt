@@ -6138,7 +6138,7 @@
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Add to generated_values.yaml</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nt">holmes</span><span class="p">:</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">additionalEnvVars</span><span class="p">:</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ROBUSTA_TOKEN</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ROBUSTA_UI_TOKEN</span>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">      </span><span class="nt">valueFrom</span><span class="p">:</span>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">        </span><span class="nt">secretKeyRef</span><span class="p">:</span>
 </span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">          </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">robusta-token-secret</span>
@@ -6252,7 +6252,7 @@ holmes:
 </li>
 </ol>
 <h2 id="account-level-opt-out">Account-level opt-out<a class="headerlink" href="#account-level-opt-out" title="Permanent link">&para;</a></h2>
-<p>An account can turn Robusta-hosted models off for everyone in it, from <strong>Settings &gt; LLM Models</strong> in the Robusta platform. This is an account setting, not a cluster one: it applies to every cluster connected to the account and cannot be overridden from a cluster's own configuration.</p>
+<p>An account can turn Robusta-hosted models off for everyone in it, with <strong>Disable Robusta-hosted models for this account</strong> on <strong>Settings → LLMs</strong> in the Robusta platform. This is an account setting, not a cluster one: it applies to every cluster connected to the account and cannot be overridden from a cluster's own configuration.</p>
 <p>With it set:</p>
 <ul>
 <li>Model discovery returns no Robusta-hosted models, so HolmesGPT loads only the models configured on the cluster itself (<code>MODEL</code>, <code>MODEL_LIST_FILE_LOCATION</code>, or the model list) - <code>ROBUSTA_AI: "true"</code> does not put it back.</li>
