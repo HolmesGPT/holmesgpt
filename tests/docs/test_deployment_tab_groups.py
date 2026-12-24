@@ -5,12 +5,13 @@ Holmes Helm Chart tab.
 A deployment tab group has only the tabs `Holmes CLI`, `Holmes Helm Chart` and
 `Robusta Helm Chart`, in that order. Its Holmes Helm Chart tab holds, in order:
 the service account line (when the page needs it), the secret step (when the
-values read a secret), the values step, and the upgrade step with
+fence creates a secret), the values step, and the upgrade step with
 `helm upgrade holmes robusta/holmes -f values.yaml`. A fence whose values
-reference `{{ env.X }}`, and that is not `{reuse}`, has a secret step creating
-the group's secret. Every deployment tab group is a deployment fence, checked
-in the fence's expansion with its errors naming the fence's line; a group
-written by hand in the page fails with one error naming the page and line.
+reference `{{ env.X }}` or whose `secret` field lists a key of its own, and that
+is not `{reuse}`, has a secret step creating the group's secret. Every
+deployment tab group is a deployment fence, checked in the fence's expansion
+with its errors naming the fence's line; a group written by hand in the page
+fails with one error naming the page and line.
 test_deployment_fences.py checks that every fence renders, and that the chart
 and the Kubernetes schemas take the values of every Holmes Helm Chart tab.
 """
@@ -181,7 +182,7 @@ def holmes_tab_problems(first, body, secret=""):
         if step not in steps:
             problems.append((first, f"no {step} step"))
     if secret and "secret" not in steps:
-        problems.append((first, f"no secret step, which the values' `{{{{ env.X }}}}` references need, creating `{secret}`"))
+        problems.append((first, f"no secret step, which the fence's `{{{{ env.X }}}}` references or explicit `secret` keys need, creating `{secret}`"))
     return problems
 
 
@@ -223,16 +224,17 @@ def group_problems(lines, rendered, secret=""):
 def expected_secret(opening, body, rel):
     """The secret the body's own text needs: the `holmes-<page>[-<qualifier>]` secret when the
     values reference `{{ env.X }}` outside a comment and outside `additionalEnvVars`, which
-    set their own variables; "" for none. Read from the text, not from the renderer the
-    secret step is checked against."""
-    values_text = body.split("\n---\n")[0]
+    set their own variables, or when the fields' `secret` lists a key of its own; "" for none.
+    Read from the text, not from the renderer the secret step is checked against."""
+    values_text, _, fields_text = body.partition("\n---\n")
+    explicit = (yaml.safe_load(fields_text) or {}).get("secret") if fields_text else None
     code = "\n".join(line for line in values_text.split("\n") if not line.lstrip().startswith("#"))
     plain = {
         entry["name"]
         for entry in (yaml.safe_load(values_text) or {}).get("additionalEnvVars") or []
         if isinstance(entry, dict) and "name" in entry
     }
-    if not set(cf.ENV_REFERENCE_RE.findall(code)) - plain:
+    if not set(cf.ENV_REFERENCE_RE.findall(code)) - plain and not explicit:
         return ""
     return f"holmes-{PurePosixPath(rel).stem}" + (f"-{opening['qualifier']}" if opening["qualifier"] else "")
 
@@ -302,11 +304,21 @@ def test_a_group_whose_renderer_drops_the_secret_step_fails():
     group = cf._deployment_section(opening, DATADOG, "data-sources/builtin-toolsets/datadog.md")
     assert group_problems(group.split("\n"), rendered=True) == []
     assert [message for _, message in group_problems(group.split("\n"), rendered=True, secret="holmes-datadog")] == [
-        "no secret step, which the values' `{{ env.X }}` references need, creating `holmes-datadog`"
+        "no secret step, which the fence's `{{ env.X }}` references or explicit `secret` keys need, creating `holmes-datadog`"
     ]
 
 
 PAGE = f"```{cf.TOOLSET_CONFIG_FENCE}\n{DATADOG}```\n"
+
+
+def test_a_renderer_that_drops_the_secret_step_of_a_fence_with_only_an_explicit_secret_key_fails(monkeypatch):
+    """A `secret` key no value references still makes the group's secret, so the group has a secret step."""
+    page = "x/p.md"
+    text = f"```{cf.HELM_VALUES_FENCE}\npodAnnotations:\n  a: b\n---\nsecret:\n  - --from-literal=EXTRA=x\n```\n"
+    assert text_problems(page, text) == []
+    monkeypatch.setattr(cf, "_environment_keys", lambda *args: {})
+    problems = text_problems(page, text)
+    assert problems and "no secret step" in problems[0]
 
 
 def test_a_renderer_that_drops_the_secret_keys_of_a_fence_that_references_env_fails(monkeypatch):
