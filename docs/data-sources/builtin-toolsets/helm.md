@@ -5,6 +5,9 @@
 
 By enabling this toolset, HolmesGPT will be able to provide read access to a cluster's Helm charts and releases.
 
+!!! note "This cluster only"
+    This toolset reads only the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To use it in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+
 ## Configuration
 
 In Kubernetes, the `secrets` rule is needed because Helm stores each release's record as a Secret. Unless `namespaceScopedRBAC` is `true`, the chart puts these rules in a ClusterRole, which lets Holmes read every Secret in the cluster. To limit Holmes to the namespace it runs in, use [Release namespace only](#release-namespace-only) below.
@@ -33,7 +36,7 @@ customClusterRoleRules:
 
 ### Release namespace only
 
-With `namespaceScopedRBAC: true`, the chart renders all of Holmes's RBAC rules, not only these, as a Role and RoleBinding in the release namespace. Holmes can then read Secrets, Helm releases and every other resource only in that namespace, and cluster-scoped resources such as nodes not at all.
+With `namespaceScopedRBAC: true`, the chart renders all of Holmes's RBAC rules, not only these, as a Role and RoleBinding in the release namespace. Holmes can then read Secrets, Helm releases and every other resource only in that namespace, and cluster-scoped resources such as nodes not at all. `helm_list` then needs the `namespace` parameter; without it, the call returns a forbidden error.
 
 ```yaml-helm-values
 namespaceScopedRBAC: true
@@ -62,7 +65,7 @@ customClusterRoleRules:
 
 | Tool Name | Description |
 |-----------|-------------|
-| helm_list | Use to get all the current helm releases |
+| helm_list | List the Helm releases in every namespace, or in one namespace when given |
 | helm_values | Use to gather Helm values or any released helm chart |
 | helm_status | Check the status of a Helm release |
 | helm_history | Get the revision history of a Helm release |

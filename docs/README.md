@@ -124,16 +124,10 @@ Which files under `docs/` are published, and how to keep one out of the site, is
 
 ## Deployment
 
-The documentation is automatically built and deployed when changes are pushed to the main branch. The built site is served from GitHub Pages.
+The site is versioned with [mike](https://github.com/jimporter/mike) and published to the `gh-pages` branch by the `Build and Deploy HolmesGPT Documentation` workflow (`.github/workflows/build-and-deploy-docs.yaml`):
 
-For manual deployment:
+- A push to `master` runs `mike deploy --push dev`, which publishes the unreleased docs under `/dev/`.
+- A stable release tag (`X.Y.Z`, without `alpha`, `beta` or `rc`) runs `mike deploy --push --update-aliases <version> latest` and `mike set-default --push latest`, which publishes `/<version>/`, points `/latest/` at it and makes `latest` the default.
+- A manual run of the workflow from `master` rebuilds every published version with the current docs toolchain (`scripts/rebuild-published-docs.sh`), refuses a rebuild that changes anything but theme assets, and pushes `gh-pages`.
 
-```bash
-# Using poetry
-poetry run mkdocs gh-deploy
-
-# If you installed via pip directly
-mkdocs gh-deploy
-```
-
-This builds and pushes the documentation to the `gh-pages` branch.
+Do not run `mkdocs gh-deploy`: it overwrites the `gh-pages` branch and removes every published version. To preview locally, use `mkdocs serve`.

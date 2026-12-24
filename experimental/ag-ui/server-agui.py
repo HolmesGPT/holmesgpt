@@ -24,6 +24,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from starlette.responses import PlainTextResponse
 
 from holmes.utils.stream import StreamMessage, StreamEvents
+from holmes.utils.log import suppress_noisy_third_party_logs
 from holmes.core.usage_recorder import (
     UsageRecorderState,
     resolve_provider,
@@ -70,9 +71,7 @@ def init_logging():
     )
     logging.getLogger().setLevel(logging_level)
 
-    httpx_logger = logging.getLogger("httpx")
-    if httpx_logger:
-        httpx_logger.setLevel(logging.WARNING)
+    suppress_noisy_third_party_logs()
 
     logging.info(f"logger initialized using {logging_level} log level")
 
@@ -103,7 +102,7 @@ def agui_chat(input_data: RunAgentInput, request: Request):
     accept_header = request.headers.get("accept", "")
     encoder = EventEncoder(accept=accept_header)
 
-    logging.debug(f"AG-UI context: {input_data.context}")
+    logging.debug(f"AG-UI context: {len(input_data.context)} items")
     logging.debug(f"AG-UI state: {input_data.state}")
     # Ignore front-end tool result messages. Not supported for now. Use chat history/context instead.
     if _is_tool_result_message(input_data):

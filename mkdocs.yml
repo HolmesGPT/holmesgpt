@@ -8,6 +8,9 @@ exclude_docs: |
     _*
     *.py
     /overrides/
+    /design/
+    /development/evaluations/fast-benchmark-results.md
+    /development/evaluations/full-benchmark-results.md
     snippets/
     README.md
     data-sources/permissions.md
@@ -259,6 +262,7 @@ extra_css:
 extra_javascript:
     - javascripts/tabsync.js
     - javascripts/deploy-picker.js
+    - javascripts/version-banner.js
 
 extra:
     version:

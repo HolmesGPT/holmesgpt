@@ -215,7 +215,7 @@ class DatadogGeneralToolset(Toolset):
         super().__init__(
             name="datadog/general",
             description="General-purpose Datadog API access for read-only operations including monitors, dashboards, SLOs, incidents, synthetics, logs, metrics, and more. Note: For logs and metrics, prefer using the specialized datadog/logs and datadog/metrics toolsets when available as they provide optimized functionality",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/datadog/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/datadog/",
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/datadog.svg",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[
@@ -237,7 +237,7 @@ class DatadogGeneralToolset(Toolset):
         if not config:
             return (
                 False,
-                "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/data-sources/builtin-toolsets/datadog/",
+                "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/datadog/",
             )
 
         try:
