@@ -198,6 +198,58 @@ class TestDefaultLLMCheckLLM:
             api_version="2024-02-01",
         )
 
+
+ANTHROPIC_FEDERATION_ENV = {
+    "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_test",
+    "ANTHROPIC_ORGANIZATION_ID": "org-test",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE": "/var/run/secrets/anthropic/token",
+}
+
+
+class TestDefaultLLMCheckLLMAnthropicFederation:
+    """check_llm accepts Anthropic workload identity federation in place of ANTHROPIC_API_KEY."""
+
+    @staticmethod
+    def _check() -> None:
+        llm = DefaultLLM.__new__(DefaultLLM)
+        llm.is_robusta_model = False
+        llm.model = "anthropic/claude-sonnet-4-5"
+        llm.check_llm(
+            model="anthropic/claude-sonnet-4-5",
+            api_key=None,
+            api_base=None,
+            api_version=None,
+        )
+
+    @staticmethod
+    def _set_federation_env(monkeypatch) -> None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_IDENTITY_TOKEN", raising=False)
+        for name, value in ANTHROPIC_FEDERATION_ENV.items():
+            monkeypatch.setenv(name, value)
+
+    def test_federation_env_passes_without_api_key(self, monkeypatch):
+        self._set_federation_env(monkeypatch)
+
+        self._check()
+
+    def test_inline_identity_token_passes(self, monkeypatch):
+        self._set_federation_env(monkeypatch)
+        monkeypatch.delenv("ANTHROPIC_IDENTITY_TOKEN_FILE")
+        monkeypatch.setenv("ANTHROPIC_IDENTITY_TOKEN", "eyJ.test.token")
+
+        self._check()
+
+    @pytest.mark.parametrize("missing", sorted(ANTHROPIC_FEDERATION_ENV))
+    def test_incomplete_federation_env_still_requires_api_key(
+        self, monkeypatch, missing
+    ):
+        self._set_federation_env(monkeypatch)
+        monkeypatch.delenv(missing)
+
+        with pytest.raises(Exception, match="ANTHROPIC_API_KEY"):
+            self._check()
+
     @patch("holmes.core.llm.AZURE_AD_TOKEN_AUTH", True)
     @patch("litellm.get_llm_provider")
     def test_check_llm_azure_ad_token_auth_removes_api_key_requirement(
