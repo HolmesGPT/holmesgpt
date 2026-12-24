@@ -32,7 +32,7 @@ messages = build_initial_ask_messages(
     initial_user_prompt="what pods are failing in production?",
     file_paths=None,
     tool_executor=ai.tool_executor,
-    runbooks=config.get_runbook_catalog(),
+    skills=config.get_skill_catalog(),
     system_prompt_additions=None,
 )
 
@@ -96,7 +96,7 @@ messages = build_initial_ask_messages(
     initial_user_prompt="what pods are failing in my cluster?",
     file_paths=None,
     tool_executor=ai.tool_executor,
-    runbooks=config.get_runbook_catalog(),
+    skills=config.get_skill_catalog(),
     system_prompt_additions=None,
 )
 response = ai.call(messages)
@@ -269,7 +269,7 @@ messages = build_initial_ask_messages(
     initial_user_prompt="What is my public IP address?",
     file_paths=None,
     tool_executor=ai.tool_executor,
-    runbooks=config.get_runbook_catalog(),
+    skills=config.get_skill_catalog(),
     system_prompt_additions=None,
 )
 response = ai.call(messages)
@@ -311,7 +311,7 @@ Main configuration class (`holmes.config.Config`).
 | `Config.load_from_env()` | `Config` | Load configuration from environment variables. |
 | `create_toolcalling_llm(...)` | `ToolCallingLLM` | Create an AI instance. See parameters below. |
 | `create_tool_executor(...)` | `ToolExecutor` | Create a tool executor without an LLM. Same toolset parameters as `create_toolcalling_llm`. |
-| `get_runbook_catalog()` | `RunbookCatalog` or `None` | Get the loaded runbook catalog. |
+| `get_skill_catalog()` | `SkillCatalog` or `None` | Get the loaded [skill](skills.md) catalog. |
 
 ### `create_toolcalling_llm()` / `create_tool_executor()`
 
@@ -348,7 +348,7 @@ Core AI engine for tool-calling interactions (`holmes.core.tool_calling_llm.Tool
 | Method | Returns | Description |
 |--------|---------|-------------|
 | `call(messages, approval_callback=None)` | `LLMResult` | Run a tool-calling conversation with a full message list. |
-| `call_stream(msgs)` | `Generator[StreamMessage]` | Streaming version that yields events between iterations. |
+| `call_stream(msgs=messages)` | `Generator[StreamMessage]` | Streaming version that yields events between iterations. |
 
 ### `LLMResult`
 
@@ -383,9 +383,9 @@ Builds the initial message list (system prompt + user question) for an `ask` int
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `initial_user_prompt` | `str` | *required* | The question to ask. |
-| `file_paths` | `list[Path]` or `None` | `None` | Optional file paths to include as context. |
+| `file_paths` | `list[Path]` or `None` | *required* | Files to include as context. Pass `None` for none. |
 | `tool_executor` | `ToolExecutor` | *required* | From `ai.tool_executor`. |
-| `runbooks` | `RunbookCatalog` or `None` | `None` | From `config.get_runbook_catalog()`. |
+| `skills` | `SkillCatalog` or `None` | `None` | From `config.get_skill_catalog()`. |
 | `system_prompt_additions` | `str` or `None` | `None` | Extra text appended to the system prompt. |
 
 ## Environment Variables
