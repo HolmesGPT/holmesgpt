@@ -33,7 +33,7 @@ operator:
 
   # Container image
   image: holmes-operator:0.0.0
-  registry: us-central1-docker.pkg.dev/genuine-flight-317411/public-releases
+  registry: us-central1-docker.pkg.dev/genuine-flight-317411/holmes
   imagePullPolicy: IfNotPresent
 
   # Holmes API connection

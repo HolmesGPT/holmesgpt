@@ -5,7 +5,7 @@ on:
     types: [published]
 
 env:
-  REGISTRY: us-central1-docker.pkg.dev/genuine-flight-317411/public-releases
+  REGISTRY: us-central1-docker.pkg.dev/genuine-flight-317411/holmes
 
 jobs:
   build:
