@@ -1,3 +1,4 @@
+import json
 import time
 
 import pytest
@@ -56,6 +57,27 @@ def add_username_mock(rsps):
         responses.POST,
         f"{BASE}/users/ids",
         json=[{"id": "user1", "username": "alice"}],
+        status=200,
+    )
+
+
+def add_channel_list_mock(rsps, team_id=TEAM_ID, channels=None):
+    # Allowlisted search first resolves the bot's member channels so it
+    # can scope the search per channel (database-backend 100 cap).
+    if channels is None:
+        channels = [
+            {
+                "id": CHANNEL_ID,
+                "team_id": team_id,
+                "name": "incidents",
+                "display_name": "Incidents",
+                "type": "O",
+            }
+        ]
+    rsps.add(
+        responses.GET,
+        f"{BASE}/users/me/teams/{team_id}/channels",
+        json=channels,
         status=200,
     )
 
@@ -228,6 +250,7 @@ class TestSearchMessages:
     def test_search_allowlist_filters_results(self, toolset, context):
         toolset.config.channel_allowlist = [CHANNEL_ID]
         with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
             rsps.add(
                 responses.POST,
                 f"{BASE}/teams/{TEAM_ID}/posts/search",
@@ -305,6 +328,7 @@ class TestSearchMessages:
         ]
         allowed = [make_post("p1", message="allowed hit")]
         with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
             rsps.add(
                 responses.POST,
                 f"{BASE}/teams/{TEAM_ID}/posts/search",
@@ -506,3 +530,461 @@ class TestTruncation:
         post = result.data["posts"][0]
         assert post["message_truncated"] is True
         assert len(post["message"]) == 101  # 100 chars + ellipsis
+
+
+class TestConfigHardening:
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://[2606:4700:4700::1111]:8065",  # public IPv6, no dot
+            "http://8.8.8.8:8065",
+        ],
+    )
+    def test_http_public_ip_literals_rejected(self, url):
+        with pytest.raises(Exception):
+            MattermostConfig(api_url=url, bot_token="t")
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://[::1]:8065",
+            "http://[fd00::1]:8065",
+            "http://[fe80::1]:8065",
+            "https://[2606:4700:4700::1111]:8065",
+        ],
+    )
+    def test_private_ipv6_and_https_public_ipv6_allowed(self, url):
+        assert MattermostConfig(api_url=url, bot_token="t").api_url == url
+
+    def test_malformed_api_url_returns_error_not_exception(self):
+        ts = MattermostToolset()
+        ok, msg = ts.prerequisites_callable(
+            {"api_url": "https://[::1", "bot_token": "test-bot-token"}
+        )
+        assert ok is False
+        assert "Invalid Mattermost configuration" in msg
+        assert "test-bot-token" not in msg
+
+    @pytest.mark.parametrize(
+        "token",
+        ["abc\ndefsecret", "A" * 100 + " " + "B" * 100],
+    )
+    def test_rejected_token_value_not_echoed_escaped_or_truncated(self, token):
+        ts = MattermostToolset()
+        ok, msg = ts.prerequisites_callable(
+            {"api_url": "https://mattermost.example.com", "bot_token": token}
+        )
+        assert ok is False
+        assert "bot_token" in msg
+        assert "defsecret" not in msg
+        assert "AAAA" not in msg
+        assert "BBBB" not in msg
+
+
+class TestMultiInstanceCredentialPairing:
+    def test_url_only_override_does_not_inherit_bot_token(self):
+        from holmes.plugins.toolsets.multi_instance import multi_instance
+
+        wrapper = multi_instance(MattermostToolset)
+        with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+            rsps.add(
+                responses.GET,
+                "https://other.example.com/api/v4/users/me",
+                json={"id": "bot1", "username": "holmes-bot"},
+                status=200,
+            )
+            ok, msg = wrapper.prerequisites_callable(
+                {
+                    "api_url": "https://mattermost.example.com",
+                    "bot_token": "shared-secret-token",
+                    "instances": [
+                        {"name": "other", "api_url": "https://other.example.com"}
+                    ],
+                }
+            )
+            # The inherited token must never be sent to the other server.
+            assert len(rsps.calls) == 0
+        assert ok is False
+        assert "bot_token" in msg
+        assert "shared-secret-token" not in msg
+
+    def test_token_only_override_does_not_inherit_api_url(self):
+        from holmes.plugins.toolsets.multi_instance import multi_instance
+
+        wrapper = multi_instance(MattermostToolset)
+        with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/users/me",
+                json={"id": "bot1", "username": "holmes-bot"},
+                status=200,
+            )
+            ok, msg = wrapper.prerequisites_callable(
+                {
+                    "api_url": "https://mattermost.example.com",
+                    "bot_token": "shared-secret-token",
+                    "instances": [{"name": "other", "bot_token": "other-token"}],
+                }
+            )
+            assert len(rsps.calls) == 0
+        assert ok is False
+        assert "api_url" in msg
+        assert "other-token" not in msg
+
+    def test_instance_setting_both_url_and_token_works(self):
+        from holmes.plugins.toolsets.multi_instance import multi_instance
+
+        wrapper = multi_instance(MattermostToolset)
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                "https://other.example.com/api/v4/users/me",
+                json={"id": "bot1", "username": "holmes-bot"},
+                status=200,
+            )
+            ok, msg = wrapper.prerequisites_callable(
+                {
+                    "channel_allowlist": [CHANNEL_ID],
+                    "instances": [
+                        {
+                            "name": "other",
+                            "api_url": "https://other.example.com",
+                            "bot_token": "other-token",
+                        }
+                    ],
+                }
+            )
+            assert (
+                rsps.calls[0].request.headers["Authorization"] == "Bearer other-token"
+            )
+        assert ok is True
+
+
+class TestSearchIncomplete:
+    def _blocked_page(self, prefix):
+        return [
+            make_post(f"{prefix}{i}", channel_id=OTHER_CHANNEL_ID, message="secret")
+            for i in range(200)
+        ]
+
+    def test_search_budget_exhausted_no_data_reports_incomplete(self, toolset, context):
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
+            for page in range(5):
+                rsps.add(
+                    responses.POST,
+                    f"{BASE}/teams/{TEAM_ID}/posts/search",
+                    json=posts_response(self._blocked_page(f"b{page}-")),
+                    status=200,
+                )
+            result = toolset.tools[0]._invoke({"query": "hello"}, context)
+            assert len(rsps.calls) == 6  # channel listing + 5 search pages
+        assert result.status == StructuredToolResultStatus.NO_DATA
+        assert "incomplete" in result.data["note"]
+
+    def test_search_budget_exhausted_with_results_reports_incomplete(
+        self, toolset, context
+    ):
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        first = [make_post("p1", message="allowed hit")] + self._blocked_page("b0-")[
+            :199
+        ]
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(first),
+                status=200,
+            )
+            for page in range(1, 5):
+                rsps.add(
+                    responses.POST,
+                    f"{BASE}/teams/{TEAM_ID}/posts/search",
+                    json=posts_response(self._blocked_page(f"b{page}-")),
+                    status=200,
+                )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello"}, context)
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert [p["id"] for p in result.data["posts"]] == ["p1"]
+        assert result.data["incomplete"] is True
+        assert "incomplete" in result.data["note"]
+
+    def test_search_usable_count_is_per_team(self, toolset, context):
+        # Team 1 fills the limit with older posts; team 2's first page is
+        # all blocked, but a newer allowed match sits on its second page
+        # and must still be found (and sort first).
+        toolset.config.team_id = None
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        team1_posts = [make_post(f"t1-{i}", hours_ago=10 + i) for i in range(20)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/users/me/teams",
+                json=[{"id": "team1"}, {"id": "team2"}],
+                status=200,
+            )
+            add_channel_list_mock(rsps, team_id="team1")
+            add_channel_list_mock(rsps, team_id="team2")
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/team1/posts/search",
+                json=posts_response(team1_posts),
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/team2/posts/search",
+                json=posts_response(self._blocked_page("t2b-")),
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/team2/posts/search",
+                json=posts_response([make_post("t2-new", hours_ago=0)]),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello", "limit": 20}, context)
+        assert result.data["posts"][0]["id"] == "t2-new"
+        assert result.data["count"] == 20
+        assert result.data["truncated"] is True
+
+
+class TestThreadIncomplete:
+    def test_thread_repeated_page_reports_incomplete(self, toolset, context):
+        page = [make_post(f"p{i}", hours_ago=20 - i, root_id="p0") for i in range(10)]
+        with responses.RequestsMock() as rsps:
+            for _ in range(2):
+                rsps.add(
+                    responses.GET,
+                    f"{BASE}/posts/p0/thread",
+                    json=posts_response(page),
+                    status=200,
+                )
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 10}, context)
+            assert "direction=down" in rsps.calls[0].request.url
+        assert result.data["count"] == 10
+        assert result.data["incomplete"] is True
+        assert "incomplete" in result.data["note"]
+
+    def test_thread_budget_exhausted_reports_incomplete(self, toolset, context):
+        # limit=200 -> page_size=50; each later page adds only one new
+        # post, so 10 pages end on budget, not exhaustion or truncation.
+        toolset.config.max_results = 200
+        first = [make_post(f"p{i}", hours_ago=100 - i, root_id="p0") for i in range(50)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response(first),
+                status=200,
+            )
+            for page in range(9):
+                posts = first[:49] + [
+                    make_post(f"extra{page}", hours_ago=1, root_id="p0")
+                ]
+                rsps.add(
+                    responses.GET,
+                    f"{BASE}/posts/p0/thread",
+                    json=posts_response(posts),
+                    status=200,
+                )
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 200}, context)
+            assert len(rsps.calls) == 11  # 10 thread pages + usernames
+        assert result.data["count"] == 59
+        assert result.data["incomplete"] is True
+        assert "truncated" not in result.data
+
+    def test_thread_empty_page_is_exhausted_not_incomplete(self, toolset, context):
+        page = [make_post(f"p{i}", hours_ago=20 - i, root_id="p0") for i in range(10)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response(page),
+                status=200,
+            )
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response([]),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 10}, context)
+        assert result.data["count"] == 10
+        assert "incomplete" not in result.data
+
+
+class TestSearchDatabaseCap:
+    """Mattermost's database search backend ignores per_page, returns at
+    most the 100 newest matches, and returns nothing for page > 0
+    (verified live on Team Edition 12.2.1)."""
+
+    def test_allowlist_search_scopes_per_channel_past_db_cap(self, toolset, context):
+        # 3 older allowed matches behind 250 newer blocked ones: a
+        # team-wide search would return only the 100 newest (all
+        # blocked) and silently report no data.
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        allowed = [make_post(f"a{i}", hours_ago=100 + i) for i in range(3)]
+        blocked = [
+            make_post(f"b{i}", channel_id=OTHER_CHANNEL_ID, hours_ago=i / 100)
+            for i in range(250)
+        ]
+        seen_terms = []
+
+        def search_callback(request):
+            terms = json.loads(request.body)["terms"]
+            seen_terms.append(terms)
+            if "in:incidents" in terms:
+                return (200, {}, json.dumps(posts_response(allowed)))
+            # Simulate the database backend cap.
+            return (200, {}, json.dumps(posts_response(blocked[:100])))
+
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
+            rsps.add_callback(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                callback=search_callback,
+                content_type="application/json",
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello"}, context)
+        assert seen_terms == ["hello in:incidents"]
+        assert [p["id"] for p in result.data["posts"]] == ["a0", "a1", "a2"]
+        assert "incomplete" not in result.data
+
+    def test_db_cap_no_data_reports_incomplete(self, toolset, context):
+        # in: query falls back to team search; 100 blocked matches fill
+        # the cap and page 1 is empty, so allowed matches may be hidden.
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        blocked = [make_post(f"b{i}", channel_id=OTHER_CHANNEL_ID) for i in range(100)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(blocked),
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response([]),
+                status=200,
+            )
+            result = toolset.tools[0]._invoke({"query": "hello in:secret-ops"}, context)
+            assert len(rsps.calls) == 2
+        assert result.status == StructuredToolResultStatus.NO_DATA
+        assert "incomplete" in result.data["note"]
+
+    def test_db_cap_with_results_reports_incomplete(self, toolset, context):
+        toolset.config.max_results = 200
+        posts = [make_post(f"p{i}", hours_ago=i / 100) for i in range(100)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(posts),
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response([]),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello", "limit": 200}, context)
+        assert result.data["count"] == 100
+        assert result.data["incomplete"] is True
+        assert "truncated" not in result.data
+
+    def test_db_cap_at_limit_reports_truncated(self, toolset, context):
+        toolset.config.max_results = 200
+        posts = [make_post(f"p{i}", hours_ago=i / 100) for i in range(100)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(posts),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello", "limit": 100}, context)
+            assert len(rsps.calls) == 2  # one search page + usernames
+        assert result.data["count"] == 100
+        assert result.data["truncated"] is True
+        assert "incomplete" not in result.data
+
+    def test_in_modifier_query_falls_back_to_team_search(self, toolset, context):
+        # No channel-listing mock: per-channel scoping must not happen,
+        # and the user's terms must be sent unchanged.
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(
+                    [make_post("p1"), make_post("p2", channel_id=OTHER_CHANNEL_ID)]
+                ),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello in:incidents"}, context)
+            assert json.loads(rsps.calls[0].request.body)["terms"] == (
+                "hello in:incidents"
+            )
+        assert [p["id"] for p in result.data["posts"]] == ["p1"]
+
+    def test_unnamed_allowlisted_channel_falls_back_to_team_search(
+        self, toolset, context
+    ):
+        # DM/group channels may lack a name usable with in:; fall back
+        # to team search + client-side filtering for them.
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(
+                rsps,
+                channels=[
+                    {"id": CHANNEL_ID, "team_id": TEAM_ID, "name": "", "type": "D"}
+                ],
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response([make_post("p1")]),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello"}, context)
+            assert json.loads(rsps.calls[1].request.body)["terms"] == "hello"
+        assert [p["id"] for p in result.data["posts"]] == ["p1"]
+
+    def test_search_continues_past_100_when_backend_pages(self, toolset, context):
+        # Elasticsearch-style backend: a 100-post page is not the end.
+        toolset.config.max_results = 200
+        first = [make_post(f"p{i}", hours_ago=i / 100) for i in range(100)]
+        second = [make_post(f"q{i}", hours_ago=2 + i / 100) for i in range(5)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(first),
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response(second),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[0]._invoke({"query": "hello", "limit": 200}, context)
+        assert result.data["count"] == 105
+        assert "incomplete" not in result.data
