@@ -85,7 +85,7 @@ docs/
 
 ### Navigation
 
-To add a new page to the site navigation, add it to the `.nav.yml` file in the page's directory (for example `docs/reference/.nav.yml`). A page missing from every `.nav.yml` is still built and published, but appears in no menu.
+To add a new page to the site navigation, add it to the `.nav.yml` file in the page's directory (for example `docs/reference/.nav.yml`). If the parent directory's `.nav.yml` does not list the page's directory, add it there too. A page missing from the menu is still built and published, unless `exclude_docs` in `mkdocs.yml` covers it.
 
 ### Snippets
 
@@ -105,7 +105,7 @@ Use relative links for internal documentation:
 
 ## Excluding Files
 
-Files and directories are not published if they match a pattern in `exclude_docs` in `mkdocs.yml` (for example `_*`, `/design/`, `snippets/`, `README.md`). Add a pattern there to keep a page out of the site.
+Which files under `docs/` are published, and how to keep one out of the site, is described under [MkDocs Navigation](../CLAUDE.md#mkdocs-navigation).
 
 ## Common Issues
 
@@ -115,7 +115,7 @@ Files and directories are not published if they match a pattern in `exclude_docs
 - Check that linked files exist
 
 ### Missing Navigation
-- Pages missing from every `.nav.yml` are still published but appear in no menu
+- Pages missing from every `.nav.yml` appear in no menu but are still published, unless `exclude_docs` covers them
 - Add each page to the `.nav.yml` file in its directory, or list it in `exclude_docs` if it should not be published
 
 ### Asset Loading
