@@ -5,6 +5,9 @@
 
 By enabling this toolset, HolmesGPT will be able to perform specialized health checks and troubleshooting for Azure Kubernetes Service (AKS) nodes, including node-specific diagnostics and performance analysis.
 
+!!! note "Which cluster these tools read"
+    The `kubectl` commands this toolset runs use the current context of the kubeconfig on the machine running the Holmes CLI, while the `az aks` commands that act on a cluster name it in their arguments. Switch context, for example with `az aks get-credentials`, so both read the cluster you are investigating.
+
 ## Prerequisites
 
 1. Azure CLI installed and configured
