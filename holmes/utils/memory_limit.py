@@ -80,7 +80,7 @@ def check_oom_and_append_hint(output: str, return_code: int) -> str:
         logger.info(
             f"Tool command was OOM killed. Raise the memory limit for tool output by "
             f"setting TOOL_MEMORY_LIMIT_MB (currently {TOOL_MEMORY_LIMIT_MB} MB). See "
-            f"https://holmesgpt.dev/data-sources/tool-execution-safety/#when-to-raise-the-limit"
+            f"https://holmesgpt.dev/latest/data-sources/tool-execution-safety/#when-to-raise-the-limit"
         )
         hint = (
             f"[OOM] Command exceeded the memory limit ({TOOL_MEMORY_LIMIT_MB} MB). "
@@ -88,7 +88,7 @@ def check_oom_and_append_hint(output: str, return_code: int) -> str:
             f"budgets. This is NOT an error or bug.\n"
             f"\n"
             f"For guidance on when and how to raise the limit, see:\n"
-            f"https://holmesgpt.dev/data-sources/tool-execution-safety/#when-to-raise-the-limit\n"
+            f"https://holmesgpt.dev/latest/data-sources/tool-execution-safety/#when-to-raise-the-limit\n"
             f"\n"
             f"Note to agent: Retry the query with filters to reduce memory usage — for example, filter by "
             f"namespace, label selector, specific resource name, or use a smaller time range. "
