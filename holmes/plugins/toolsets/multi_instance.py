@@ -72,9 +72,11 @@ _ATOMIC_GROUPS: List[set] = [
     # Endpoint + credential as a unit (Mattermost): an instance that
     # overrides only api_url must not silently inherit a bot_token issued
     # by a different server (and vice versa); it must set both, or neither
-    # and inherit the pair. Other toolsets have no bot_token, so for them
-    # this group only drops an inherited api_url the instance replaced.
-    {"api_url", "bot_token"},
+    # and inherit the pair. allow_insecure_http rides along so a plaintext
+    # opt-in granted for one endpoint is never inherited by another.
+    # Other toolsets have no bot_token, so for them this group only drops
+    # an inherited api_url the instance replaced.
+    {"api_url", "bot_token", "allow_insecure_http"},
 ]
 
 # Non-secret fields surfaced by the list-instances tool when present on an instance.

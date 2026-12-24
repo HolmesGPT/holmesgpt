@@ -2,7 +2,7 @@
 
 By enabling this toolset, HolmesGPT can search and read Mattermost channel and thread history for incident context — previous incidents, decisions, and runbook links shared in team chat.
 
-It is designed for **private / self-hosted Mattermost** deployments where Slack is not available: the base URL is fully configurable, including instances without internet access, and access is **read-only** via a bot token. `api_url` must use **https** for public hosts so the token is not sent in plaintext; `http` is only accepted for localhost/private/self-hosted hosts, scoped to the channels the bot is a member of.
+It is designed for **private / self-hosted Mattermost** deployments where Slack is not available: the base URL is fully configurable, including instances without internet access, and access is **read-only** via a bot token. `api_url` must use **https** so the bot token is not sent in plaintext; plaintext `http` is accepted only for loopback, unless you explicitly set `allow_insecure_http: true` — do that only when the entire network path to Mattermost is a trusted private network (for example in-cluster service DNS), since a hostname alone cannot prove it resolves privately. Access is scoped to the channels the bot is a member of.
 
 ## Setup
 
@@ -23,6 +23,8 @@ toolsets:
       # team_id: "<team-id>"
       # Optional: only these channel IDs may be read, enforced client-side
       # channel_allowlist: ["<channel-id>"]
+      # Only for plaintext http on a trusted private network path
+      # allow_insecure_http: true
       # Optional privacy/volume controls
       # max_results: 50
       # max_message_chars: 2000

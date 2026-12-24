@@ -9,6 +9,7 @@ from holmes.plugins.toolsets.mattermost.mattermost import (
     MattermostConfig,
     MattermostToolset,
 )
+from holmes.plugins.toolsets.multi_instance import multi_instance
 
 BASE = "https://mattermost.example.com/api/v4"
 TEAM_ID = "team1"
@@ -115,15 +116,32 @@ class TestConfig:
         [
             "http://localhost:8065",
             "http://127.0.0.1:8065",
-            "http://10.0.0.5:8065",
-            "http://192.168.1.10:8065",
-            "http://mattermost.internal:8065",
-            "http://mattermost:8065",
+            "http://[::1]:8065",
             "https://mattermost.example.com",
         ],
     )
-    def test_http_private_hosts_and_https_allowed(self, url):
+    def test_http_loopback_and_https_allowed_without_opt_in(self, url):
         assert MattermostConfig(api_url=url, bot_token="t").api_url == url
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            # A hostname cannot prove it resolves privately, and a
+            # private-IP literal still sends the token in plaintext over
+            # the LAN: both need the explicit operator opt-in.
+            "http://10.0.0.5:8065",
+            "http://192.168.1.10:8065",
+            "http://mattermost.internal:8065",
+            "http://mattermost.local:8065",
+            "http://mattermost:8065",
+            "http://mattermost.example.com",
+        ],
+    )
+    def test_http_beyond_loopback_requires_opt_in(self, url):
+        with pytest.raises(Exception, match="allow_insecure_http"):
+            MattermostConfig(api_url=url, bot_token="t")
+        config = MattermostConfig(api_url=url, bot_token="t", allow_insecure_http=True)
+        assert config.api_url == url
 
     @pytest.mark.parametrize(
         "url",
@@ -141,6 +159,25 @@ class TestConfig:
         assert "username or password" in msg
         assert "secretpass" not in msg
         assert "user@" not in msg
+
+    @pytest.mark.parametrize(
+        "entry", ["town-square", "#incidents", "Incidents Channel", "", "  "]
+    )
+    def test_channel_allowlist_names_rejected(self, entry):
+        with pytest.raises(Exception, match="channel IDs"):
+            MattermostConfig(
+                api_url="https://mattermost.example.com",
+                bot_token="t",
+                channel_allowlist=[entry],
+            )
+
+    def test_channel_allowlist_ids_stripped_and_deduped(self):
+        config = MattermostConfig(
+            api_url="https://mattermost.example.com",
+            bot_token="t",
+            channel_allowlist=[" chan1 ", "chan1", "chan2"],
+        )
+        assert config.channel_allowlist == ["chan1", "chan2"]
 
     def test_max_results_bounds(self):
         with pytest.raises(Exception):
@@ -436,7 +473,34 @@ class TestThread:
             )
             result = toolset.tools[2]._invoke({"post_id": "p9"}, context)
         assert result.status == StructuredToolResultStatus.ERROR
-        assert "allowlist" in result.error
+        assert "allowlist" not in result.error
+        assert "not found or is not readable" in result.error
+
+    @pytest.mark.parametrize("status", [403, 404])
+    def test_thread_missing_or_inaccessible_indistinguishable_from_blocked(
+        self, toolset, context, status
+    ):
+        # Probing a post ID must not reveal whether the thread exists in
+        # a channel the caller may not read: missing, inaccessible and
+        # allowlist-blocked all return the identical result.
+        toolset.config.channel_allowlist = [CHANNEL_ID]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p9/thread",
+                json={"message": "post not found / no permission"},
+                status=status,
+            )
+            missing = toolset.tools[2]._invoke({"post_id": "p9"}, context)
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p9/thread",
+                json=posts_response([make_post("p9", channel_id=OTHER_CHANNEL_ID)]),
+                status=200,
+            )
+            blocked = toolset.tools[2]._invoke({"post_id": "p9"}, context)
+        assert missing.status == blocked.status == StructuredToolResultStatus.ERROR
+        assert missing.error == blocked.error
 
 
 class TestThreadPaging:
@@ -547,13 +611,18 @@ class TestConfigHardening:
     @pytest.mark.parametrize(
         "url",
         [
-            "http://[::1]:8065",
             "http://[fd00::1]:8065",
             "http://[fe80::1]:8065",
-            "https://[2606:4700:4700::1111]:8065",
         ],
     )
-    def test_private_ipv6_and_https_public_ipv6_allowed(self, url):
+    def test_private_ipv6_http_requires_opt_in(self, url):
+        with pytest.raises(Exception, match="allow_insecure_http"):
+            MattermostConfig(api_url=url, bot_token="t")
+        config = MattermostConfig(api_url=url, bot_token="t", allow_insecure_http=True)
+        assert config.api_url == url
+
+    def test_https_public_ipv6_allowed(self):
+        url = "https://[2606:4700:4700::1111]:8065"
         assert MattermostConfig(api_url=url, bot_token="t").api_url == url
 
     def test_malformed_api_url_returns_error_not_exception(self):
@@ -583,8 +652,6 @@ class TestConfigHardening:
 
 class TestMultiInstanceCredentialPairing:
     def test_url_only_override_does_not_inherit_bot_token(self):
-        from holmes.plugins.toolsets.multi_instance import multi_instance
-
         wrapper = multi_instance(MattermostToolset)
         with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
             rsps.add(
@@ -609,8 +676,6 @@ class TestMultiInstanceCredentialPairing:
         assert "shared-secret-token" not in msg
 
     def test_token_only_override_does_not_inherit_api_url(self):
-        from holmes.plugins.toolsets.multi_instance import multi_instance
-
         wrapper = multi_instance(MattermostToolset)
         with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
             rsps.add(
@@ -632,8 +697,6 @@ class TestMultiInstanceCredentialPairing:
         assert "other-token" not in msg
 
     def test_instance_setting_both_url_and_token_works(self):
-        from holmes.plugins.toolsets.multi_instance import multi_instance
-
         wrapper = multi_instance(MattermostToolset)
         with responses.RequestsMock() as rsps:
             rsps.add(
@@ -658,6 +721,35 @@ class TestMultiInstanceCredentialPairing:
                 rsps.calls[0].request.headers["Authorization"] == "Bearer other-token"
             )
         assert ok is True
+
+    def test_insecure_http_opt_in_not_inherited_by_other_instance(self):
+        wrapper = multi_instance(MattermostToolset)
+        with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+            rsps.add(
+                responses.GET,
+                "http://other.internal:8065/api/v4/users/me",
+                json={"id": "bot1", "username": "holmes-bot"},
+                status=200,
+            )
+            ok, msg = wrapper.prerequisites_callable(
+                {
+                    "api_url": "http://mattermost.internal:8065",
+                    "bot_token": "shared-secret-token",
+                    "allow_insecure_http": True,
+                    "instances": [
+                        {
+                            "name": "other",
+                            "api_url": "http://other.internal:8065",
+                            "bot_token": "other-token",
+                        }
+                    ],
+                }
+            )
+            # The plaintext opt-in was granted for the global endpoint
+            # only; the other instance must opt in explicitly itself.
+            assert len(rsps.calls) == 0
+        assert ok is False
+        assert "allow_insecure_http" in msg
 
 
 class TestSearchIncomplete:
@@ -988,3 +1080,62 @@ class TestSearchDatabaseCap:
             result = toolset.tools[0]._invoke({"query": "hello", "limit": 200}, context)
         assert result.data["count"] == 105
         assert "incomplete" not in result.data
+
+
+class TestThreadHasNext:
+    def test_thread_limit1_root_only_has_next_false_not_incomplete(
+        self, toolset, context
+    ):
+        # limit=1 -> page_size=1; the single root post fills the page,
+        # but explicit has_next=false establishes exhaustion without a
+        # cursor probe repeating the root.
+        body = posts_response([make_post("p0")])
+        body["has_next"] = False
+        with responses.RequestsMock() as rsps:
+            rsps.add(responses.GET, f"{BASE}/posts/p0/thread", json=body, status=200)
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 1}, context)
+            assert len(rsps.calls) == 2  # one thread page + usernames
+        assert result.data["count"] == 1
+        assert "incomplete" not in result.data
+        assert "truncated" not in result.data
+
+    def test_thread_repeated_page_with_has_next_false_not_incomplete(
+        self, toolset, context
+    ):
+        page = [make_post(f"p{i}", hours_ago=20 - i, root_id="p0") for i in range(10)]
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=posts_response(page),
+                status=200,
+            )
+            repeated = posts_response(page)
+            repeated["has_next"] = False
+            rsps.add(
+                responses.GET,
+                f"{BASE}/posts/p0/thread",
+                json=repeated,
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[2]._invoke({"post_id": "p0", "limit": 10}, context)
+        assert result.data["count"] == 10
+        assert "incomplete" not in result.data
+
+
+class TestSearchUnmatchedAllowlist:
+    def test_allowlist_entry_matching_no_member_channel_reports_incomplete(
+        self, toolset, context
+    ):
+        # e.g. an allowlist entry that is not a real channel ID, or a
+        # channel the bot was removed from: search must not silently
+        # present NO_DATA as exhaustive.
+        toolset.config.channel_allowlist = ["notarealchannelid"]
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)  # bot is only in CHANNEL_ID
+            result = toolset.tools[0]._invoke({"query": "hello"}, context)
+            assert len(rsps.calls) == 1  # channel listing only, no search
+        assert result.status == StructuredToolResultStatus.NO_DATA
+        assert "incomplete" in result.data["note"]
