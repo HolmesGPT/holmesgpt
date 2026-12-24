@@ -10,10 +10,22 @@ HolmesGPT provides two separate Elasticsearch toolsets with different permission
 
 | Toolset | Description | Permissions Required |
 |---------|-------------|---------------------|
-| `elasticsearch/data` | Search logs, metrics, and documents | Index-level read access |
+| `elasticsearch/data` | Search logs, metrics, and documents | Index-level read access ([details](#elasticsearchdata-permissions)) |
 | `elasticsearch/cluster` | Troubleshoot cluster health issues | Cluster-level monitor access |
 
 Enable only the toolset(s) you need. Most users who just want to search logs only need `elasticsearch/data`.
+
+### elasticsearch/data Permissions
+
+Index-level `read` is enough to enable `elasticsearch/data` and search. The other tools need more:
+
+| Tool | Elasticsearch privileges | OpenSearch permissions |
+|------|--------------------------|------------------------|
+| `elasticsearch_search` | Index: `read` | Index: `read` |
+| `elasticsearch_mappings` | Index: `view_index_metadata` | Index: `indices:admin/mappings/get` |
+| `elasticsearch_list_indices` | Index: `monitor`<br>Cluster: `monitor` | Index: `indices_monitor`<br>Cluster: `cluster_monitor` |
+
+Without the permissions for `elasticsearch_list_indices`, HolmesGPT can't list indices, so include the index name or pattern in your question.
 
 ## Configuration
 
