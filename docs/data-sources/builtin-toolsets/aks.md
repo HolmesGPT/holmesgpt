@@ -5,6 +5,9 @@
 
 By enabling this toolset, HolmesGPT will be able to interact with Azure Kubernetes Service clusters, providing Azure-specific troubleshooting capabilities and cluster management.
 
+!!! note "Which cluster these tools read"
+    The `kubectl` commands this toolset runs use the current context of the kubeconfig on the machine running the Holmes CLI, while the `az aks` commands that act on a cluster name it in their arguments. The toolset can also run `az aks get-credentials`, which makes the cluster it names the current context.
+
 ## Prerequisites
 
 1. Azure CLI installed and configured
