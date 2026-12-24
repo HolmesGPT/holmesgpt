@@ -188,15 +188,3 @@ Below is a description of the configuration fields for each cluster entry:
 | `ssl_client_key` | No | Base64-encoded client private key (PEM) for mTLS. Alternative to `ssl_client_key_path`. |
 
 When both a path field and its inline base64 counterpart are set, the path field takes precedence.
-
-## Capabilities
-
---8<-- "snippets/toolset_capabilities_intro.md"
-
-| Tool Name | Description |
-|-----------|-------------|
-| kafka_list_topics | List all Kafka topics |
-| kafka_describe_topic | Get detailed information about a specific topic |
-| kafka_list_consumers | List all consumer groups |
-| kafka_describe_consumer | Get detailed information about a consumer group |
-| kafka_consumer_lag | Check consumer lag for a consumer group |
