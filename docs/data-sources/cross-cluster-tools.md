@@ -103,7 +103,7 @@ Toolsets that support [multiple instances](multi-instance-toolsets.md) decide `e
 
 Only healthy instances are exposed. `expose_remotely` under `config:` applies to every instance that doesn't set its own.
 
-```yaml
+```yaml-toolset-config
 toolsets:
   prometheus/metrics:
     enabled: true
