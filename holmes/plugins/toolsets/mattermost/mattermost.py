@@ -24,7 +24,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type, cast
 from urllib.parse import urlparse
 
 import requests  # type: ignore
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from holmes.core.tools import (
     CallablePrerequisite,
@@ -141,6 +141,17 @@ class MattermostConfig(ToolsetConfig):
         title="Request Timeout (seconds)",
         description="Timeout for Mattermost API requests.",
     )
+    allow_insecure_http: bool = Field(
+        default=False,
+        title="Allow Insecure HTTP",
+        description=(
+            "Explicitly allow a plaintext http api_url beyond loopback. "
+            "Only enable when the entire network path to Mattermost is a "
+            "trusted private network (e.g. in-cluster service DNS): the "
+            "bot token and message content are otherwise sent unencrypted, "
+            "and a hostname alone cannot prove it resolves privately."
+        ),
+    )
     verify_ssl: bool = Field(
         default=True,
         title="Verify SSL",
@@ -165,30 +176,62 @@ class MattermostConfig(ToolsetConfig):
                 "api_url must not contain a username or password; "
                 "use bot_token for authentication"
             )
-        if parsed.scheme == "http" and not cls._is_private_host(parsed.hostname):
-            raise ValueError(
-                "api_url must use https for public hosts so the bot token "
-                "is not sent in plaintext; http is only allowed for "
-                "localhost/private/self-hosted hosts"
-            )
         return value
 
+    @model_validator(mode="after")
+    def _validate_http_opt_in(self) -> "MattermostConfig":
+        # A hostname cannot prove where it resolves: a bare service name
+        # or *.internal name may resolve to a public address, which would
+        # send the bot token in plaintext. Resolving at validation time
+        # would not fix that (TOCTOU, and names may only resolve inside
+        # the cluster), so plaintext http beyond loopback -- where the
+        # destination provably stays on this host -- requires an explicit
+        # operator opt-in asserting a trusted private network path.
+        parsed = urlparse(self.api_url)
+        if (
+            parsed.scheme == "http"
+            and not self.allow_insecure_http
+            and not self._is_loopback_host(parsed.hostname or "")
+        ):
+            raise ValueError(
+                "api_url uses plaintext http, which would send the bot "
+                "token unencrypted; use https, or set "
+                "allow_insecure_http=true only if the whole network path "
+                "to Mattermost is a trusted private network"
+            )
+        return self
+
     @staticmethod
-    def _is_private_host(hostname: str) -> bool:
+    def _is_loopback_host(hostname: str) -> bool:
         host = hostname.lower()
-        # IP literals first: a public IPv6 literal contains no dot, so it
-        # must not fall through to the bare-service-name exception below.
+        if host == "localhost":
+            return True
         try:
-            ip = ipaddress.ip_address(host)
+            return ipaddress.ip_address(host).is_loopback
         except ValueError:
-            pass
-        else:
-            return ip.is_private or ip.is_loopback or ip.is_link_local
-        if host in ("localhost",) or host.endswith((".local", ".internal")):
-            return True
-        if "." not in host:  # bare service name, e.g. Kubernetes service DNS
-            return True
-        return False
+            return False
+
+    @field_validator("channel_allowlist")
+    @classmethod
+    def _validate_channel_allowlist(cls, value: List[str]) -> List[str]:
+        # Entries are matched against channel IDs. A channel *name*
+        # (which may contain '-'/'_'/'.' or spaces) can never match an
+        # ID and would silently exclude every channel, so reject
+        # anything that cannot be an ID instead of failing open-endedly
+        # at search time. Length/charset beyond this is deliberately
+        # not enforced: real IDs are alphanumeric, and a stricter shape
+        # could reject IDs from imports or future Mattermost versions.
+        cleaned: List[str] = []
+        for entry in value:
+            entry = entry.strip()
+            if not entry or not (entry.isascii() and entry.isalnum()):
+                raise ValueError(
+                    "channel_allowlist entries must be channel IDs "
+                    "(from mattermost_list_channels), not channel names"
+                )
+            if entry not in cleaned:
+                cleaned.append(entry)
+        return cleaned
 
     @field_validator("bot_token")
     @classmethod
@@ -556,6 +599,7 @@ class SearchMessages(BaseMattermostTool):
             # that already carries an in: modifier keeps its own scope
             # and falls back to team search + client-side filtering.
             scope_per_channel = bool(allowlist) and not _IN_MODIFIER_RE.search(query)
+            matched_allowlist_ids = set()
             for team_id in self._toolset._team_ids():
                 scopes = [query]
                 if scope_per_channel:
@@ -564,6 +608,7 @@ class SearchMessages(BaseMattermostTool):
                     for channel in self._toolset._member_channels(team_id):
                         if channel.get("id") not in allowlist:
                             continue
+                        matched_allowlist_ids.add(channel.get("id"))
                         name = channel.get("name")
                         # in: only resolves named public/private channels;
                         # DM/group channels may lack a usable name.
@@ -581,6 +626,12 @@ class SearchMessages(BaseMattermostTool):
                     )
                     incomplete = incomplete or scope_incomplete
                     may_have_more = may_have_more or scope_more
+            if scope_per_channel and matched_allowlist_ids != set(allowlist):
+                # Some allowlisted channel was not among the bot's member
+                # channels in any team (bot not a member, or an entry
+                # that is not a real channel ID): its messages were not
+                # searched, so do not present this as exhaustive.
+                incomplete = True
         except Exception as e:
             return self._error_result(params, f"search for '{query}'", e)
 
@@ -760,6 +811,21 @@ class GetThread(BaseMattermostTool):
     def _invoke(self, params: dict, context: ToolInvokeContext) -> StructuredToolResult:
         post_id = params["post_id"]
         limit = self._toolset._effective_limit(params.get("limit"))
+
+        def unreadable() -> StructuredToolResult:
+            # One indistinguishable result for a thread that does not
+            # exist, is not accessible to the bot, or is excluded by the
+            # channel allowlist, so probing post IDs cannot confirm that
+            # a thread exists in a channel the caller may not read.
+            return StructuredToolResult(
+                status=StructuredToolResultStatus.ERROR,
+                error=(
+                    f"Thread {post_id} was not found or is not readable "
+                    "by this toolset."
+                ),
+                params=params,
+            )
+
         try:
             posts: List[Dict[str, Any]] = []
             seen_ids = set()
@@ -779,18 +845,26 @@ class GetThread(BaseMattermostTool):
                     params={"perPage": page_size, **cursor},
                 )
                 page_posts = self._toolset._posts_from_response(data)
+                # An explicit has_next=false establishes exhaustion even
+                # on a full or repeated page (e.g. limit=1 root-only
+                # thread, where the cursor page repeats the root).
+                has_next = data.get("has_next") if isinstance(data, dict) else None
                 new_posts = [
                     post for post in page_posts if post.get("id") not in seen_ids
                 ]
                 if not new_posts:
                     # A repeated nonempty page does not establish that
                     # the thread is exhausted; an empty page does.
-                    if page_posts:
+                    if page_posts and has_next is not False:
                         incomplete = True
                     break
                 seen_ids.update(post.get("id") for post in new_posts)
                 posts.extend(new_posts)
-                if len(posts) > limit or len(page_posts) < page_size:
+                if (
+                    has_next is False
+                    or len(posts) > limit
+                    or len(page_posts) < page_size
+                ):
                     break
                 last = max(page_posts, key=lambda p: p.get("create_at") or 0)
                 cursor = {
@@ -801,21 +875,16 @@ class GetThread(BaseMattermostTool):
             else:
                 # Paging budget exhausted without establishing exhaustion.
                 incomplete = True
+        except requests.exceptions.HTTPError as e:
+            if e.response is not None and e.response.status_code in (403, 404):
+                return unreadable()
+            return self._error_result(params, f"thread {post_id}", e)
         except Exception as e:
             return self._error_result(params, f"thread {post_id}", e)
-        # _normalize_posts drops posts outside the channel allowlist; if the
-        # whole thread is filtered out, say so instead of returning empty.
-        if posts and not any(
+        if not posts or not any(
             self._toolset._is_channel_allowed(p.get("channel_id", "")) for p in posts
         ):
-            return StructuredToolResult(
-                status=StructuredToolResultStatus.ERROR,
-                error=(
-                    "This thread's channel is not in the Mattermost channel "
-                    "allowlist configured for this toolset."
-                ),
-                params=params,
-            )
+            return unreadable()
         posts.sort(key=lambda p: p.get("create_at") or 0)
         truncated = len(posts) > limit
         return self._posts_result(
