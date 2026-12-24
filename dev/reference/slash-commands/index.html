@@ -5605,6 +5605,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#config" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        /config
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#exit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5671,15 +5682,15 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#show-numbername" class="md-nav__link">
+  <a href="#show-numbertext" class="md-nav__link">
     <span class="md-ellipsis">
       
-        /show [number|name]
+        /show [number|text]
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="/show [number|name]">
+    <nav class="md-nav" aria-label="/show [number|text]">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -5857,6 +5868,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#config" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        /config
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#exit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5923,15 +5945,15 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#show-numbername" class="md-nav__link">
+  <a href="#show-numbertext" class="md-nav__link">
     <span class="md-ellipsis">
       
-        /show [number|name]
+        /show [number|text]
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="/show [number|name]">
+    <nav class="md-nav" aria-label="/show [number|text]">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -6074,6 +6096,10 @@
 <td>Show all available commands and their descriptions</td>
 </tr>
 <tr>
+<td><code>/config</code></td>
+<td>Open the interactive toolset configuration editor</td>
+</tr>
+<tr>
 <td><code>/exit</code></td>
 <td>Exit interactive mode and return to shell</td>
 </tr>
@@ -6098,7 +6124,7 @@
 <td>Show tool outputs from the most recent AI response</td>
 </tr>
 <tr>
-<td><code>/show [number\|name]</code></td>
+<td><code>/show [number\|text]</code></td>
 <td>View specific tool output in scrollable modal</td>
 </tr>
 <tr>
@@ -6114,78 +6140,102 @@
 <h2 id="command-details">Command Details<a class="headerlink" href="#command-details" title="Permanent link">&para;</a></h2>
 <h3 id="help"><code>/help</code><a class="headerlink" href="#help" title="Permanent link">&para;</a></h3>
 <p>Displays all available slash commands and their descriptions.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>&gt; /help
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>User: /help
+</span></code></pre></div>
+<h3 id="config"><code>/config</code><a class="headerlink" href="#config" title="Permanent link">&para;</a></h3>
+<p>Opens an interactive editor for enabling and configuring toolsets.</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>User: /config
 </span></code></pre></div>
 <h3 id="exit"><code>/exit</code><a class="headerlink" href="#exit" title="Permanent link">&para;</a></h3>
 <p>Exits the interactive session and returns to your shell. Alternative: press <code>Ctrl+C</code> twice.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>&gt; /exit
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>User: /exit
 </span></code></pre></div>
 <h3 id="clear"><code>/clear</code><a class="headerlink" href="#clear" title="Permanent link">&para;</a></h3>
 <p>Clears all conversation history and starts fresh. Useful when switching topics or when context becomes too large.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>&gt; /clear
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>User: /clear
 </span></code></pre></div>
 <h3 id="tools"><code>/tools</code><a class="headerlink" href="#tools" title="Permanent link">&para;</a></h3>
-<p>Lists all configured toolsets and their current status (enabled/disabled).</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>&gt; /tools
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>Available toolsets:
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>✓ kubernetes (enabled)
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>✓ prometheus (enabled)
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>✗ grafana (disabled - no URL configured)
+<p>Lists all toolsets and their current status, with the error for each one that failed its checks.</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>User: /tools
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>┃ Name               ┃ Status   ┃ Type     ┃ Path ┃ Error                        ┃
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>│ grafana/dashboards │ disabled │ built-in │      │                              │
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>│ kubernetes/core    │ enabled  │ built-in │      │                              │
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>│ prometheus/metrics │ enabled  │ built-in │      │                              │
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>│ kubernetes/logs    │ enabled  │ built-in │      │                              │
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>│ argocd/core        │ failed   │ built-in │      │ Environment variable         │
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>│                    │          │          │      │ ARGOCD_AUTH_TOKEN was not    │
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>│                    │          │          │      │ set                          │
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>└────────────────────┴──────────┴──────────┴──────┴──────────────────────────────┘
 </span></code></pre></div>
 <h3 id="context"><code>/context</code><a class="headerlink" href="#context" title="Permanent link">&para;</a></h3>
 <p>Displays detailed information about token usage and context size.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>&gt; /context
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>Context Usage:
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>- System: 1,250 tokens
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>- User: 3,421 tokens
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>- Assistant: 2,156 tokens
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>- Tools: 5,234 tokens
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>Total: 12,061 / 128,000 tokens (9.4%)
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>Top tools by token usage:
-</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>1. kubernetes_get_pod_logs: 2,341 tokens
-</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>2. kubernetes_describe_pod: 1,893 tokens
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>User: /context
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>Conversation Context:
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>  Context used: 15,061 / 200,000 tokens (7.5%)
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>  Space remaining: 120,939 for input (60.5%) + 64,000 reserved for output (32.0%)
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>  Token breakdown:
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    system prompt: 8,250 tokens (54.8%)
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    user messages: 421 tokens (2.8%)
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    assistant replies: 1,156 tokens (7.7%)
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    tool responses: 5,234 tokens (34.8%)
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>      fetch_pod_logs: 2,341 tokens (44.7%) from 1 tool calls
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>      bash: 1,893 tokens (36.2%) from 3 tool calls
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>      kubernetes_jq_query: 1,000 tokens (19.1%) from 1 tool calls
 </span></code></pre></div>
 <h3 id="auto"><code>/auto</code><a class="headerlink" href="#auto" title="Permanent link">&para;</a></h3>
 <p>Controls whether tool outputs are automatically shown after each AI response. When disabled, use <code>/last</code> to view outputs.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>&gt; /auto
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>Auto-display tool outputs: ON
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>User: /auto
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>Auto-display of tool outputs enabled.
 </span></code></pre></div>
 <h3 id="last"><code>/last</code><a class="headerlink" href="#last" title="Permanent link">&para;</a></h3>
 <p>Displays all tool outputs from the most recent AI response. Useful when auto-display is off or to review outputs again.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>&gt; /last
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>User: /last
 </span></code></pre></div>
-<h3 id="show-numbername"><code>/show [number|name]</code><a class="headerlink" href="#show-numbername" title="Permanent link">&para;</a></h3>
+<h3 id="show-numbertext"><code>/show [number|text]</code><a class="headerlink" href="#show-numbertext" title="Permanent link">&para;</a></h3>
 <p>Opens a scrollable modal to view full tool output. You can specify outputs by:
 - Number: <code>/show 3</code> (shows 3<sup>rd</sup> tool output)
-- Name: <code>/show kubernetes_get_pod_logs</code> (shows specific tool output)</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>&gt; /show 1
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>&gt; /show kubernetes_get_pod_logs
+- Text: <code>/show kubectl describe</code> (shows the first tool output whose description contains that text; <code>/show</code> on its own lists the numbers and descriptions)</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>User: /show 1
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>User: /show kubectl describe
 </span></code></pre></div>
 <h4 id="modal-navigation">Modal Navigation<a class="headerlink" href="#modal-navigation" title="Permanent link">&para;</a></h4>
 <ul>
 <li><code>j</code>/<code>k</code> or ↑/↓ - Move up/down</li>
 <li><code>g</code>/<code>G</code> - Go to top/bottom</li>
-<li><code>d</code>/<code>u</code> - Half page down/up</li>
-<li><code>f</code>/<code>b</code> or PgDn/PgUp - Full page down/up</li>
+<li><code>d</code>/<code>u</code> or PgDn/PgUp - Half page down/up</li>
+<li><code>f</code>/<code>b</code> - Full page down/up</li>
 <li><code>w</code> - Toggle word wrap</li>
 <li><code>q</code> or Esc - Close modal</li>
 </ul>
 <h3 id="run-command"><code>/run &lt;command&gt;</code><a class="headerlink" href="#run-command" title="Permanent link">&para;</a></h3>
 <p>Runs a shell command and optionally shares the output with the AI.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>&gt; /run kubectl get pods -n production
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a># Output displayed...
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>Share output with AI? (Y/n): y
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>Add a comment or question (optional): why are some pods in CrashLoopBackOff?
+<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>User: /run kubectl get pods -n production
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>Running: kubectl get pods -n production
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>✓ Command succeeded (exit code: 0)
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>╭─ Command Output ───────────────────────────────────────────────────────────────╮
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>│                                                                                │
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>│  NAME                               READY   STATUS             RESTARTS   AGE  │
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>│  payment-service-7b9c5d4-xyz        0/1     CrashLoopBackOff   12         38m  │
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>│  frontend-6d4cf56-abc               1/1     Running            0          2d   │
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>│                                                                                │
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>│                                                                                │
+</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a>╰────────────────────────────────────────────────────────────────────────────────╯
+</span><span id="__span-9-12"><a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>Share ran a command with LLM? (Y/n): y
+</span><span id="__span-9-13"><a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>Optional comment/question (press Enter to skip): why are some pods in CrashLoopBackOff?
 </span></code></pre></div>
 <h3 id="shell"><code>/shell</code><a class="headerlink" href="#shell" title="Permanent link">&para;</a></h3>
 <p>Starts an interactive shell session. When you exit, you can share the entire session with the AI.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>&gt; /shell
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>$ kubectl logs failing-pod-xyz
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>$ kubectl describe pod failing-pod-xyz
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>$ exit
-</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>Share shell session with AI? (Y/n): y
-</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>Add a comment or question (optional): The pod keeps failing with OOM errors
+<div class="language-text highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>User: /shell
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>Starting interactive shell. Type &#39;exit&#39; to return to HolmesGPT.
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>Shell session will be recorded and can be shared with LLM when you exit.
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>$ kubectl logs failing-pod-xyz
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>$ kubectl describe pod failing-pod-xyz
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>$ exit
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>Shell session ended.
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>Share had an interactive shell session with LLM? (Y/n): y
+</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>Optional comment/question (press Enter to skip): The pod keeps failing with OOM errors
 </span></code></pre></div>
 
 

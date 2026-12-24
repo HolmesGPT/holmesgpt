@@ -2350,45 +2350,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#capabilities" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Capabilities
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Capabilities">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#ciliumcore-toolset" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Cilium/Core Toolset
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hubbleobservability-toolset" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Hubble/Observability Toolset
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#use-cases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5897,45 +5858,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#capabilities" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Capabilities
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Capabilities">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#ciliumcore-toolset" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Cilium/Core Toolset
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hubbleobservability-toolset" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Hubble/Observability Toolset
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#use-cases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6210,217 +6132,22 @@
 </span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">      </span><span class="nt">max_flows</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">10000</span><span class="w">  </span><span class="c1"># Maximum flows to observe</span>
 </span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">      </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">120</span><span class="w">      </span><span class="c1"># Extended timeout for flow monitoring</span>
 </span></code></pre></div>
-<h2 id="capabilities">Capabilities<a class="headerlink" href="#capabilities" title="Permanent link">&para;</a></h2>
-<h3 id="ciliumcore-toolset">Cilium/Core Toolset<a class="headerlink" href="#ciliumcore-toolset" title="Permanent link">&para;</a></h3>
-<table>
-<thead>
-<tr>
-<th>Tool Name</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>cilium_status</td>
-<td>Display overall Cilium agent status and health</td>
-</tr>
-<tr>
-<td>cilium_status_verbose</td>
-<td>Display detailed Cilium agent status with verbose output</td>
-</tr>
-<tr>
-<td>cilium_version</td>
-<td>Show Cilium version information</td>
-</tr>
-<tr>
-<td>cilium_config</td>
-<td>Display current Cilium configuration</td>
-</tr>
-<tr>
-<td>cilium_endpoint_list</td>
-<td>List all Cilium endpoints (pods with networking)</td>
-</tr>
-<tr>
-<td>cilium_endpoint_get</td>
-<td>Get detailed information about a specific endpoint by ID</td>
-</tr>
-<tr>
-<td>cilium_endpoint_health</td>
-<td>Check health status of all endpoints</td>
-</tr>
-<tr>
-<td>cilium_endpoint_logs</td>
-<td>Show logs for a specific endpoint</td>
-</tr>
-<tr>
-<td>cilium_service_list</td>
-<td>List all Cilium services and load balancer mappings</td>
-</tr>
-<tr>
-<td>cilium_service_get</td>
-<td>Get detailed information about a specific service by ID</td>
-</tr>
-<tr>
-<td>cilium_loadbalancer_list</td>
-<td>List load balancer backend mappings</td>
-</tr>
-<tr>
-<td>cilium_policy_get</td>
-<td>Get network policies applied to an endpoint</td>
-</tr>
-<tr>
-<td>cilium_policy_trace</td>
-<td>Trace policy decisions for traffic between source and destination</td>
-</tr>
-<tr>
-<td>cilium_policy_trace_verbose</td>
-<td>Detailed policy trace with verbose output</td>
-</tr>
-<tr>
-<td>cilium_monitor</td>
-<td>Monitor Cilium datapath events in real-time</td>
-</tr>
-<tr>
-<td>cilium_monitor_verbose</td>
-<td>Monitor datapath events with verbose output</td>
-</tr>
-<tr>
-<td>cilium_node_list</td>
-<td>List all nodes in the Cilium cluster</td>
-</tr>
-<tr>
-<td>cilium_clustermesh_status</td>
-<td>Display cluster mesh status for multi-cluster networking</td>
-</tr>
-<tr>
-<td>cilium_bpf_map_list</td>
-<td>List all BPF maps used by Cilium</td>
-</tr>
-<tr>
-<td>cilium_bpf_endpoint_list</td>
-<td>List endpoints from BPF maps</td>
-</tr>
-<tr>
-<td>cilium_debuginfo</td>
-<td>Generate debug information bundle for troubleshooting</td>
-</tr>
-</tbody>
-</table>
-<h3 id="hubbleobservability-toolset">Hubble/Observability Toolset<a class="headerlink" href="#hubbleobservability-toolset" title="Permanent link">&para;</a></h3>
-<table>
-<thead>
-<tr>
-<th>Tool Name</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>hubble_observe</td>
-<td>Observe network flows in real-time (last 1000 flows)</td>
-</tr>
-<tr>
-<td>hubble_observe_follow</td>
-<td>Follow network flows in real-time as they happen</td>
-</tr>
-<tr>
-<td>hubble_observe_namespace</td>
-<td>Observe flows for a specific namespace</td>
-</tr>
-<tr>
-<td>hubble_observe_pod</td>
-<td>Observe flows to/from a specific pod</td>
-</tr>
-<tr>
-<td>hubble_observe_since</td>
-<td>Observe flows since a specific time</td>
-</tr>
-<tr>
-<td>hubble_observe_http</td>
-<td>Observe HTTP traffic flows</td>
-</tr>
-<tr>
-<td>hubble_observe_dns</td>
-<td>Observe DNS queries and responses</td>
-</tr>
-<tr>
-<td>hubble_observe_kafka</td>
-<td>Observe Kafka protocol traffic</td>
-</tr>
-<tr>
-<td>hubble_observe_grpc</td>
-<td>Observe gRPC traffic flows</td>
-</tr>
-<tr>
-<td>hubble_observe_drops</td>
-<td>Show only dropped network flows (policy denials, etc.)</td>
-</tr>
-<tr>
-<td>hubble_observe_denied</td>
-<td>Show flows denied by network policies</td>
-</tr>
-<tr>
-<td>hubble_observe_service</td>
-<td>Observe flows to/from a specific service</td>
-</tr>
-<tr>
-<td>hubble_observe_port</td>
-<td>Observe flows on a specific port</td>
-</tr>
-<tr>
-<td>hubble_observe_from_pod</td>
-<td>Observe flows originating from a specific pod</td>
-</tr>
-<tr>
-<td>hubble_observe_to_pod</td>
-<td>Observe flows destined to a specific pod</td>
-</tr>
-<tr>
-<td>hubble_observe_between_namespaces</td>
-<td>Observe flows between two specific namespaces</td>
-</tr>
-<tr>
-<td>hubble_observe_json</td>
-<td>Output flow observations in JSON format for detailed analysis</td>
-</tr>
-<tr>
-<td>hubble_status</td>
-<td>Display Hubble server status and configuration</td>
-</tr>
-<tr>
-<td>hubble_list_nodes</td>
-<td>List nodes available for flow observation</td>
-</tr>
-<tr>
-<td>hubble_observe_flows_summary</td>
-<td>Get a summary of recent network flows with basic statistics</td>
-</tr>
-<tr>
-<td>hubble_observe_security_events</td>
-<td>Observe security-related network events and policy violations</td>
-</tr>
-<tr>
-<td>hubble_observe_l7_denied</td>
-<td>Show L7 (application-layer) traffic that was denied</td>
-</tr>
-</tbody>
-</table>
 <h2 id="use-cases">Use Cases<a class="headerlink" href="#use-cases" title="Permanent link">&para;</a></h2>
 <h3 id="network-connectivity-troubleshooting">Network Connectivity Troubleshooting<a class="headerlink" href="#network-connectivity-troubleshooting" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Pod-to-Pod Communication</strong>: Use <code>cilium_endpoint_list</code> and <code>hubble_observe_between_namespaces</code> to diagnose connectivity issues</li>
-<li><strong>Service Resolution</strong>: Check <code>cilium_service_list</code> and observe DNS flows with <code>hubble_observe_dns</code></li>
-<li><strong>Load Balancing Issues</strong>: Analyze <code>cilium_loadbalancer_list</code> and service traffic patterns</li>
+<li><strong>Pod-to-Pod Communication</strong>: Use <code>hubble_observe_between_namespaces</code> to diagnose connectivity issues</li>
+<li><strong>Service Resolution</strong>: Observe DNS flows with <code>hubble_observe_dns</code></li>
+<li><strong>Load Balancing Issues</strong>: Analyze service traffic patterns with <code>hubble_observe_service</code></li>
 </ul>
 <h3 id="network-policy-debugging">Network Policy Debugging<a class="headerlink" href="#network-policy-debugging" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Policy Violations</strong>: Use <code>hubble_observe_denied</code> to see blocked traffic</li>
-<li><strong>Policy Tracing</strong>: Use <code>cilium_policy_trace</code> to understand policy decisions</li>
+<li><strong>Policy Violations</strong>: Use <code>hubble_observe_drops</code> to see blocked traffic</li>
+<li><strong>Policy Verdicts</strong>: Use <code>hubble_observe_policy_verdicts</code> to see which flows policies allowed or denied</li>
 <li><strong>Security Events</strong>: Monitor with <code>hubble_observe_security_events</code></li>
 </ul>
 <h3 id="performance-analysis">Performance Analysis<a class="headerlink" href="#performance-analysis" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Network Monitoring</strong>: Real-time observation with <code>cilium_monitor</code> and <code>hubble_observe_follow</code></li>
+<li><strong>Network Monitoring</strong>: Recent flows with <code>hubble_observe</code></li>
 <li><strong>Flow Analysis</strong>: Detailed traffic patterns with <code>hubble_observe_json</code></li>
 <li><strong>Component Health</strong>: Status checking with <code>cilium_status_verbose</code></li>
 </ul>
@@ -6433,27 +6160,23 @@
 <h3 id="my-pods-cant-communicate">"My pods can't communicate"<a class="headerlink" href="#my-pods-cant-communicate" title="Permanent link">&para;</a></h3>
 <ol>
 <li>Check Cilium agent health: <code>cilium_status</code></li>
-<li>Verify endpoints are healthy: <code>cilium_endpoint_health</code></li>
 <li>Observe blocked flows: <code>hubble_observe_drops</code></li>
-<li>Trace policy decisions: <code>cilium_policy_trace</code></li>
+<li>Check policy verdicts: <code>hubble_observe_policy_verdicts</code></li>
 </ol>
 <h3 id="dns-resolution-is-failing">"DNS resolution is failing"<a class="headerlink" href="#dns-resolution-is-failing" title="Permanent link">&para;</a></h3>
 <ol>
-<li>Monitor DNS queries: <code>hubble_observe_dns</code></li>
-<li>Check endpoint configuration: <code>cilium_endpoint_get</code></li>
-<li>Verify service mappings: <code>cilium_service_list</code></li>
+<li>Check DNS queries and responses: <code>hubble_observe_dns</code></li>
+<li>Look for dropped flows: <code>hubble_observe_drops</code></li>
 </ol>
 <h3 id="network-policies-arent-working">"Network policies aren't working"<a class="headerlink" href="#network-policies-arent-working" title="Permanent link">&para;</a></h3>
 <ol>
-<li>View denied flows: <code>hubble_observe_denied</code></li>
-<li>Trace policy evaluation: <code>cilium_policy_trace_verbose</code></li>
-<li>Check applied policies: <code>cilium_policy_get</code></li>
+<li>View dropped flows: <code>hubble_observe_drops</code></li>
+<li>Check policy verdicts: <code>hubble_observe_policy_verdicts</code></li>
 </ol>
 <h3 id="load-balancing-issues">"Load balancing issues"<a class="headerlink" href="#load-balancing-issues" title="Permanent link">&para;</a></h3>
 <ol>
-<li>Examine service backends: <code>cilium_service_get</code></li>
-<li>Check BPF load balancer state: <code>cilium_loadbalancer_list</code></li>
-<li>Monitor service traffic: <code>hubble_observe_service</code></li>
+<li>Check Cilium agent health: <code>cilium_status</code></li>
+<li>Observe the service's traffic: <code>hubble_observe_service</code></li>
 </ol>
 
 

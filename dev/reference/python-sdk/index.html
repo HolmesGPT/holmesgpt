@@ -6142,7 +6142,7 @@
 </span><span id="__span-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>    <span class="n">initial_user_prompt</span><span class="o">=</span><span class="s2">&quot;what pods are failing in production?&quot;</span><span class="p">,</span>
 </span><span id="__span-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>    <span class="n">file_paths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-27"><a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>    <span class="n">tool_executor</span><span class="o">=</span><span class="n">ai</span><span class="o">.</span><span class="n">tool_executor</span><span class="p">,</span>
-</span><span id="__span-0-28"><a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>    <span class="n">runbooks</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get_runbook_catalog</span><span class="p">(),</span>
+</span><span id="__span-0-28"><a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>    <span class="n">skills</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get_skill_catalog</span><span class="p">(),</span>
 </span><span id="__span-0-29"><a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>    <span class="n">system_prompt_additions</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-30"><a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a><span class="p">)</span>
 </span><span id="__span-0-31"><a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a>
@@ -6195,7 +6195,7 @@
 </span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>    <span class="n">initial_user_prompt</span><span class="o">=</span><span class="s2">&quot;what pods are failing in my cluster?&quot;</span><span class="p">,</span>
 </span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>    <span class="n">file_paths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a>    <span class="n">tool_executor</span><span class="o">=</span><span class="n">ai</span><span class="o">.</span><span class="n">tool_executor</span><span class="p">,</span>
-</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>    <span class="n">runbooks</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get_runbook_catalog</span><span class="p">(),</span>
+</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>    <span class="n">skills</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get_skill_catalog</span><span class="p">(),</span>
 </span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>    <span class="n">system_prompt_additions</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="p">)</span>
 </span><span id="__span-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="n">response</span> <span class="o">=</span> <span class="n">ai</span><span class="o">.</span><span class="n">call</span><span class="p">(</span><span class="n">messages</span><span class="p">)</span>
@@ -6350,7 +6350,7 @@
 </span><span id="__span-7-94"><a id="__codelineno-7-94" name="__codelineno-7-94" href="#__codelineno-7-94"></a>    <span class="n">initial_user_prompt</span><span class="o">=</span><span class="s2">&quot;What is my public IP address?&quot;</span><span class="p">,</span>
 </span><span id="__span-7-95"><a id="__codelineno-7-95" name="__codelineno-7-95" href="#__codelineno-7-95"></a>    <span class="n">file_paths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-7-96"><a id="__codelineno-7-96" name="__codelineno-7-96" href="#__codelineno-7-96"></a>    <span class="n">tool_executor</span><span class="o">=</span><span class="n">ai</span><span class="o">.</span><span class="n">tool_executor</span><span class="p">,</span>
-</span><span id="__span-7-97"><a id="__codelineno-7-97" name="__codelineno-7-97" href="#__codelineno-7-97"></a>    <span class="n">runbooks</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get_runbook_catalog</span><span class="p">(),</span>
+</span><span id="__span-7-97"><a id="__codelineno-7-97" name="__codelineno-7-97" href="#__codelineno-7-97"></a>    <span class="n">skills</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get_skill_catalog</span><span class="p">(),</span>
 </span><span id="__span-7-98"><a id="__codelineno-7-98" name="__codelineno-7-98" href="#__codelineno-7-98"></a>    <span class="n">system_prompt_additions</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-7-99"><a id="__codelineno-7-99" name="__codelineno-7-99" href="#__codelineno-7-99"></a><span class="p">)</span>
 </span><span id="__span-7-100"><a id="__codelineno-7-100" name="__codelineno-7-100" href="#__codelineno-7-100"></a><span class="n">response</span> <span class="o">=</span> <span class="n">ai</span><span class="o">.</span><span class="n">call</span><span class="p">(</span><span class="n">messages</span><span class="p">)</span>
@@ -6448,9 +6448,9 @@
 <td>Create a tool executor without an LLM. Same toolset parameters as <code>create_toolcalling_llm</code>.</td>
 </tr>
 <tr>
-<td><code>get_runbook_catalog()</code></td>
-<td><code>RunbookCatalog</code> or <code>None</code></td>
-<td>Get the loaded runbook catalog.</td>
+<td><code>get_skill_catalog()</code></td>
+<td><code>SkillCatalog</code> or <code>None</code></td>
+<td>Get the loaded <a href="../skills/">skill</a> catalog.</td>
 </tr>
 </tbody>
 </table>
@@ -6530,7 +6530,7 @@
 <td>Run a tool-calling conversation with a full message list.</td>
 </tr>
 <tr>
-<td><code>call_stream(msgs)</code></td>
+<td><code>call_stream(msgs=messages)</code></td>
 <td><code>Generator[StreamMessage]</code></td>
 <td>Streaming version that yields events between iterations.</td>
 </tr>
@@ -6643,8 +6643,8 @@
 <tr>
 <td><code>file_paths</code></td>
 <td><code>list[Path]</code> or <code>None</code></td>
-<td><code>None</code></td>
-<td>Optional file paths to include as context.</td>
+<td><em>required</em></td>
+<td>Files to include as context. Pass <code>None</code> for none.</td>
 </tr>
 <tr>
 <td><code>tool_executor</code></td>
@@ -6653,10 +6653,10 @@
 <td>From <code>ai.tool_executor</code>.</td>
 </tr>
 <tr>
-<td><code>runbooks</code></td>
-<td><code>RunbookCatalog</code> or <code>None</code></td>
+<td><code>skills</code></td>
+<td><code>SkillCatalog</code> or <code>None</code></td>
 <td><code>None</code></td>
-<td>From <code>config.get_runbook_catalog()</code>.</td>
+<td>From <code>config.get_skill_catalog()</code>.</td>
 </tr>
 <tr>
 <td><code>system_prompt_additions</code></td>

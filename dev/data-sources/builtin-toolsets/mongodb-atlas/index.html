@@ -3156,17 +3156,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#capabilities" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Capabilities
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#usage-guidelines" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5891,17 +5880,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#capabilities" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Capabilities
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#usage-guidelines" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6222,53 +6200,19 @@
 <li><strong>Project Data Access Admin</strong> - To access database logs and metrics</li>
 <li><strong>Project Monitoring Admin</strong> - To access monitoring data and alerts</li>
 </ul>
-<h2 id="capabilities">Capabilities<a class="headerlink" href="#capabilities" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Tool Name</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>atlas_return_project_alerts</td>
-<td>Get alerts for the MongoDB Atlas project</td>
-</tr>
-<tr>
-<td>atlas_return_project_processes</td>
-<td>Get information about processes in the project</td>
-</tr>
-<tr>
-<td>atlas_return_project_slow_queries</td>
-<td>Get slow queries from the project (last 24 hours)</td>
-</tr>
-<tr>
-<td>atlas_return_events_from_project</td>
-<td>Get events from the project (last 24 hours)</td>
-</tr>
-<tr>
-<td>atlas_return_logs_for_host_in_project</td>
-<td>Get logs for a specific host in the project</td>
-</tr>
-<tr>
-<td>atlas_return_event_type_from_project</td>
-<td>Get events of a specific type from the project</td>
-</tr>
-</tbody>
-</table>
 <h2 id="usage-guidelines">Usage Guidelines<a class="headerlink" href="#usage-guidelines" title="Permanent link">&para;</a></h2>
 <h3 id="performance-analysis">Performance Analysis<a class="headerlink" href="#performance-analysis" title="Permanent link">&para;</a></h3>
 <p>When investigating performance issues:</p>
 <ol>
 <li><strong>Start with alerts and events</strong>: Use <code>atlas_return_project_alerts</code> and <code>atlas_return_events_from_project</code> first to identify known issues</li>
-<li><strong>Check slow queries</strong>: Use <code>atlas_return_project_slow_queries</code> to identify performance bottlenecks</li>
+<li><strong>Check slow queries</strong>: Use <code>atlas_return_project_processes_slow_queries</code> to identify performance bottlenecks</li>
 <li><strong>Review logs</strong>: Use <code>atlas_return_logs_for_host_in_project</code> for detailed log analysis</li>
 </ol>
 <h3 id="time-range-limitations">Time Range Limitations<a class="headerlink" href="#time-range-limitations" title="Permanent link">&para;</a></h3>
 <ul>
-<li><code>atlas_return_project_slow_queries</code> returns data from the last 24 hours only</li>
-<li><code>atlas_return_events_from_project</code> returns data from the last 24 hours only</li>
+<li><code>atlas_return_project_processes_slow_queries</code> returns data from the last 24 hours only</li>
+<li><code>atlas_return_events_from_project</code> and <code>atlas_return_events_type_from_project</code> return data from the last 4 hours only</li>
+<li><code>atlas_return_logs_for_host_in_project</code> returns data from the last hour only</li>
 <li>If you need data from a different time range, the toolset will inform you it's not currently supported</li>
 </ul>
 <h3 id="query-analysis">Query Analysis<a class="headerlink" href="#query-analysis" title="Permanent link">&para;</a></h3>

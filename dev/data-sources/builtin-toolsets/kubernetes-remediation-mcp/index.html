@@ -6123,10 +6123,10 @@ your cluster is kept. See <a href="#authentication-token">Authentication token</
 <td>Read a single file from inside a running container, under the configured allow roots. Secret/token mounts, credential files and <code>/proc</code>, <code>/sys</code>, <code>/dev</code> are always refused.</td>
 </tr>
 <tr>
-<td><code>run_preapproved_kubectl_command</code></td>
+<td><code>run_preapproved_kubectl_exec_command</code></td>
 <td>No</td>
 <td>Auto</td>
-<td>Run a read-only diagnostic command from the allowlist (<code>ps</code>/<code>top</code>/<code>df</code>/<code>ls</code>/<code>netstat</code>/<code>ss</code> via exec).</td>
+<td>Run a diagnostic binary from the allowlist (<code>ps</code>/<code>top</code>/<code>df</code>/<code>ls</code>/<code>netstat</code>/<code>ss</code>/<code>nvidia-smi</code>/<code>dmesg</code>) inside a running container (<a href="#exec-argument-allowlists">details</a>).</td>
 </tr>
 <tr>
 <td><code>run_preapproved_diagnostic_image</code></td>
@@ -6249,7 +6249,7 @@ your cluster is kept. See <a href="#authentication-token">Authentication token</
 </span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="w">      </span><span class="nt">serviceAccountName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">k8s-remediation-mcp-sa</span>
 </span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="w">      </span><span class="nt">containers</span><span class="p">:</span>
 </span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">k8s-remediation-mcp</span>
-</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="w">        </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">us-central1-docker.pkg.dev/genuine-flight-317411/mcp/kubernetes-remediation-mcp:1.5.1</span>
+</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="w">        </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">us-central1-docker.pkg.dev/genuine-flight-317411/mcp/kubernetes-remediation-mcp:1.6.0</span>
 </span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="w">        </span><span class="nt">imagePullPolicy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">IfNotPresent</span>
 </span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="w">        </span><span class="nt">ports</span><span class="p">:</span>
 </span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">containerPort</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">8000</span>
@@ -6328,7 +6328,7 @@ your cluster is kept. See <a href="#authentication-token">Authentication token</
 </span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="w">    </span><span class="nt">approval_required_tools</span><span class="p">:</span>
 </span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">&quot;run_kubectl_command&quot;</span>
 </span></code></pre></div>
-<p>Only the mutating fallback (<code>run_kubectl_command</code>) is listed under <code>approval_required_tools</code>, so it requires confirmation before execution. The four read-only tools run immediately.</p>
+<p>Only the mutating fallback (<code>run_kubectl_command</code>) is listed under <code>approval_required_tools</code>, so it requires confirmation before execution. The other tools run immediately.</p>
 <p>In a new shell, set the token again from the secret:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">K8S_REMEDIATION_MCP_TOKEN</span><span class="o">=</span><span class="s2">&quot;</span><span class="k">$(</span>kubectl<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>k8s-remediation-mcp-auth<span class="w"> </span>-n<span class="w"> </span>holmes-mcp<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">&#39;{.data.token}&#39;</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span><span class="s2">&quot;</span>
 </span></code></pre></div>
@@ -6367,7 +6367,7 @@ your cluster is kept. See <a href="#authentication-token">Authentication token</
 <div class="admonition warning">
 <p class="admonition-title">Requires MCP server image 1.3.0 or newer</p>
 </div>
-<p>Holmes can debug GPU nodes with <code>run_gpu_node_diagnostics</code> (server &gt;= 1.3.0): it launches a short-lived pod pinned to the node and runs the <strong>node's own binaries</strong> through a read-only host-filesystem mount — nvidia-smi, dmesg, lspci, journalctl; no GPU is allocated and no GPU-specific image is pulled, so it works even on fully-utilized or cordoned nodes. The caller picks checks by name only (<code>overview</code>, <code>details</code>, <code>throttling</code>, <code>utilization_samples</code>, <code>ecc</code>, <code>page_retirement</code>, <code>row_remapper</code>, <code>compute_processes</code>, <code>kernel_gpu_errors</code>, <code>kernel_log_journal</code>, <code>driver_info</code>, <code>pci</code>, <code>pci_link</code>, <code>fabric_manager</code>, <code>gpu_device_holders</code>, <code>process_info</code>, <code>dcgm_*</code>) — every command is fixed in the server, which is why the tool is auto-approved.</p>
+<p>Holmes can debug GPU nodes with <code>run_gpu_node_diagnostics</code> (server &gt;= 1.3.0): it launches a short-lived pod pinned to the node and runs the <strong>node's own binaries</strong> through a read-only host-filesystem mount — nvidia-smi, dmesg, lspci, journalctl; no GPU is allocated and no GPU-specific image is pulled, so it works even on fully-utilized or cordoned nodes. The caller picks checks by name only (<code>overview</code>, <code>details</code>, <code>throttling</code>, <code>utilization_samples</code>, <code>ecc</code>, <code>page_retirement</code>, <code>row_remapper</code>, <code>compute_processes</code>, <code>nvlink_status</code>, <code>kernel_gpu_errors</code>, <code>kernel_log_journal</code>, <code>driver_info</code>, <code>pci</code>, <code>pci_link</code>, <code>fabric_manager</code>, <code>fabric_manager_log</code>, <code>kubelet_journal</code>, <code>containerd_journal</code>, <code>crictl</code>, <code>ib</code>, <code>gpu_device_holders</code>, <code>process_info</code>, <code>dcgm_*</code>; <code>nvlink_status</code>, <code>fabric_manager_log</code>, <code>kubelet_journal</code>, <code>containerd_journal</code>, <code>crictl</code> and <code>ib</code> need server &gt;= 1.5.0) — every command is fixed in the server, which is why the tool is auto-approved.</p>
 <p>It is <strong>off by default</strong> — enable it via <code>gpuDiagnosticsEnabled</code>:</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="gpu-node-diagnostics-holmes-helm-chart" name="__tabbed_2" type="radio" /><input id="gpu-node-diagnostics-robusta-helm-chart" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="gpu-node-diagnostics-holmes-helm-chart">Holmes Helm Chart</label><label for="gpu-node-diagnostics-robusta-helm-chart">Robusta Helm Chart</label></div>
 <div class="tabbed-content">
@@ -6404,7 +6404,7 @@ your cluster is kept. See <a href="#authentication-token">Authentication token</
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>holmes<span class="w"> </span>ask<span class="w"> </span><span class="s2">&quot;Training jobs on node gpu-worker-3 are slow - check the GPUs for throttling or ECC errors&quot;</span>
 </span></code></pre></div>
 <h2 id="exec-argument-allowlists">Exec argument allowlists<a class="headerlink" href="#exec-argument-allowlists" title="Permanent link">&para;</a></h2>
-<p><code>run_preapproved_kubectl_exec_command</code> runs these binaries inside the target container without approval; <code>ps</code>, <code>nvidia-smi</code> and <code>dmesg</code> only with allowed arguments (<code>nvidia-smi</code> and <code>dmesg</code> need server &gt;= 1.5.0). Any other argument is refused before execution and falls back to the approval-gated <code>run_kubectl_command</code>. You decide which binaries and arguments run without approval; Holmes can never run an argument outside what you configured.</p>
+<p><code>run_preapproved_kubectl_exec_command</code> runs these binaries inside the target container without approval; <code>ps</code>, <code>nvidia-smi</code> and <code>dmesg</code> only with allowed arguments (<code>nvidia-smi</code> and <code>dmesg</code> need server &gt;= 1.5.0). The Helm chart allows <code>nvidia-smi</code> and <code>dmesg</code> by default; on a server you deploy yourself, set their argument patterns in the <code>KUBECTL_PREAPPROVED_EXEC_ARGV_ALLOWLISTS</code> environment variable, a JSON map of binary to regex. Any other argument is refused before execution and falls back to the approval-gated <code>run_kubectl_command</code>. You decide which binaries and arguments run without approval; Holmes can never run an argument outside what you configured.</p>
 <table>
 <thead>
 <tr>
@@ -6463,8 +6463,8 @@ your cluster is kept. See <a href="#authentication-token">Authentication token</
 <td><code>read_file_from_container</code> checks the literal path, resolves it in-container with <code>readlink -f</code>, re-checks the canonical target and reads that target. Secret/token mounts (<code>/var/run/secrets</code>, <code>/run/secrets</code>, <code>/var/secrets</code>, <code>/etc/secrets</code>, <code>/vault/secrets</code>, ...), credential files (<code>.aws</code>, <code>.config/gcloud</code>, <code>.kube</code>, <code>.ssh</code>, <code>.env</code>, <code>*credentials*</code>, <code>*.pem</code>, <code>*.key</code>, <code>id_rsa*</code>, ...) and the <code>/proc</code>, <code>/sys</code>, <code>/dev</code> pseudo-filesystems are always denied regardless of configuration. A path that cannot be canonicalized (image without <code>readlink</code>) is refused (server &gt;= 1.4.0)</td>
 </tr>
 <tr>
-<td><strong>Command allowlist</strong></td>
-<td><code>run_preapproved_kubectl_command</code> only runs the read-only diagnostics allowlist</td>
+<td><strong>Binary allowlist</strong></td>
+<td><code>run_preapproved_kubectl_exec_command</code> only runs binaries on the diagnostics allowlist</td>
 </tr>
 <tr>
 <td><strong>Exec argument allowlist</strong></td>
@@ -6545,7 +6545,7 @@ increase <code>mcpAddons.auth.rotation</code>.</p>
 <p class="admonition-title">Requires MCP server image 1.2.0 or newer</p>
 <p>The <code>config</code> keys in this section are read by the MCP server, not by Holmes.
 On an older image they are passed through and ignored, and probe targets are
-unrestricted. The Helm chart pins 1.4.0 by default.</p>
+unrestricted. The Helm chart pins 1.6.0 by default.</p>
 </div>
 <p><code>run_preapproved_diagnostic_image</code> is auto-approved, and the images it launches
 are network-probing tools (<code>curl</code>, <code>dig</code>, <code>wget</code>, <code>tcpdump</code>). The image allowlist
@@ -6691,12 +6691,7 @@ flag-injection guard are unaffected.</p>
 <tr>
 <td><code>dangerousFlags</code></td>
 <td><code>--kubeconfig,--context,--cluster,--user,--token,--as,--as-group,--as-uid</code></td>
-<td>Blocked flags</td>
-</tr>
-<tr>
-<td><code>preapprovedCommands</code></td>
-<td><code>exec * -- ps*,...,exec * -- ss*</code></td>
-<td><code>run_preapproved_kubectl_command</code> allowlist</td>
+<td>Flags to block, on top of the server's built-in list</td>
 </tr>
 <tr>
 <td><code>diagnosticImages</code></td>
@@ -6752,6 +6747,21 @@ flag-injection guard are unaffected.</p>
 <td><code>timeout</code></td>
 <td><code>60</code></td>
 <td>per-command timeout (s)</td>
+</tr>
+<tr>
+<td><code>logLevel</code></td>
+<td><code>INFO</code></td>
+<td>server log level</td>
+</tr>
+<tr>
+<td><code>gpuDiagnosticsEnabled</code></td>
+<td><code>false</code></td>
+<td>enable <code>run_gpu_node_diagnostics</code> (<a href="#gpu-node-diagnostics">details</a>)</td>
+</tr>
+<tr>
+<td><code>dcgmEnabled</code></td>
+<td><code>false</code></td>
+<td>enable the <code>dcgm_*</code> GPU checks</td>
 </tr>
 </tbody>
 </table>

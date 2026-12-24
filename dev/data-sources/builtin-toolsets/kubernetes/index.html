@@ -6348,43 +6348,15 @@
 </thead>
 <tbody>
 <tr>
-<td>kubectl_logs</td>
-<td>Fetch logs from a specific pod</td>
-</tr>
-<tr>
-<td>kubectl_logs_all_containers</td>
-<td>Fetch logs from all containers in a pod</td>
-</tr>
-<tr>
-<td>kubectl_previous_logs</td>
-<td>Fetch previous logs from a crashed pod</td>
-</tr>
-<tr>
-<td>kubectl_previous_logs_all_containers</td>
-<td>Fetch previous logs from all containers in a crashed pod</td>
-</tr>
-<tr>
-<td>kubectl_container_previous_logs</td>
-<td>Fetch previous logs from a specific container in a crashed pod</td>
-</tr>
-<tr>
-<td>kubectl_container_logs</td>
-<td>Fetch logs from a specific container in a pod</td>
-</tr>
-<tr>
-<td>kubectl_logs_grep</td>
-<td>Search for specific patterns in pod logs</td>
-</tr>
-<tr>
-<td>kubectl_logs_all_containers_grep</td>
-<td>Search for patterns in logs from all containers</td>
+<td>fetch_pod_logs</td>
+<td>Fetch logs from a Kubernetes pod, including its previous containers, with filters for time range and text</td>
 </tr>
 </tbody>
 </table>
 <h3 id="live-metrics">Live Metrics<a class="headerlink" href="#live-metrics" title="Permanent link">&para;</a></h3>
 <div class="admonition note">
-<p class="admonition-title">Not Enabled by Default</p>
-<p>This toolset is only available when <code>kubectl top</code> is supported (requires <a href="https://github.com/kubernetes-sigs/metrics-server">Metrics Server</a>).</p>
+<p class="admonition-title">Not Enabled by Default with Helm</p>
+<p>With Helm, this toolset must be explicitly enabled. The CLI enables it by default. It is only available when <code>kubectl top</code> is supported (requires <a href="https://github.com/kubernetes-sigs/metrics-server">Metrics Server</a>).</p>
 </div>
 <p>This toolset retrieves real-time CPU and memory usage for pods and nodes.</p>
 <p><strong>Configuration:</strong></p>
@@ -6444,8 +6416,8 @@
 </table>
 <h3 id="kube-prometheus-stack">Kube Prometheus Stack<a class="headerlink" href="#kube-prometheus-stack" title="Permanent link">&para;</a></h3>
 <div class="admonition note">
-<p class="admonition-title">Not Enabled by Default</p>
-<p>This toolset must be explicitly enabled.</p>
+<p class="admonition-title">Not Enabled by Default with Helm</p>
+<p>With Helm, this toolset must be explicitly enabled. The CLI enables it by default.</p>
 </div>
 <p>This toolset uses <code>kubectl</code> to proxy into a Prometheus service running in-cluster and fetch target definitions. This is different from the <a href="../prometheus/">Prometheus toolset</a>, which connects directly to a Prometheus server for metrics querying.</p>
 <p><strong>Configuration:</strong></p>
