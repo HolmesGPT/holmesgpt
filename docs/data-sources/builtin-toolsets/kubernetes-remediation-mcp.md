@@ -12,6 +12,9 @@ The Kubernetes Remediation MCP server is what lets Holmes **act on your cluster*
 
 It runs **alongside** your existing [built-in Kubernetes toolset](kubernetes.md) (which already covers `get`/`describe`/`logs`), extending Holmes from read-only investigation to investigation **and** remediation — with every mutating action gated behind human approval.
 
+!!! note "This cluster only"
+    The server runs in the cluster where the Holmes agent is deployed and reads and acts on only that cluster. Once you set `expose_remotely: true` on the `kubernetes_remediation` entry under `mcp_servers`, other clusters can call its tools that need no approval through [Cross-Cluster Tools](../cross-cluster-tools.md). Tools listed in the entry's `approval_required_tools` need approval and are never offered to them. The chart fills that list from its `approvalRequiredTools` value, `run_kubectl_command` by default. For the CLI, the entry in the CLI tab below sets it.
+
 !!! info "What this adds over the built-in Kubernetes toolset"
 
     | Capability | Built-in | + Remediation MCP |

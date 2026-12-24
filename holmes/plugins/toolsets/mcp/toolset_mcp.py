@@ -1241,7 +1241,7 @@ class RemoteMCPToolset(Toolset):
         if "aws-mcp-server" in clean_url_str:
             logging.warning(
                 "MCP server %s uses the self-hosted AWS MCP server, which is deprecated and will be removed in an upcoming release. "
-                "Switch to the hosted AWS MCP Server: https://holmesgpt.dev/data-sources/builtin-toolsets/aws/",
+                "Switch to the hosted AWS MCP Server: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/aws/",
                 self.name,
             )
         if mcp_config.mode == MCPMode.SSE and not clean_url_str.endswith("/sse"):

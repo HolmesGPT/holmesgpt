@@ -1,6 +1,7 @@
 toolsets:
   aks/core:
     description: "Set of tools to read Azure Kubernetes Service resources"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/aks/"
     tags:
       - cli
     prerequisites:
