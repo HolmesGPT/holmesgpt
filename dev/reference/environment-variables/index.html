@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://holmesgpt.dev/dev/reference/environment-variables/">
       
       
-        <link rel="prev" href="../python-sdk/">
+        <link rel="prev" href="../context-management/">
       
       
         <link rel="next" href="../helm-configuration/">
@@ -102,11 +102,18 @@
         
           <aside class="md-banner md-banner--warning">
             <div class="md-banner__inner md-grid md-typeset">
-              
-  You're viewing docs for a <strong>previous version</strong>.
-  <a href="../../..">
-    <strong>Switch to the latest stable release.</strong>
-  </a>
+              <span data-banner="previous">
+    You're viewing docs for a <strong>previous version</strong>.
+    <a href="../../..">
+      <strong>Switch to the latest stable release.</strong>
+    </a>
+  </span>
+  <span data-banner="dev" hidden>
+    You're viewing the <strong>unreleased development docs</strong>, which can describe features not yet in a release.
+    <a href="../../..">
+      <strong>Switch to the latest stable release.</strong>
+    </a>
+  </span>
 
             </div>
             <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../.."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
@@ -5175,6 +5182,8 @@
       
         
       
+        
+      
     
     
     
@@ -5230,6 +5239,34 @@
     
   
     Python SDK
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../context-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Context Management
   
 
     
@@ -8144,7 +8181,7 @@ setting <code>allow_all_hosts: true</code> in the toolset config.</p>
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../python-sdk/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Python SDK">
+          <a href="../context-management/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Context Management">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -8154,7 +8191,7 @@ setting <code>allow_all_hosts: true</code> in the toolset config.</p>
                 Previous
               </span>
               <div class="md-ellipsis">
-                Python SDK
+                Context Management
               </div>
             </div>
           </a>
@@ -8256,6 +8293,8 @@ For website terms of use, trademark policy and other project policies please see
         <script src="../../javascripts/tabsync.js"></script>
       
         <script src="../../javascripts/deploy-picker.js"></script>
+      
+        <script src="../../javascripts/version-banner.js"></script>
       
     
   <script id="init-glightbox">const lightbox = GLightbox({"touchNavigation": true, "loop": false, "zoomable": true, "draggable": true, "openEffect": "zoom", "closeEffect": "zoom", "slideEffect": "slide"});
