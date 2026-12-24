@@ -8,7 +8,7 @@ It is designed for **private / self-hosted Mattermost** deployments where Slack 
 
 1. In Mattermost, go to **System Console > Integrations > Bot Accounts** and create a bot account (enable bot account creation under **System Console > Integrations > Integration Management** if needed).
 2. Copy the bot's access token.
-3. Add the bot to the channels Holmes should be able to read. The bot can only read channels it is a member of.
+3. Add the bot to a team and to the channels Holmes should be able to read. The bot can only read channels it is a member of; a bot in no team can read nothing.
 
 ## Configuration
 
@@ -25,6 +25,10 @@ toolsets:
       # channel_allowlist: ["<channel-id>"]
       # Only for plaintext http on a trusted private network path
       # allow_insecure_http: true
+      # Self-signed certificate: prefer adding your CA to the trust
+      # store (or REQUESTS_CA_BUNDLE); as a last resort you can disable
+      # verification for this instance only:
+      # verify_ssl: false
       # Optional privacy/volume controls
       # max_results: 50
       # max_message_chars: 2000
@@ -48,3 +52,7 @@ Chat content is private, so the toolset bounds what can reach the model:
 ## Search completeness
 
 Mattermost's database search backend (used when Elasticsearch is not configured, the default for Team Edition) ignores `per_page` and returns at most the 100 newest matches, with no further pages. The search tool accounts for this: with a `channel_allowlist` it searches each allowlisted channel separately (DM/group channels are scoped by channel ID), so newer matches in blocked channels cannot fill the 100-match cap and hide older allowed matches. `in:`/`-in:` modifiers in the query are intersected with the allowlist rather than widening the search back to team-wide, so they cannot reintroduce that cap problem either. When a search returns exactly 100 matches and fewer than the requested limit are usable, exhaustion cannot be established, so the result is flagged `incomplete` rather than silently presenting a partial result as complete (this can be a false positive when exactly 100 matches exist). With Elasticsearch configured, paging works normally.
+
+## Multiple instances
+
+Several Mattermost servers can be configured with `instances:` (see the multi-instance toolset docs). Endpoint-scoped settings (`api_url`, `bot_token`, `allow_insecure_http`, `verify_ssl`, `team_id`, `channel_allowlist`) are inherited as a unit: an instance that sets its own endpoint must also set its own token, and a `verify_ssl: false` or plaintext opt-in granted for one server never carries over to another. Setting `verify_ssl: false` explicitly on an instance remains supported.

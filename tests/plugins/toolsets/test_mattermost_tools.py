@@ -1166,3 +1166,257 @@ class TestSearchUnmatchedAllowlist:
             assert len(rsps.calls) == 1  # channel listing only, no search
         assert result.status == StructuredToolResultStatus.NO_DATA
         assert "incomplete" in result.data["note"]
+
+
+class TestFifthReview:
+    def test_loopback_http_bypasses_proxy(self, monkeypatch):
+        ts = MattermostToolset()
+        ts.config = MattermostConfig(
+            api_url="http://127.0.0.1:8065", bot_token="test-bot-token"
+        )
+        captured = {}
+
+        class FakeResponse:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"id": "bot1", "username": "holmes-bot"}
+
+        def fake_request(self, method, url, **kwargs):
+            captured["trust_env"] = self.trust_env
+            captured.update(kwargs)
+            return FakeResponse()
+
+        monkeypatch.setattr("requests.Session.request", fake_request)
+        monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:8080")
+        assert ts._api_request("GET", "/users/me")["username"] == "holmes-bot"
+        assert captured["trust_env"] is False
+        assert captured["proxies"] == {"http": None, "https": None}
+
+    def test_verify_ssl_not_inherited_by_other_instance(self):
+        from holmes.plugins.toolsets.multi_instance import _merge_instance_config
+
+        merged = _merge_instance_config(
+            {
+                "api_url": "https://a.example.com",
+                "bot_token": "token-a",
+                "verify_ssl": False,
+            },
+            {"api_url": "https://b.example.com", "bot_token": "token-b"},
+        )
+        assert "verify_ssl" not in merged
+
+    def _allowlisted_toolset(self):
+        ts = MattermostToolset()
+        ts.config = MattermostConfig(
+            api_url="https://mattermost.example.com",
+            bot_token="test-bot-token",
+            team_id=TEAM_ID,
+            channel_allowlist=[CHANNEL_ID],
+        )
+        return ts
+
+    def test_quoted_in_is_literal_not_modifier(self, context):
+        ts = self._allowlisted_toolset()
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
+            rsps.add(
+                responses.POST,
+                f"{BASE}/teams/{TEAM_ID}/posts/search",
+                json=posts_response([make_post("p1")]),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = ts.tools[0]._invoke(
+                {"query": '"failure in:parser" outage'}, context
+            )
+            search_body = json.loads(rsps.calls[1].request.body)
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert '"failure in:parser"' in search_body["terms"]
+        assert "in:incidents" in search_body["terms"]
+
+    @pytest.mark.parametrize(
+        "query,expect_search",
+        [("outage in:~incidents", True), ("outage -in:~incidents", False)],
+    )
+    def test_tilde_channel_handle_normalized(self, context, query, expect_search):
+        ts = self._allowlisted_toolset()
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(rsps)
+            if expect_search:
+                rsps.add(
+                    responses.POST,
+                    f"{BASE}/teams/{TEAM_ID}/posts/search",
+                    json=posts_response([make_post("p1")]),
+                    status=200,
+                )
+                add_username_mock(rsps)
+            result = ts.tools[0]._invoke({"query": query}, context)
+        if expect_search:
+            assert result.status == StructuredToolResultStatus.SUCCESS
+        else:
+            assert result.status == StructuredToolResultStatus.NO_DATA
+
+    @pytest.mark.parametrize(
+        "query,expect_search",
+        [("outage in:@alice", True), ("outage -in:@alice", False)],
+    )
+    def test_dm_selector_resolved_to_channel(self, context, query, expect_search):
+        ts = MattermostToolset()
+        ts.config = MattermostConfig(
+            api_url="https://mattermost.example.com",
+            bot_token="test-bot-token",
+            team_id=TEAM_ID,
+            channel_allowlist=["dm1"],
+        )
+        with responses.RequestsMock() as rsps:
+            add_channel_list_mock(
+                rsps,
+                channels=[
+                    {
+                        "id": "dm1",
+                        "team_id": "",
+                        "name": "bot1__user1",
+                        "display_name": "alice",
+                        "type": "D",
+                    }
+                ],
+            )
+            rsps.add(
+                responses.GET,
+                f"{BASE}/users/me",
+                json={"id": "bot1", "username": "holmes-bot"},
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                f"{BASE}/users/ids",
+                json=[{"id": "user1", "username": "alice"}],
+                status=200,
+            )
+            if expect_search:
+                rsps.add(
+                    responses.POST,
+                    f"{BASE}/teams/{TEAM_ID}/posts/search",
+                    json=posts_response([make_post("p1", channel_id="dm1")]),
+                    status=200,
+                )
+                add_username_mock(rsps)
+            result = ts.tools[0]._invoke({"query": query}, context)
+            if expect_search:
+                terms = [
+                    json.loads(c.request.body)["terms"]
+                    for c in rsps.calls
+                    if c.request.url.endswith("/posts/search")
+                ]
+                assert terms and "in:dm1" in terms[0]
+        if expect_search:
+            assert result.status == StructuredToolResultStatus.SUCCESS
+        else:
+            assert result.status == StructuredToolResultStatus.NO_DATA
+
+
+class TestSelfReview:
+    def test_api_url_query_or_fragment_rejected(self):
+        for url in (
+            "https://mattermost.example.com?x=1",
+            "https://mattermost.example.com#frag",
+        ):
+            with pytest.raises(Exception, match="query"):
+                MattermostConfig(api_url=url, bot_token="t")
+
+    def test_since_hours_inf_is_error_not_crash(self, toolset, context):
+        result = toolset.tools[0]._invoke(
+            {"query": "hello", "since_hours": float("inf")}, context
+        )
+        assert result.status == StructuredToolResultStatus.ERROR
+
+    def test_history_reports_truncated(self, toolset, context):
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/channels/{CHANNEL_ID}/posts",
+                json=posts_response([make_post(f"p{i}") for i in range(3)]),
+                status=200,
+            )
+            add_username_mock(rsps)
+            result = toolset.tools[1]._invoke(
+                {"channel_id": CHANNEL_ID, "limit": 2}, context
+            )
+            assert "per_page=3" in rsps.calls[0].request.url
+        assert result.data["truncated"] is True
+        assert result.data["count"] == 2
+
+    def test_list_channels_dedupes_across_teams(self, context):
+        ts = MattermostToolset()
+        ts.config = MattermostConfig(
+            api_url="https://mattermost.example.com", bot_token="test-bot-token"
+        )
+        dm = {"id": "dm1", "team_id": "", "name": "a__b", "type": "D"}
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                f"{BASE}/users/me/teams",
+                json=[{"id": "team1"}, {"id": "team2"}],
+                status=200,
+            )
+            for team in ("team1", "team2"):
+                rsps.add(
+                    responses.GET,
+                    f"{BASE}/users/me/teams/{team}/channels",
+                    json=[dm],
+                    status=200,
+                )
+            result = ts.tools[3]._invoke({}, context)
+        assert result.data["count"] == 1
+
+    def test_explicit_verify_ssl_false_supported_not_inherited(self):
+        # Explicit per-instance opt-out stays supported...
+        config = MattermostConfig(
+            api_url="https://mattermost.example.com",
+            bot_token="t",
+            verify_ssl=False,
+        )
+        assert config.verify_ssl is False
+        # ...but is not inherited by an instance with its own endpoint.
+        from holmes.plugins.toolsets.multi_instance import _merge_instance_config
+
+        merged = _merge_instance_config(
+            {
+                "api_url": "https://a.example.com",
+                "bot_token": "token-a",
+                "verify_ssl": False,
+            },
+            {"api_url": "https://b.example.com", "bot_token": "token-b"},
+        )
+        assert MattermostConfig(**merged).verify_ssl is True
+        explicit = _merge_instance_config(
+            {"api_url": "https://a.example.com", "bot_token": "token-a"},
+            {
+                "api_url": "https://b.example.com",
+                "bot_token": "token-b",
+                "verify_ssl": False,
+            },
+        )
+        assert MattermostConfig(**explicit).verify_ssl is False
+
+    def test_id_path_traversal_rejected(self, toolset, context):
+        for tool, params in (
+            (toolset.tools[1], {"channel_id": "../../../users"}),
+            (toolset.tools[2], {"post_id": "../users?x="}),
+        ):
+            result = tool._invoke(params, context)
+            assert result.status == StructuredToolResultStatus.ERROR
+
+    def test_unknown_config_key_fails_closed(self):
+        ts = MattermostToolset()
+        ok, msg = ts.prerequisites_callable(
+            {
+                "api_url": "https://mattermost.example.com",
+                "bot_token": "test-bot-token",
+                "channel_allow_list": ["chan1"],
+            }
+        )
+        assert ok is False
+        assert "channel_allow_list" in msg
