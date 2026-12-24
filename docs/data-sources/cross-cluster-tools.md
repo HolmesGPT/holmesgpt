@@ -31,7 +31,7 @@ By default, only the toolsets that are **useful exclusively inside a cluster** a
 | `bash` | ✅ *(pre-approved commands only)* | commands that need approval are denied remotely |
 | Everything else | ❌ | opt-in via `expose_remotely: true` |
 
-Notable opt-in toolsets — `inspektor-gadget`, `cilium`, `openshift`, `kubevela` — default to **not exposed**. Enable them explicitly if you want them callable across clusters.
+Notable opt-in toolsets — `helm`, `openshift`, `kubevela` — default to **not exposed**. Enable them explicitly if you want them callable across clusters.
 
 Location-agnostic toolsets (a Grafana Cloud or Datadog endpoint reachable from anywhere) are **not** exposed by default: the caller can query those directly, so proxying them through another cluster only adds latency. You can still opt one in.
 
@@ -41,14 +41,14 @@ Internal agent-machinery toolsets (`robusta_platform_mcp`, the `TodoWrite` / `co
 
 ## Enabling or disabling a toolset
 
-The `expose_remotely` flag lives alongside the toolset's other config. Set it to `true` to publish a toolset that isn't exposed by default, or `false` to withhold one that is.
+The `expose_remotely` flag lives alongside the toolset's other config. Set it to `true` to publish a toolset that isn't exposed by default, or `false` to withhold one that is. In a Helm deployment, `helm/core` also needs the RBAC rules on the [Helm toolset page](builtin-toolsets/helm.md#configuration).
 
 === "Holmes Helm Chart"
 
     ```yaml
     toolsets:
       # Opt a normally-local toolset IN
-      cilium/core:
+      helm/core:
         enabled: true
         expose_remotely: true
 
@@ -63,7 +63,7 @@ The `expose_remotely` flag lives alongside the toolset's other config. Set it to
     ```yaml
     holmes:
       toolsets:
-        cilium/core:
+        helm/core:
           enabled: true
           expose_remotely: true
 
@@ -78,7 +78,7 @@ The `expose_remotely` flag lives alongside the toolset's other config. Set it to
 
     ```yaml
     toolsets:
-      cilium/core:
+      helm/core:
         enabled: true
         expose_remotely: true
 

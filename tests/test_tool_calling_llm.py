@@ -14,6 +14,7 @@ Mocking strategy:
 """
 
 import json
+import logging
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -295,6 +296,29 @@ class TestMultiIterationHappyPath:
         assert "messages" in answer_ends[0].data
         assert "metadata" in answer_ends[0].data
         assert len(token_counts) >= 1  # at least one TOKEN_COUNT event
+
+
+@patch(LIMIT_PATCH, side_effect=_make_context_limiter_passthrough)
+def test_debug_log_leaves_out_messages_and_tools(
+    _mock_limit, make_ai, mock_llm, mock_tool_executor, caplog
+):
+    tool = {**SIMPLE_TOOL_OPENAI["function"], "description": "tool-marker"}
+    mock_tool_executor.get_all_tools_openai_format.return_value = [
+        {**SIMPLE_TOOL_OPENAI, "function": tool}
+    ]
+    mock_llm.completion.return_value = _make_llm_response(content="done")
+
+    with caplog.at_level(logging.DEBUG):
+        make_ai().call(
+            [
+                {"role": "system", "content": "system-marker"},
+                {"role": "user", "content": "user-marker"},
+            ]
+        )
+
+    assert "sending 2 messages" in caplog.text
+    for marker in ("system-marker", "user-marker", "tool-marker"):
+        assert marker not in caplog.text
 
 
 # ---------------------------------------------------------------------------
