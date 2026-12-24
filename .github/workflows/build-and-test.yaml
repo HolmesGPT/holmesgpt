@@ -145,11 +145,14 @@ jobs:
 
       - name: Install Poetry
         run: |
-          # setuptools provides the distutils shim needed by Poetry installer on Python 3.12+
           python -m pip install --upgrade pip setuptools
-          if ! command -v poetry &> /dev/null; then
-            curl -sSL https://install.python-poetry.org | python3 - --version 1.4.0
-          fi
+          python -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r .github/poetry-requirements.txt
+          # Poetry treats a venv holding this file as its own install, so with
+          # virtualenvs.create false it installs into the Python that created the venv.
+          touch "$RUNNER_TEMP/poetry/poetry_env"
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
           poetry config virtualenvs.create false
 
       - name: Install dependencies
@@ -229,9 +232,13 @@ jobs:
       - name: Install Poetry
         run: |
           python -m pip install --upgrade pip setuptools
-          if ! command -v poetry &> /dev/null; then
-            curl -sSL https://install.python-poetry.org | python3 - --version 1.4.0
-          fi
+          python -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r .github/poetry-requirements.txt
+          # Poetry treats a venv holding this file as its own install, so with
+          # virtualenvs.create false it installs into the Python that created the venv.
+          touch "$RUNNER_TEMP/poetry/poetry_env"
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
           poetry config virtualenvs.create false
 
       - name: Install dependencies
@@ -274,9 +281,13 @@ jobs:
       - name: Install Poetry
         run: |
           python -m pip install --upgrade pip setuptools
-          if ! command -v poetry &> /dev/null; then
-            curl -sSL https://install.python-poetry.org | python3 - --version 1.4.0
-          fi
+          python -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r .github/poetry-requirements.txt
+          # Poetry treats a venv holding this file as its own install, so with
+          # virtualenvs.create false it installs into the Python that created the venv.
+          touch "$RUNNER_TEMP/poetry/poetry_env"
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
           poetry config virtualenvs.create false
 
       - name: Install dependencies and build
