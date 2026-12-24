@@ -26,7 +26,6 @@ from postgrest._sync.request_builder import (
 )
 from postgrest.base_request_builder import QueryArgs
 from postgrest.exceptions import APIError as PGAPIError
-from postgrest.types import ReturnMethod
 from pydantic import BaseModel, ValidationError
 from supabase import Client, create_client
 from supabase.lib.client_options import SyncClientOptions as ClientOptions
@@ -57,6 +56,13 @@ from holmes.core.resource_instruction import (
     ResourceInstructionDocument,
     ResourceInstructions,
 )
+from holmes.core.table_store import (  # noqa: F401
+    ENRICHMENT_BLACKLIST,
+    GROUPED_ISSUES_TABLE,
+    HOLMES_USAGE_EVENTS_TABLE,
+    ISSUES_TABLE,
+    TableStore,
+)
 from holmes.core.truncation.dal_truncation_utils import (
     truncate_evidences_entities_if_necessary,
 )
@@ -79,26 +85,14 @@ SUPABASE_TIMEOUT_SECONDS = int(os.getenv("SUPABASE_TIMEOUT_SECONDS", 60))
 
 # Maximum total rows to fetch from KRR scans, regardless of number of clusters
 # This prevents unbounded fetches when querying many clusters
-ISSUES_TABLE = "Issues"
-GROUPED_ISSUES_TABLE = "GroupedIssues"
-EVIDENCE_TABLE = "Evidence"
-RUNBOOKS_TABLE = "HolmesRunbooks"
-SESSION_TOKENS_TABLE = "AuthTokens"
-HOLMES_STATUS_TABLE = "HolmesStatus"
-HOLMES_TOOLSET = "HolmesToolsStatus"
-HOLMES_CUSTOM_SKILLS_TABLE = "HolmesCustomSkills"
-ACCOUNT_SETTINGS_TABLE = "AccountSettings"
 PERSONAL_RUNBOOK_CATALOG = "PersonalRunbookCatalog"
 SCANS_META_TABLE = "ScansMeta"
 SCANS_RESULTS_TABLE = "ScansResults"
-SCHEDULED_PROMPTS_RUNS_TABLE = "ScheduledPromptsRuns"
 HOLMES_RESULTS_TABLE = "HolmesResults"
 CONVERSATIONS_TABLE = "Conversations"
 CONVERSATION_EVENTS_TABLE = "ConversationEvents"
-OAUTH_TOKENS_TABLE = "OAuthTokens"
-HOLMES_USAGE_EVENTS_TABLE = "HolmesUsageEvents"
+STORE_FUNCTION_NOT_FOUND = "PGRST202"
 
-ENRICHMENT_BLACKLIST = ["text_file", "graph", "ai_analysis", "holmes"]
 ENRICHMENT_BLACKLIST_SET = set(ENRICHMENT_BLACKLIST)
 
 
@@ -285,6 +279,7 @@ KEY_CACHE: TTLCache = TTLCache(maxsize=64, ttl=24 * 60 * 60)
 
 class SupabaseDal:
     _reauth_lock = threading.Lock()
+    _store_functions_missing = False
 
     def __init__(self, cluster: str):
         self.enabled = self.__init_config()
@@ -670,13 +665,13 @@ class SupabaseDal:
     def extract_relevant_issues(self, evidence):
         data = [
             enrich
-            for enrich in evidence.data
+            for enrich in evidence
             if enrich.get("enrichment_type") not in ENRICHMENT_BLACKLIST_SET
         ]
 
         unzipped_files = [
             self.unzip_evidence_file(enrich)
-            for enrich in evidence.data
+            for enrich in evidence
             if enrich.get("enrichment_type") == "text_file"
             or enrich.get("enrichment_type") == "alert_raw_data"
         ]
@@ -684,42 +679,45 @@ class SupabaseDal:
         data.extend(unzipped_files)
         return data
 
-    def get_issue_from_db(self, issue_id: str, table: str) -> Optional[Dict]:
-        issue_response = (
-            self.client.table(table).select("*").filter("id", "eq", issue_id).execute()
-        )
-        if len(issue_response.data):
-            return issue_response.data[0]
-        return None
+    def _call_store(self, function: str, **params: Any) -> Any:
+        if not self._store_functions_missing:
+            try:
+                return self.client.rpc(function, params).execute().data
+            except PGAPIError as error:
+                if error.code != STORE_FUNCTION_NOT_FOUND:
+                    raise
+                logging.info("Store functions are not available, using tables")
+                self._store_functions_missing = True
+        return getattr(TableStore(self), function)(**params)
+
+    def _runbooks(
+        self,
+        subject_type: str,
+        subject_name: Optional[str] = None,
+        runbook_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+    ) -> List[Dict]:
+        return self._call_store(
+            "holmes_runbooks_v1",
+            _subject_type=subject_type,
+            _subject_name=subject_name,
+            _runbook_id=runbook_id,
+            _user_id=user_id,
+        ) or []
 
     def get_issue_data(self, issue_id: Optional[str]) -> Optional[Dict]:
-        # TODO this could be done in a single atomic SELECT, but there is no
-        # foreign key relation between Issues and Evidence.
         if not issue_id:
             return None
         if not self.enabled:  # store not initialized
             return None
-        issue_data = None
         try:
-            issue_data = self.get_issue_from_db(issue_id, ISSUES_TABLE)
-            if issue_data and issue_data["source"] == "prometheus":
-                logging.debug("Getting alert %s from GroupedIssuesTable", issue_id)
-                # This issue will have the complete alert duration information
-                issue_data = self.get_issue_from_db(issue_id, GROUPED_ISSUES_TABLE)
-
+            issue_data = self._call_store("holmes_issue_v1", _issue_id=issue_id)
         except Exception:  # e.g. invalid id format
             logging.exception("Supabase error while retrieving issue data")
             return None
         if not issue_data:
             return None
-        evidence = (
-            self.client.table(EVIDENCE_TABLE)
-            .select("*")
-            .eq("issue_id", issue_id)
-            .not_.in_("enrichment_type", ENRICHMENT_BLACKLIST)
-            .execute()
-        )
-        relevant_evidence = self.extract_relevant_issues(evidence)
+        relevant_evidence = self.extract_relevant_issues(issue_data.get("evidence") or [])
         truncate_evidences_entities_if_necessary(relevant_evidence)
 
         issue_data["evidence"] = relevant_evidence
@@ -761,19 +759,12 @@ class SupabaseDal:
             return None
 
         try:
-            res = (
-                self.client.table(RUNBOOKS_TABLE)
-                .select("*")
-                .eq("account_id", self.account_id)
-                .eq("subject_type", "RunbookCatalog")
-                .eq("enabled", True)
-                .execute()
-            )
-            if not res.data:
+            rows = [row for row in self._runbooks("RunbookCatalog") if row.get("enabled")]
+            if not rows:
                 return None
 
             instructions = []
-            for row in res.data:
+            for row in rows:
                 id = row.get("runbook_id")
                 symptom = row.get("symptoms")
                 title = row.get("subject_name")
@@ -810,22 +801,18 @@ class SupabaseDal:
         if not self.enabled:
             return None
 
-        res = (
-            self.client.table(RUNBOOKS_TABLE)
-            .select("*")
-            .eq("account_id", self.account_id)
-            .eq("subject_type", "RunbookCatalog")
-            .eq("runbook_id", skill_id)
-            # Both catalog reads already skip disabled skills, so one was never offered to
-            # the model -- but its body stayed fetchable by id. NULL counts as disabled,
-            # matching what both catalogs do today.
-            .eq("enabled", True)
-            .execute()
-        )
-        if not res.data or len(res.data) != 1:
+        # Both catalog reads already skip disabled skills, so one was never offered to
+        # the model -- but its body stayed fetchable by id. NULL counts as disabled,
+        # matching what both catalogs do today.
+        rows = [
+            row
+            for row in self._runbooks("RunbookCatalog", runbook_id=skill_id)
+            if row.get("enabled")
+        ]
+        if len(rows) != 1:
             return None
 
-        row = res.data[0]
+        row = rows[0]
         return RobustaSkillInstruction(
             id=row.get("runbook_id"),
             # `or ""` -- an alert-only skill has NULL symptoms, and `symptom` is typed `str`,
@@ -897,10 +884,6 @@ class SupabaseDal:
     ) -> Optional[List[RobustaSkillInstruction]]:
         """List the given END USER's personal skills.
 
-        A plain table select: the RLS SELECT policy lets a row through for its owner OR for
-        the account's API-role user, and Holmes signs in as an AccountUsers row with
-        role = 'API'. Same mechanism the Conversations policies use.
-
         `user_id` MUST come from the request -- never self.user_id, which is Holmes's own
         service identity and identical on every request.
         """
@@ -908,22 +891,12 @@ class SupabaseDal:
             return None
 
         try:
-            res = (
-                self.client.table(RUNBOOKS_TABLE)
-                # Must name every column the loop below reads. `alerts` is load-bearing:
-                # without it the "neither symptom nor alerts" guard drops alert-only skills
-                # outright, and every surviving skill loads as "applies to all alerts".
-                .select("runbook_id, subject_name, symptoms, alerts, clusters, enabled")
-                .eq("account_id", self.account_id)
-                .eq("user_id", user_id)
-                .eq("subject_type", PERSONAL_RUNBOOK_CATALOG)
-                .execute()
-            )
-            if not res.data:
+            rows = self._runbooks(PERSONAL_RUNBOOK_CATALOG, user_id=user_id)
+            if not rows:
                 return None
 
             instructions = []
-            for row in res.data:
+            for row in rows:
                 id = row.get("runbook_id")
                 symptom = row.get("symptoms")
                 title = row.get("subject_name")
@@ -975,21 +948,17 @@ class SupabaseDal:
             return None
 
         try:
-            res = (
-                self.client.table(RUNBOOKS_TABLE)
-                .select("runbook_id, subject_name, symptoms, runbook, enabled")
-                .eq("account_id", self.account_id)
-                .eq("user_id", user_id)
-                .eq("runbook_id", skill_id)
-                .eq("subject_type", PERSONAL_RUNBOOK_CATALOG)
-                # See get_skill_content: a disabled skill must not be fetchable by id.
-                .eq("enabled", True)
-                .execute()
-            )
-            if not res.data:
+            rows = [
+                row
+                for row in self._runbooks(
+                    PERSONAL_RUNBOOK_CATALOG, runbook_id=skill_id, user_id=user_id
+                )
+                if row.get("enabled")
+            ]
+            if not rows:
                 return None
 
-            row = res.data[0] if isinstance(res.data, list) else res.data
+            row = rows[0]
             return RobustaSkillInstruction(
                 id=row.get("runbook_id"),
                 # See get_skill_content: an alert-only skill has NULL symptoms and an
@@ -1022,13 +991,7 @@ class SupabaseDal:
             return cached
         sizes: Any = {}
         try:
-            res = (
-                self.client.table(ACCOUNT_SETTINGS_TABLE)
-                .select("settings")
-                .eq("account_id", self.account_id)
-                .execute()
-            )
-            settings = (res.data[0].get("settings") or {}) if res.data else {}
+            settings = self._call_store("holmes_account_settings_v1") or {}
             sizes = settings.get("conversation_executors") or {}
         except Exception:
             logging.warning(
@@ -1055,17 +1018,7 @@ class SupabaseDal:
             return cached
 
         try:
-            res = (
-                self.client.table(ACCOUNT_SETTINGS_TABLE)
-                .select("settings")
-                .eq("account_id", self.account_id)
-                .execute()
-            )
-            if not res.data:
-                self.skill_hierarchy_cache["config"] = default
-                return default
-
-            settings = res.data[0].get("settings") or {}
+            settings = self._call_store("holmes_account_settings_v1") or {}
             raw_enabled = settings.get("skill_name_hierarchy_enabled", False)
             if isinstance(raw_enabled, bool):
                 enabled = raw_enabled
@@ -1104,17 +1057,10 @@ class SupabaseDal:
         if not self.enabled or not name:
             return None
 
-        res = (
-            self.client.table(RUNBOOKS_TABLE)
-            .select("runbook")
-            .eq("account_id", self.account_id)
-            .eq("subject_type", type)
-            .eq("subject_name", name)
-            .execute()
-        )
-        if res.data:
-            instructions = res.data[0].get("runbook").get("instructions")
-            documents_data = res.data[0].get("runbook").get("documents")
+        rows = self._runbooks(type, subject_name=name)
+        if rows:
+            instructions = rows[0].get("runbook").get("instructions")
+            documents_data = rows[0].get("runbook").get("documents")
             documents = []
 
             if documents_data:
@@ -1136,16 +1082,10 @@ class SupabaseDal:
             return None
 
         try:
-            res = (
-                self.client.table(RUNBOOKS_TABLE)
-                .select("runbook")
-                .eq("account_id", self.account_id)
-                .eq("subject_type", "Account")
-                .execute()
-            )
+            rows = self._runbooks("Account")
 
-            if res.data:
-                instructions = res.data[0].get("runbook").get("instructions")
+            if rows:
+                instructions = rows[0].get("runbook").get("instructions")
                 return Instructions(instructions=instructions)
         except Exception:
             logging.exception("Failed to fetch global instructions", exc_info=True)
@@ -1154,15 +1094,7 @@ class SupabaseDal:
 
     def create_session_token(self) -> str:
         token = str(uuid4())
-        self.client.table(SESSION_TOKENS_TABLE).insert(
-            {
-                "account_id": self.account_id,
-                "user_id": self.user_id,
-                "token": token,
-                "type": "HOLMES",
-            },
-            returning=ReturnMethod.minimal,  # must use this, because the user cannot read this table
-        ).execute()
+        self._call_store("holmes_create_session_token_v1", _token=token)
         return token
 
     @property
@@ -1190,20 +1122,8 @@ class SupabaseDal:
             )
             return
 
-        updated_at = datetime.now().isoformat()
         try:
-            (
-                self.client.table(HOLMES_STATUS_TABLE)
-                .upsert(
-                    {
-                        "account_id": self.account_id,
-                        "updated_at": updated_at,
-                        **holmes_status_data,
-                    },
-                    on_conflict="account_id, cluster_id",
-                )
-                .execute()
-            )
+            self._call_store("holmes_upsert_status_v1", _status=holmes_status_data)
         except Exception as error:
             logging.error(
                 f"Error happened during upserting holmes status: {error}", exc_info=True
@@ -1217,15 +1137,9 @@ class SupabaseDal:
         if not self.enabled:
             return None
         try:
-            res = (
-                self.client.table(HOLMES_STATUS_TABLE)
-                .select("metadata")
-                .eq("account_id", self.account_id)
-                .eq("cluster_id", cluster_name)
-                .limit(1)
-                .execute()
+            metadata = self._call_store(
+                "holmes_status_metadata_v1", _cluster=cluster_name
             )
-            metadata = res.data[0].get("metadata") if res.data else None
             # Written as a JSON string, so it is stored double-encoded.
             for _ in range(2):
                 if isinstance(metadata, str):
@@ -1246,21 +1160,10 @@ class SupabaseDal:
             )
             return
 
-        provided_toolset_names = [toolset["toolset_name"] for toolset in toolsets]
-
         try:
-            self.client.table(HOLMES_TOOLSET).upsert(
-                toolsets, on_conflict="account_id, cluster_id, toolset_name"
-            ).execute()
-
-            logging.info("Toolsets upserted successfully.")
-
-            self.client.table(HOLMES_TOOLSET).delete().eq(
-                "account_id", self.account_id
-            ).eq("cluster_id", cluster_name).not_.in_(
-                "toolset_name", provided_toolset_names
-            ).execute()
-
+            self._call_store(
+                "holmes_sync_toolsets_v1", _cluster=cluster_name, _toolsets=toolsets
+            )
             logging.info("Toolsets synchronized successfully.")
 
         except Exception as e:
@@ -1300,33 +1203,16 @@ class SupabaseDal:
             )
             return
 
-        provided_skill_names = [skill["skill_name"] for skill in skills]
-
         try:
-            if skills:
-                self.client.table(HOLMES_CUSTOM_SKILLS_TABLE).upsert(
-                    skills, on_conflict="account_id, cluster_id, skill_name"
-                ).execute()
-
+            self._call_store(
+                "holmes_sync_skills_v1", _cluster=cluster_name, _skills=skills, _prune=prune
+            )
             if not prune:
                 logging.info(
                     f"Upserted {len(skills)} custom skills; skipped pruning because at "
                     "least one skill source could not be read."
                 )
                 return
-
-            stale = (
-                self.client.table(HOLMES_CUSTOM_SKILLS_TABLE)
-                .delete()
-                .eq("account_id", self.account_id)
-                .eq("cluster_id", cluster_name)
-            )
-            # Only add the not-in filter when there is something to exclude. An empty list
-            # renders as `skill_name=not.in.()`, which PostgREST does not reliably accept --
-            # and semantically the empty case wants an unfiltered delete anyway.
-            if provided_skill_names:
-                stale = stale.not_.in_("skill_name", provided_skill_names)
-            stale.execute()
 
             logging.info(f"Synchronized {len(skills)} custom skills successfully.")
         except Exception as e:
@@ -1354,8 +1240,7 @@ class SupabaseDal:
                 key: getattr(stats, key, 0) or 0
                 for key in (RETRIES_KEY, WAIT_MS_KEY)
             }
-            self.client.table(HOLMES_USAGE_EVENTS_TABLE).insert({
-                "account_id": self.account_id,
+            self._call_store("holmes_record_usage_v1", _event={
                 "cluster_id": state.cluster_id or self.cluster,
                 "user_id": state.user_id,
                 "user_email": state.user_email,
@@ -1392,7 +1277,7 @@ class SupabaseDal:
                 "is_internal": state.is_internal,
                 "finish_reason": state.finish_reason,
                 "meta": {**(state.meta or {}), **retry_meta},
-            }).execute()
+            })
         except Exception:
             logging.exception("Failed to record usage event")
 
@@ -1412,16 +1297,7 @@ class SupabaseDal:
             return False
 
         try:
-            res = (
-                self.client.table("ScheduledPromptsDefinitions")
-                .select("id", count="exact")
-                .eq("account_id", self.account_id)
-                .limit(1)
-                .execute()
-            )
-
-            count = res.count if hasattr(res, "count") else 0
-            return count > 0
+            return bool(self._call_store("holmes_has_scheduled_prompts_v1"))
         except Exception:
             logging.exception(
                 "Supabase error while checking scheduled prompt definitions",
@@ -1471,19 +1347,8 @@ class SupabaseDal:
         status_str = status.value
 
         try:
-            update_data = {
-                "status": status_str,
-                "last_heartbeat_at": datetime.now().isoformat(),
-            }
-            if msg is not None:
-                update_data["msg"] = msg
-
-            (
-                self.client.table(SCHEDULED_PROMPTS_RUNS_TABLE)
-                .update(update_data)
-                .eq("id", run_id)
-                .eq("account_id", self.account_id)
-                .execute()
+            self._call_store(
+                "holmes_update_run_status_v1", _run_id=run_id, _status=status_str, _msg=msg
             )
 
             logging.debug(f"Updated run {run_id} status to {status}")
@@ -2044,29 +1909,25 @@ class SupabaseDal:
         if not user_id:
             return None
         try:
-            query = (
-                self.client.table(OAUTH_TOKENS_TABLE)
-                .select("*")
-                .eq("account_id", self.account_id)
-                .eq("provider_name", provider_name)
-                .eq("user_id", user_id)
+            rows = self._call_store(
+                "holmes_oauth_tokens_v1",
+                _signing_key_hash=None,
+                _provider_name=provider_name,
+                _user_id=user_id,
+                _cluster=None,
             )
-            res = query.order("updated_at", desc=True).execute()
-            if not res.data:
-                return None
             matched = None
-            # this logic could be simplified if we queried by signing_key_hash but it is deliberate to notify users on signing_key mismatches
-            for row in res.data:
+            # every signing key is read, to tell users about a mismatch
+            for row in rows or []:
                 stored_hash = row.get("signing_key_hash")
                 if stored_hash == signing_key_hash:
                     matched = row
-                else:
-                    if signing_key_hash:
-                        logging.warning(
-                            "DB token signing_key_hash mismatch (stored=%s, current=%s)",
-                            stored_hash[:12],
-                            signing_key_hash[:12],
-                        )
+                elif signing_key_hash:
+                    logging.warning(
+                        "DB token signing_key_hash mismatch (stored=%s, current=%s)",
+                        stored_hash[:12],
+                        signing_key_hash[:12],
+                    )
             return matched
         except Exception:
             logging.exception(
@@ -2091,20 +1952,15 @@ class SupabaseDal:
             )
             return False
         try:
-            row = {
-                "account_id": self.account_id,
-                "origin_cluster_id": self.cluster or "unknown",
-                "provider_name": provider_name,
-                "encrypted_token": encrypted_token,
-                "signing_key_hash": signing_key_hash,
-                "token_expiry": token_expiry,
-                "updated_at": "now()",
-                "user_id": user_id,
-            }
-            self.client.table(OAUTH_TOKENS_TABLE).upsert(
-                row,
-                on_conflict="account_id,provider_name,signing_key_hash,user_id",
-            ).execute()
+            self._call_store(
+                "holmes_upsert_oauth_token_v1",
+                _cluster=self.cluster or "unknown",
+                _provider_name=provider_name,
+                _encrypted_token=encrypted_token,
+                _signing_key_hash=signing_key_hash,
+                _token_expiry=token_expiry,
+                _user_id=user_id,
+            )
             return True
         except Exception:
             logging.exception(
@@ -2116,11 +1972,12 @@ class SupabaseDal:
         self, provider_name: str, user_id: str, signing_key_hash: str
     ) -> None:
         """Delete an OAuth token (e.g. after a 401 proves it's revoked)."""
-        self.client.table(OAUTH_TOKENS_TABLE).delete().eq(
-            "account_id", self.account_id
-        ).eq("provider_name", provider_name).eq("user_id", user_id).eq(
-            "signing_key_hash", signing_key_hash
-        ).execute()
+        self._call_store(
+            "holmes_delete_oauth_token_v1",
+            _provider_name=provider_name,
+            _user_id=user_id,
+            _signing_key_hash=signing_key_hash,
+        )
 
     def get_all_oauth_tokens_for_cluster(self, signing_key_hash: str) -> list[Dict]:
         """Get all OAuth tokens owned by this cluster that match the signing key.
@@ -2133,15 +1990,13 @@ class SupabaseDal:
         if not self.enabled:
             return []
         try:
-            res = (
-                self.client.table(OAUTH_TOKENS_TABLE)
-                .select("*")
-                .eq("account_id", self.account_id)
-                .eq("origin_cluster_id", self.cluster or "unknown")
-                .eq("signing_key_hash", signing_key_hash)
-                .execute()
-            )
-            return res.data or []
+            return self._call_store(
+                "holmes_oauth_tokens_v1",
+                _signing_key_hash=signing_key_hash,
+                _provider_name=None,
+                _user_id=None,
+                _cluster=self.cluster or "unknown",
+            ) or []
         except Exception:
             logging.exception("Error fetching OAuth tokens for cluster preload")
             return []
