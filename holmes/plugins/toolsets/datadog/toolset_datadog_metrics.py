@@ -427,10 +427,9 @@ class QueryMetrics(BaseDatadogMetricsTool):
                 error_msg = (
                     f"Datadog API error (status {e.status_code}): {e.response_text}"
                 )
-                if query_params:
-                    error_msg += (
-                        f"\nQuery: {query}\nTime range: {start_rfc} to {end_rfc}"
-                    )
+
+            if query_params:
+                error_msg += f"\nQuery: {query}\nTime range: {start_rfc} to {end_rfc}"
 
             return StructuredToolResult(
                 status=StructuredToolResultStatus.ERROR,

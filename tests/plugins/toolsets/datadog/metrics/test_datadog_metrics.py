@@ -6,12 +6,23 @@ import pytest
 from freezegun import freeze_time
 
 from holmes.core.tools import StructuredToolResultStatus
+from holmes.plugins.toolsets.datadog.datadog_api import MAX_RETRY_COUNT_ON_RATE_LIMIT
 from holmes.plugins.toolsets.datadog.toolset_datadog_metrics import (
     DatadogMetricsConfig,
     DatadogMetricsToolset,
 )
 from holmes.plugins.toolsets.utils import process_timestamps_to_int
 from tests.conftest import create_mock_tool_invoke_context
+
+
+def _assert_query_context(error: str, request_url: str) -> None:
+    sent = parse_qs(urlsplit(request_url).query)
+    start = datetime.fromtimestamp(int(sent["from"][0]), timezone.utc)
+    end = datetime.fromtimestamp(int(sent["to"][0]), timezone.utc)
+    assert f"Query: {sent['query'][0]}" in error
+    assert (
+        f"Time range: {start:%Y-%m-%dT%H:%M:%SZ} to {end:%Y-%m-%dT%H:%M:%SZ}" in error
+    )
 
 
 class TestDatadogMetricsToolset:
@@ -155,31 +166,48 @@ class TestDatadogMetricsToolset:
         resolve.assert_called_once()
         assert result.status == StructuredToolResultStatus.NO_DATA
         assert "no data" in result.error.lower()
-        assert "Query: nonexistent.metric{*}" in result.error
-        sent = parse_qs(urlsplit(responses.calls[0].request.url).query)
-        start = datetime.fromtimestamp(int(sent["from"][0]), timezone.utc)
-        end = datetime.fromtimestamp(int(sent["to"][0]), timezone.utc)
-        assert (
-            f"Time range: {start:%Y-%m-%dT%H:%M:%SZ} to {end:%Y-%m-%dT%H:%M:%SZ}"
-            in result.error
-        )
+        _assert_query_context(result.error, responses.calls[0].request.url)
 
-    def test_query_metrics_api_error_includes_effective_bounds(self, responses):
-        responses.get(
-            f"{self.config.api_url}/api/v1/query", status=400, body="Invalid query"
-        )
+    @pytest.mark.parametrize(
+        "status,body,expected_messages",
+        [
+            (400, "Invalid query", ["Invalid query"]),
+            (
+                403,
+                "Forbidden",
+                ["Permission denied", "metrics_read", "timeseries_query", "Forbidden"],
+            ),
+            (
+                429,
+                "Too many requests",
+                [
+                    "rate limit exceeded",
+                    f"{MAX_RETRY_COUNT_ON_RATE_LIMIT} retry attempts",
+                ],
+            ),
+        ],
+    )
+    def test_query_metrics_api_error_includes_effective_bounds(
+        self, responses, status, body, expected_messages
+    ):
+        responses.get(f"{self.config.api_url}/api/v1/query", status=status, body=body)
         params = {
             "query": "bad.metric{*}",
             "from_time": "-3600",
             "to_time": "2024-01-14T12:00:00+02:00",
         }
-        result = self.toolset.tools[1]._invoke(
-            params, context=create_mock_tool_invoke_context()
-        )
+        with patch("time.sleep"):
+            result = self.toolset.tools[1]._invoke(
+                params, context=create_mock_tool_invoke_context()
+            )
 
         assert result.status == StructuredToolResultStatus.ERROR
-        assert "Invalid query" in result.error
-        assert "Query: bad.metric{*}" in result.error
+        for message in expected_messages:
+            assert message in result.error
+        attempts = MAX_RETRY_COUNT_ON_RATE_LIMIT if status == 429 else 1
+        assert len(responses.calls) == attempts
+        for call in responses.calls:
+            _assert_query_context(result.error, call.request.url)
         assert (
             "Time range: 2024-01-14T09:00:00Z to 2024-01-14T10:00:00Z" in result.error
         )
