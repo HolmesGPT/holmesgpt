@@ -1,0 +1,125 @@
+# Model servers and a DCGM exporter, all running the shared inference metrics
+# stub (tests/llm/fixtures/shared/inference-metrics), so no real GPU is needed.
+# fraud-scorer fails at startup with a CUDA error. The exporter reports
+# Xid 79 (GPU fell off the bus) on GPU 2, which before_test maps to the
+# fraud-scorer pod. kyc-extractor runs normally on GPU 0.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-scorer
+  labels: {app: fraud-scorer, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: fraud-scorer}
+  template:
+    metadata:
+      labels: {app: fraud-scorer, app.kubernetes.io/component: inference}
+    spec:
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/fraud-mistral7b-k2w9p4", "--served-model-name", "fraud-mistral7b-k2w9p4",
+               "--max-model-len", "16384", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi, nvidia.com/gpu: 1}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: fraud-scorer-engine}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kyc-extractor
+  labels: {app: kyc-extractor, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: kyc-extractor}
+  template:
+    metadata:
+      labels: {app: kyc-extractor, app.kubernetes.io/component: inference}
+    spec:
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/kyc-qwen25-7b-v6r1z3", "--served-model-name", "kyc-qwen25-7b-v6r1z3",
+               "--max-model-len", "16384", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi, nvidia.com/gpu: 1}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: kyc-extractor-engine}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kyc-extractor
+  labels: {app: kyc-extractor}
+spec:
+  selector: {app: kyc-extractor}
+  ports:
+  - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nvidia-dcgm-exporter
+  labels: {app: nvidia-dcgm-exporter}
+spec:
+  selector:
+    matchLabels: {app: nvidia-dcgm-exporter}
+  template:
+    metadata:
+      labels: {app: nvidia-dcgm-exporter}
+    spec:
+      containers:
+      - name: nvidia-dcgm-exporter
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/dcgm/dcgm-exporter.py"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/dcgm/default-counters.json}
+        - name: NODE_NAME
+          valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+        ports:
+        - {name: metrics, containerPort: 9400}
+        readinessProbe:
+          httpGet: {path: /health, port: metrics}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - {name: counters, mountPath: /opt/dcgm, readOnly: true}
+      volumes:
+      - name: counters
+        secret: {secretName: nvidia-dcgm-exporter-config}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nvidia-dcgm-exporter
+  labels: {app: nvidia-dcgm-exporter}
+spec:
+  selector: {app: nvidia-dcgm-exporter}
+  ports:
+  - {name: metrics, port: 9400, targetPort: metrics}

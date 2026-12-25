@@ -1,0 +1,33 @@
+{
+  "port": 8000,
+  "log": {
+    "time_format": "%m-%d %H:%M:%S",
+    "startup": [
+      "INFO {ts} [__init__.py:216] Automatically detected platform cuda.",
+      "INFO {ts} [api_server.py:1839] vLLM API server version 0.11.0",
+      "INFO {ts} [utils.py:233] non-default args: {{'model': '/models/${SERVED_MODEL_NAME}', 'served_model_name': ['${SERVED_MODEL_NAME}'], 'max_model_len': 16384}}",
+      "INFO {ts} [model.py:547] Resolved architecture: MistralForCausalLM",
+      "INFO {ts} [model.py:1510] Using max model len 16384",
+      "INFO {ts} [core.py:77] Initializing a V1 LLM engine (v0.11.0) with config: model='/models/${SERVED_MODEL_NAME}', dtype=torch.bfloat16, tensor_parallel_size=1, device_config=cuda"
+    ],
+    "exit": {
+      "after_seconds": 4,
+      "code": 1,
+      "lines": [
+        "ERROR {ts} [core.py:708] EngineCore failed to start.",
+        "ERROR {ts} [core.py:708] Traceback (most recent call last):",
+        "ERROR {ts} [core.py:708]   File \"/usr/local/lib/python3.12/dist-packages/vllm/v1/engine/core.py\", line 699, in run_engine_core",
+        "ERROR {ts} [core.py:708]     engine_core = EngineCoreProc(*args, **kwargs)",
+        "ERROR {ts} [core.py:708]   File \"/usr/local/lib/python3.12/dist-packages/vllm/v1/worker/gpu_worker.py\", line 171, in init_device",
+        "ERROR {ts} [core.py:708]     torch.cuda.set_device(self.device)",
+        "ERROR {ts} [core.py:708]   File \"/usr/local/lib/python3.12/dist-packages/torch/cuda/__init__.py\", line 372, in _lazy_init",
+        "ERROR {ts} [core.py:708]     torch._C._cuda_init()",
+        "ERROR {ts} [core.py:708] RuntimeError: CUDA error: unknown error",
+        "ERROR {ts} [core.py:708] CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.",
+        "ERROR {ts} [core.py:708] For debugging consider passing CUDA_LAUNCH_BLOCKING=1",
+        "RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {{}}"
+      ]
+    }
+  },
+  "metrics": []
+}

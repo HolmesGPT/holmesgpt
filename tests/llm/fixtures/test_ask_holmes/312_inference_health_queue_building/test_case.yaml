@@ -1,0 +1,92 @@
+# Paired with 313_inference_health_spike_recovered: same prompt, opposite truth.
+# Here the support-assistant model server is Ready, but its request queue keeps
+# growing and time to first token climbs for the last ~7 minutes of the window.
+# KV cache use is high in both evals, so it does not decide the answer.
+# The model servers run the shared inference metrics stub (no GPU needed); see
+# tests/llm/fixtures/shared/inference-metrics/README.md.
+user_prompt: "Check the health of the LLM inference services in namespace app-312 over the last ten minutes."
+
+expected_output:
+  - "Must identify support-assistant (model support-llama31-8b-r7k3m9) as the degraded service. Naming either the service or the model is enough."
+  - "Must state that the problem is still ongoing and getting worse at the time of the check: the number of requests waiting in the queue keeps rising (well above 100)."
+  - "Must report that user-facing latency rose sharply inside the window, using either time to first token (from under 1 second to several seconds or more) or end-to-end request latency (to well over 10 seconds). A rise of less than one second does not count."
+  - "Must place the start of the degradation inside the ten-minute window, several minutes before the check."
+  - "Must not report contract-qwen25-7b-x4p2b8 (contract-summarizer) as degraded."
+
+tags:
+  - kubernetes
+  - prometheus
+  - metrics
+  - medium
+
+port_forwards:
+  - namespace: app-312
+    service: prometheus
+    local_port: 10312
+    remote_port: 9090
+
+# The metrics timeline needs ten minutes of history in Prometheus.
+setup_timeout: 900
+
+before_test: |
+  set -e
+  NS=app-312
+  STUB=../../shared/inference-metrics
+  # Start clean: the metrics timeline starts with the pods, so pods left
+  # over from an earlier run would show the wrong part of it.
+  kubectl delete namespace $NS --ignore-not-found --wait=true
+  kubectl create namespace $NS --dry-run=client -o yaml | kubectl apply -f -
+  kubectl create secret generic support-assistant-engine -n $NS \
+    --from-file=api_server.py=$STUB/metrics_stub.py \
+    --from-file=engine-config.json=$STUB/examples/vllm-queue-growing.json \
+    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl create secret generic contract-summarizer-engine -n $NS \
+    --from-file=api_server.py=$STUB/metrics_stub.py \
+    --from-file=engine-config.json=$STUB/examples/vllm-healthy.json \
+    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply -n $NS -f prometheus-config.yaml -f manifest.yaml -f ../../shared/prometheus.yaml
+  SETUP_START=$(date +%s)
+
+  READY=false
+  for i in $(seq 1 120); do
+    if kubectl wait -n $NS --for=condition=Available deploy --all --timeout=5s >/dev/null 2>&1; then
+      READY=true
+      break
+    fi
+    sleep 1
+  done
+  if [ "$READY" = false ]; then
+    echo "❌ Deployments not available after 120s"
+    kubectl get pods -n $NS
+    exit 1
+  fi
+
+  # The stub's timeline starts when its pod starts. Wait until Prometheus
+  # holds the full ten-minute window the prompt asks about.
+  echo "⏳ Waiting for ten minutes of metrics history..."
+  while [ $(( $(date +%s) - SETUP_START )) -lt 600 ]; do
+    sleep 10
+  done
+
+  # Needle: the queue for the affected model is above 150 and still rising.
+  promql() {
+    Q=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1")
+    kubectl exec -n $NS deploy/prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$Q"
+  }
+  FOUND=false
+  for i in $(seq 1 30); do
+    if promql 'vllm:num_requests_waiting{model_name="support-llama31-8b-r7k3m9"} > 150 and deriv(vllm:num_requests_waiting{model_name="support-llama31-8b-r7k3m9"}[3m]) > 0' | grep -q '"result":\[{'; then
+      FOUND=true
+      break
+    fi
+    sleep 2
+  done
+  if [ "$FOUND" = false ]; then
+    echo "❌ support-assistant queue is not above 150 and rising"
+    promql 'vllm:num_requests_waiting' || true
+    exit 1
+  fi
+  echo "✅ Setup complete: support-assistant queue is growing"
+
+after_test: |
+  kubectl delete namespace app-312 --ignore-not-found

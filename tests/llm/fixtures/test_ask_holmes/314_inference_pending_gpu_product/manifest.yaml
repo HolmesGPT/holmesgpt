@@ -1,0 +1,76 @@
+# Two vLLM-compatible model servers that run the shared inference metrics stub
+# (tests/llm/fixtures/shared/inference-metrics), so no real GPU is needed.
+# before_test gives the KIND node 4 fake nvidia.com/gpu and GPU feature
+# discovery labels for an A100 node. search-reranker selects that product and
+# runs. underwriting-assistant selects H100, which no node has, so it stays
+# Pending even though GPUs are free.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: underwriting-assistant
+  labels: {app: underwriting-assistant, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: underwriting-assistant}
+  template:
+    metadata:
+      labels: {app: underwriting-assistant, app.kubernetes.io/component: inference}
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/uw-llama31-70b-q8d4v2", "--served-model-name", "uw-llama31-70b-q8d4v2",
+               "--max-model-len", "32768", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi, nvidia.com/gpu: 1}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: underwriting-assistant-engine}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search-reranker
+  labels: {app: search-reranker, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: search-reranker}
+  template:
+    metadata:
+      labels: {app: search-reranker, app.kubernetes.io/component: inference}
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.product: NVIDIA-A100-SXM4-80GB
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/rerank-qwen25-7b-m5j8t1", "--served-model-name", "rerank-qwen25-7b-m5j8t1",
+               "--max-model-len", "8192", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi, nvidia.com/gpu: 1}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: search-reranker-engine}
