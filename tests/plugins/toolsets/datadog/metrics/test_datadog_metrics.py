@@ -1,10 +1,16 @@
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from freezegun import freeze_time
 
 from holmes.core.tools import StructuredToolResultStatus
 from holmes.plugins.toolsets.datadog.toolset_datadog_metrics import (
     DatadogMetricsConfig,
     DatadogMetricsToolset,
 )
+from holmes.plugins.toolsets.utils import process_timestamps_to_int
 from tests.conftest import create_mock_tool_invoke_context
 
 
@@ -13,7 +19,7 @@ class TestDatadogMetricsToolset:
         self.config = DatadogMetricsConfig(
             api_key="test-api-key",
             app_key="test-app-key",
-            api_url="https://api.datadoghq.com",
+            api_url="https://datadog.invalid",
             default_limit=1000,
             timeout_seconds=60,
         )
@@ -106,6 +112,8 @@ class TestDatadogMetricsToolset:
         result = tool._invoke(params, context=create_mock_tool_invoke_context())
 
         assert result.status == StructuredToolResultStatus.SUCCESS
+        assert result.data["start"] == "2021-01-01T00:00:00Z"
+        assert result.data["end"] == "2021-01-01T01:00:00Z"
         # Check that the metric name appears in the structured data
         assert result.data["query"] == "system.cpu.user{host:test-host}"
         assert (
@@ -116,21 +124,65 @@ class TestDatadogMetricsToolset:
         assert "/api/v1/query" in call_args[0][0]
         assert call_args[1]["params"]["query"] == "system.cpu.user{host:test-host}"
 
-    @patch("holmes.plugins.toolsets.datadog.datadog_api.requests.get")
-    def test_query_metrics_no_data(self, mock_get):
-        response = Mock()
-        response.status_code = 200
-        response.json.return_value = {"series": []}
-        mock_get.return_value = response
-
-        params = {
-            "query": "nonexistent.metric{*}",
-        }
+    @pytest.mark.parametrize(
+        "bounds",
+        [
+            {"from_time": "now-1d", "to_time": "now-2d"},
+            {"from_time": "2024-01-14T00:00:00Z", "to_time": "2024-01-13T00:00:00Z"},
+            {"from_time": "2024-01-14T00:00:00Z", "to_time": "-86400"},
+            {"from_time": "-3600", "to_time": "2024-01-14T00:00:00Z"},
+            {"from_time": "-3600"},
+            {"to_time": "2024-01-14T00:00:00Z"},
+            {},
+        ],
+    )
+    @freeze_time("2024-01-15T00:00:00Z")
+    def test_query_metrics_no_data(self, responses, bounds):
+        responses.get(f"{self.config.api_url}/api/v1/query", json={"series": []})
+        params = {"query": "nonexistent.metric{*}", **bounds}
         tool = self.toolset.tools[1]
-        result = tool._invoke(params, context=create_mock_tool_invoke_context())
 
+        with patch(
+            "holmes.plugins.toolsets.datadog.toolset_datadog_metrics."
+            "process_timestamps_to_int",
+            wraps=process_timestamps_to_int,
+        ) as resolve:
+            if bounds.get("from_time") == "now-1d":
+                # The now-<duration> syntax is handled by the parser in #2855.
+                resolve.return_value = (1705104000, 1705190400)
+            result = tool._invoke(params, context=create_mock_tool_invoke_context())
+
+        resolve.assert_called_once()
         assert result.status == StructuredToolResultStatus.NO_DATA
         assert "no data" in result.error.lower()
+        assert "Query: nonexistent.metric{*}" in result.error
+        sent = parse_qs(urlsplit(responses.calls[0].request.url).query)
+        start = datetime.fromtimestamp(int(sent["from"][0]), timezone.utc)
+        end = datetime.fromtimestamp(int(sent["to"][0]), timezone.utc)
+        assert (
+            f"Time range: {start:%Y-%m-%dT%H:%M:%SZ} to {end:%Y-%m-%dT%H:%M:%SZ}"
+            in result.error
+        )
+
+    def test_query_metrics_api_error_includes_effective_bounds(self, responses):
+        responses.get(
+            f"{self.config.api_url}/api/v1/query", status=400, body="Invalid query"
+        )
+        params = {
+            "query": "bad.metric{*}",
+            "from_time": "-3600",
+            "to_time": "2024-01-14T12:00:00+02:00",
+        }
+        result = self.toolset.tools[1]._invoke(
+            params, context=create_mock_tool_invoke_context()
+        )
+
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "Invalid query" in result.error
+        assert "Query: bad.metric{*}" in result.error
+        assert (
+            "Time range: 2024-01-14T09:00:00Z to 2024-01-14T10:00:00Z" in result.error
+        )
 
     @patch("holmes.plugins.toolsets.datadog.datadog_api.requests.get")
     def test_get_metric_metadata(self, mock_get):
