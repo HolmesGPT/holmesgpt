@@ -188,7 +188,7 @@ cli: |
 
     1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
     2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
-    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)). Every pod that runs as that account gets the role, so if Holmes runs as `default`, first create a dedicated service account with the Kubernetes permissions Holmes needs, set `customServiceAccountName` to it and upgrade the chart. Then run: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
+    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)); every pod that runs as that account gets the role: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
     4. If Holmes used IRSA, remove the `eks.amazonaws.com/role-arn` annotation from its service account (upgrade the chart if you set the annotation in the values).
     5. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
