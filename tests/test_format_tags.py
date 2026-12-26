@@ -1,6 +1,12 @@
+import logging
+
 import pytest
 
-from holmes.utils.tags import format_tags_in_string, parse_messages_tags
+from holmes.utils.tags import (
+    MAX_LOGGED_TAG_CHARS,
+    format_tags_in_string,
+    parse_messages_tags,
+)
 
 
 @pytest.mark.parametrize(
@@ -88,3 +94,32 @@ def test_parse_message_tags_multimodal_image_only():
     messages = [{"role": "user", "content": original_content}]
     result = parse_messages_tags(messages)
     assert result[0]["content"] is original_content
+
+
+def test_malformed_tags_are_logged_alone_and_kept(caplog):
+    prompt = (
+        'surrounding-text on << { "type": "node", "name": "n1" } >>, '
+        '<< { "name": "x" } >> and << { not json } >>?'
+    )
+    with caplog.at_level(logging.WARNING):
+        result = format_tags_in_string(prompt)
+    assert result == (
+        'surrounding-text on node n1, << { "name": "x" } >> and << { not json } >>?'
+    )
+    assert '{ "name": "x" }' in caplog.text
+    assert "{ not json }" in caplog.text
+    assert "surrounding-text" not in caplog.text
+
+
+def test_long_malformed_tag_is_cut_in_the_log(caplog):
+    prompt = f"<< {'x' * MAX_LOGGED_TAG_CHARS} tag-end >>"
+    with caplog.at_level(logging.WARNING):
+        assert format_tags_in_string(prompt) == prompt
+    assert "Failed to parse tag" in caplog.text
+    assert "tag-end" not in caplog.text
+
+
+@pytest.mark.parametrize("text", [None, 5])
+def test_text_block_without_string_text_is_kept(text):
+    messages = [{"role": "user", "content": [{"type": "text", "text": text}]}]
+    assert parse_messages_tags(messages) == messages

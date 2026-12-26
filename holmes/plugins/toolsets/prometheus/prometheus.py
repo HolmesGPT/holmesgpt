@@ -2018,7 +2018,7 @@ class PrometheusToolset(Toolset):
         super().__init__(
             name="prometheus/metrics",
             description="Prometheus integration to fetch metadata and execute PromQL queries",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/prometheus/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/prometheus/",
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/prometheus.svg",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[

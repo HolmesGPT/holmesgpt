@@ -12,6 +12,9 @@ The Kubernetes Remediation MCP server is what lets Holmes **act on your cluster*
 
 It runs **alongside** your existing [built-in Kubernetes toolset](kubernetes.md) (which already covers `get`/`describe`/`logs`), extending Holmes from read-only investigation to investigation **and** remediation — with every mutating action gated behind human approval.
 
+!!! note "This cluster only"
+    The server runs in the cluster where the Holmes agent is deployed and reads and acts on only that cluster. Once you set `expose_remotely: true` on the `kubernetes_remediation` entry under `mcp_servers`, other clusters can call its tools that need no approval through [Cross-Cluster Tools](../cross-cluster-tools.md). Tools listed in the entry's `approval_required_tools` need approval and are never offered to them. The chart fills that list from its `approvalRequiredTools` value, `run_kubectl_command` by default. For the CLI, the entry in the CLI tab below sets it.
+
 !!! info "What this adds over the built-in Kubernetes toolset"
 
     | Capability | Built-in | + Remediation MCP |
@@ -26,7 +29,7 @@ It runs **alongside** your existing [built-in Kubernetes toolset](kubernetes.md)
 | Tool | Mutating | Approval | What it does |
 |------|----------|----------|--------------|
 | `read_file_from_container` | No | Auto | Read a single file from inside a running container, under the configured allow roots. Secret/token mounts, credential files and `/proc`, `/sys`, `/dev` are always refused. |
-| `run_preapproved_kubectl_command` | No | Auto | Run a read-only diagnostic command from the allowlist (`ps`/`top`/`df`/`ls`/`netstat`/`ss` via exec). |
+| `run_preapproved_kubectl_exec_command` | No | Auto | Run a diagnostic binary from the allowlist (`ps`/`top`/`df`/`ls`/`netstat`/`ss`/`nvidia-smi`/`dmesg`) inside a running container ([details](#exec-argument-allowlists)). |
 | `run_preapproved_diagnostic_image` | No | Auto | Launch a short-lived pod from a pre-approved troubleshooting image (netshoot/busybox/curl), capture output, auto-delete. By default probe targets are restricted to in-cluster destinations, and cloud metadata is refused for as long as the target policy is enabled ([details](#diagnostic-pod-target-policy)). |
 | `run_gpu_node_diagnostics` | No | Auto | Run named GPU/driver checks on a node — nvidia-smi state, throttling, ECC, dmesg XID errors, driver version mismatch, PCIe link, optional DCGM ([details](#gpu-node-diagnostics)). |
 | `get_remediation_mcp_config` | No | Auto | Return the live effective policy for debugging. |
@@ -147,7 +150,7 @@ cli: |
         serviceAccountName: k8s-remediation-mcp-sa
         containers:
         - name: k8s-remediation-mcp
-          image: us-central1-docker.pkg.dev/genuine-flight-317411/mcp/kubernetes-remediation-mcp:1.5.1
+          image: us-central1-docker.pkg.dev/genuine-flight-317411/mcp/kubernetes-remediation-mcp:1.6.0
           imagePullPolicy: IfNotPresent
           ports:
           - containerPort: 8000
@@ -237,7 +240,7 @@ cli: |
         - "run_kubectl_command"
   ```
 
-  Only the mutating fallback (`run_kubectl_command`) is listed under `approval_required_tools`, so it requires confirmation before execution. The four read-only tools run immediately.
+  Only the mutating fallback (`run_kubectl_command`) is listed under `approval_required_tools`, so it requires confirmation before execution. The other tools run immediately.
 
   In a new shell, set the token again from the secret:
 
@@ -255,7 +258,7 @@ cli: |
 
 !!! warning "Requires MCP server image 1.3.0 or newer"
 
-Holmes can debug GPU nodes with `run_gpu_node_diagnostics` (server >= 1.3.0): it launches a short-lived pod pinned to the node and runs the **node's own binaries** through a read-only host-filesystem mount — nvidia-smi, dmesg, lspci, journalctl; no GPU is allocated and no GPU-specific image is pulled, so it works even on fully-utilized or cordoned nodes. The caller picks checks by name only (`overview`, `details`, `throttling`, `utilization_samples`, `ecc`, `page_retirement`, `row_remapper`, `compute_processes`, `kernel_gpu_errors`, `kernel_log_journal`, `driver_info`, `pci`, `pci_link`, `fabric_manager`, `gpu_device_holders`, `process_info`, `dcgm_*`) — every command is fixed in the server, which is why the tool is auto-approved.
+Holmes can debug GPU nodes with `run_gpu_node_diagnostics` (server >= 1.3.0): it launches a short-lived pod pinned to the node and runs the **node's own binaries** through a read-only host-filesystem mount — nvidia-smi, dmesg, lspci, journalctl; no GPU is allocated and no GPU-specific image is pulled, so it works even on fully-utilized or cordoned nodes. The caller picks checks by name only (`overview`, `details`, `throttling`, `utilization_samples`, `ecc`, `page_retirement`, `row_remapper`, `compute_processes`, `nvlink_status`, `kernel_gpu_errors`, `kernel_log_journal`, `driver_info`, `pci`, `pci_link`, `fabric_manager`, `fabric_manager_log`, `kubelet_journal`, `containerd_journal`, `crictl`, `ib`, `gpu_device_holders`, `process_info`, `dcgm_*`; `nvlink_status`, `fabric_manager_log`, `kubelet_journal`, `containerd_journal`, `crictl` and `ib` need server >= 1.5.0) — every command is fixed in the server, which is why the tool is auto-approved.
 
 It is **off by default** — enable it via `gpuDiagnosticsEnabled`:
 
@@ -276,7 +279,7 @@ holmes ask "Training jobs on node gpu-worker-3 are slow - check the GPUs for thr
 
 ## Exec argument allowlists
 
-`run_preapproved_kubectl_exec_command` runs these binaries inside the target container without approval; `ps`, `nvidia-smi` and `dmesg` only with allowed arguments (`nvidia-smi` and `dmesg` need server >= 1.5.0). Any other argument is refused before execution and falls back to the approval-gated `run_kubectl_command`. You decide which binaries and arguments run without approval; Holmes can never run an argument outside what you configured.
+`run_preapproved_kubectl_exec_command` runs these binaries inside the target container without approval; `ps`, `nvidia-smi` and `dmesg` only with allowed arguments (`nvidia-smi` and `dmesg` need server >= 1.5.0). The Helm chart allows `nvidia-smi` and `dmesg` by default; on a server you deploy yourself, set their argument patterns in the `KUBECTL_PREAPPROVED_EXEC_ARGV_ALLOWLISTS` environment variable, a JSON map of binary to regex. Any other argument is refused before execution and falls back to the approval-gated `run_kubectl_command`. You decide which binaries and arguments run without approval; Holmes can never run an argument outside what you configured.
 
 | Binary | Allowed forms |
 |--------|---------------|
@@ -308,7 +311,7 @@ All policy lives in the MCP server; Holmes only maps tool name → approval.
 |---------|-------------|
 | **Tool separation** | Read-only tools auto-approve; only `run_kubectl_command` (mutations) requires human approval |
 | **Path policy** | `read_file_from_container` checks the literal path, resolves it in-container with `readlink -f`, re-checks the canonical target and reads that target. Secret/token mounts (`/var/run/secrets`, `/run/secrets`, `/var/secrets`, `/etc/secrets`, `/vault/secrets`, ...), credential files (`.aws`, `.config/gcloud`, `.kube`, `.ssh`, `.env`, `*credentials*`, `*.pem`, `*.key`, `id_rsa*`, ...) and the `/proc`, `/sys`, `/dev` pseudo-filesystems are always denied regardless of configuration. A path that cannot be canonicalized (image without `readlink`) is refused (server >= 1.4.0) |
-| **Command allowlist** | `run_preapproved_kubectl_command` only runs the read-only diagnostics allowlist |
+| **Binary allowlist** | `run_preapproved_kubectl_exec_command` only runs binaries on the diagnostics allowlist |
 | **Exec argument allowlist** | `nvidia-smi`, `dmesg` and custom binaries run only with allowlisted arguments — see [Exec argument allowlists](#exec-argument-allowlists) |
 | **Image allowlist** | `run_preapproved_diagnostic_image` only launches pre-approved, pinned troubleshooting images |
 | **Diagnostic target policy** | With the defaults, `run_preapproved_diagnostic_image` probes are restricted to in-cluster targets; cloud-metadata/link-local addresses are refused and cannot be re-enabled by config while the policy is on. `diagnosticAllowExternalTargets: true` permits external targets, and `diagnosticTargetPolicyEnabled: false` removes the whole layer — see [Diagnostic-pod target policy](#diagnostic-pod-target-policy) |
@@ -362,7 +365,7 @@ increase `mcpAddons.auth.rotation`.
 
     The `config` keys in this section are read by the MCP server, not by Holmes.
     On an older image they are passed through and ignored, and probe targets are
-    unrestricted. The Helm chart pins 1.4.0 by default.
+    unrestricted. The Helm chart pins 1.6.0 by default.
 
 `run_preapproved_diagnostic_image` is auto-approved, and the images it launches
 are network-probing tools (`curl`, `dig`, `wget`, `tcpdump`). The image allowlist
@@ -509,8 +512,7 @@ Otherwise, in order of preference:
 | Helm value (`config.*`) | Default | Purpose |
 |-------------------------|---------|---------|
 | `allowedCommands` | `edit,patch,delete,scale,rollout,cordon,uncordon,drain,taint,label,annotate,run,exec` | Hard verb allowlist for `run_kubectl_command` |
-| `dangerousFlags` | `--kubeconfig,--context,--cluster,--user,--token,--as,--as-group,--as-uid` | Blocked flags |
-| `preapprovedCommands` | `exec * -- ps*,...,exec * -- ss*` | `run_preapproved_kubectl_command` allowlist |
+| `dangerousFlags` | `--kubeconfig,--context,--cluster,--user,--token,--as,--as-group,--as-uid` | Flags to block, on top of the server's built-in list |
 | `diagnosticImages` | `nicolaka/netshoot:v0.13,busybox:1.37.0,curlimages/curl:8.11.1` | `run_preapproved_diagnostic_image` allowlist |
 | `preapprovedExecDisabledBinaries` | `""` | built-in exec binaries to stop auto-approving ([details](#exec-argument-allowlists)) |
 | `preapprovedExecArgvAllowlists` | `nvidia-smi` and `dmesg` forms | auto-approved exec binaries, binary → argument regex ([details](#exec-argument-allowlists)) |
@@ -522,6 +524,9 @@ Otherwise, in order of preference:
 | `fileReadRequireCanonicalization` | `true` | refuse reads the container cannot resolve with `readlink -f` (server >= 1.4.0); `false` restores fail-open |
 | `allowArbitraryKubectlCommands` | `true` | enable the approval-gated fallback |
 | `timeout` | `60` | per-command timeout (s) |
+| `logLevel` | `INFO` | server log level |
+| `gpuDiagnosticsEnabled` | `false` | enable `run_gpu_node_diagnostics` ([details](#gpu-node-diagnostics)) |
+| `dcgmEnabled` | `false` | enable the `dcgm_*` GPU checks |
 
 ## Common Use Cases
 

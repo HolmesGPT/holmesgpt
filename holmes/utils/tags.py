@@ -6,6 +6,9 @@ from typing import Any, Optional, Union
 
 from typing_extensions import Dict, List
 
+# The user message around a tag is not logged; the tag itself is cut to this length.
+MAX_LOGGED_TAG_CHARS = 200
+
 
 def stringify_tag(tag: Dict[str, str]) -> Optional[str]:
     """
@@ -50,23 +53,18 @@ def format_tags_in_string(user_prompt: str) -> str:
         'how many pods are running on << { "type": "node", "name": "my-node" } >>?'
             -> 'how many pods are running on node my-node?'
     """
-    try:
-        pattern = r"<<(.*?)>>"
 
-        def replace_match(match):
-            try:
-                json_str = match.group(1)
-                json_obj = json.loads(json_str)
-                formatted = stringify_tag(json_obj)
-                return formatted if formatted else match.group(0)
-            except (json.JSONDecodeError, AttributeError):
-                logging.warning(f"Failed to parse tag in string: {user_prompt}")
-                return match.group(0)
+    def replace_match(match):
+        try:
+            formatted = stringify_tag(json.loads(match.group(1)))
+            return formatted if formatted else match.group(0)
+        except Exception as e:
+            logging.warning(
+                f"Failed to parse tag {match.group(0)[:MAX_LOGGED_TAG_CHARS]!r}: {e!r}"
+            )
+            return match.group(0)
 
-        return re.sub(pattern, replace_match, user_prompt)
-    except Exception:
-        logging.warning(f"Failed to parse string: {user_prompt}")
-        return user_prompt
+    return re.sub(r"<<(.*?)>>", replace_match, user_prompt)
 
 
 def _format_content_tags(
@@ -84,8 +82,13 @@ def _format_content_tags(
         formatted = []
         changed = False
         for block in content:
-            if isinstance(block, dict) and block.get("type") == "text":
-                original_text = block.get("text", "")
+            # A client can send a text block whose text is not a string.
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "text"
+                and isinstance(block.get("text"), str)
+            ):
+                original_text = block["text"]
                 new_text = format_tags_in_string(original_text)
                 if new_text != original_text:
                     formatted.append({**block, "text": new_text})
@@ -117,9 +120,6 @@ def parse_messages_tags(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
                 formatted_message = deepcopy(message)
                 formatted_message["content"] = formatted_content
                 formatted_messages.append(formatted_message)
-                logging.debug(
-                    f"Message with tags '{original_content}' formatted to '{formatted_message}'"
-                )
             else:
                 formatted_messages.append(message)
 

@@ -465,7 +465,7 @@ class InternetToolset(InternetBaseToolset):
             tools=[
                 FetchWebpage(self),
             ],
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/internet/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/internet/",
             tags=[
                 ToolsetTag.CORE,
             ],
