@@ -78,8 +78,10 @@ Run HolmesGPT from your terminal as a standalone CLI tool.
       -v ~/.aws:/root/.aws \
       -v ~/.config/gcloud:/root/.config/gcloud \
       -v $HOME/.kube/config:/root/.kube/config \
-      us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes ask "what pods are unhealthy and why?"
+      us-central1-docker.pkg.dev/genuine-flight-317411/public-releases/holmes:0.51.0 ask "what pods are unhealthy and why?"
     ```
+
+    > **Note:** Replace `0.51.0` with the latest version from the [releases page](https://github.com/HolmesGPT/holmesgpt/releases).
 
     > **Note:** Use `-e` flags to pass API keys for your provider (e.g., `-e ANTHROPIC_API_KEY`, `-e GEMINI_API_KEY`). See [Environment Variables Reference](../reference/environment-variables.md) for the complete list.
 
