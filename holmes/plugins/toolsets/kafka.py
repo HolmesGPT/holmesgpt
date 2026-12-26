@@ -1367,7 +1367,7 @@ class KafkaToolset(Toolset):
             name="kafka/admin",
             description="Fetches metadata from multiple Kafka clusters",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/kafka/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/kafka/",
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/kafka.svg",
             tags=[ToolsetTag.CORE],
             tools=[

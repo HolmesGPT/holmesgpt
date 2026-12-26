@@ -63,7 +63,7 @@ class TestCheckOomAndAppendHint:
         assert result.startswith("[OOM]")  # Hint comes first
         assert "NOT an error" in result  # Emphasizes this is by design
         assert (
-            "https://holmesgpt.dev/data-sources/tool-execution-safety/#when-to-raise-the-limit"
+            "https://holmesgpt.dev/latest/data-sources/tool-execution-safety/#when-to-raise-the-limit"
             in result
         )  # Includes docs link
 
@@ -87,7 +87,7 @@ class TestCheckOomAndAppendHint:
         assert any(
             "TOOL_MEMORY_LIMIT_MB" in r.message
             and f"currently {TOOL_MEMORY_LIMIT_MB} MB" in r.message
-            and "https://holmesgpt.dev/data-sources/tool-execution-safety/#when-to-raise-the-limit"
+            and "https://holmesgpt.dev/latest/data-sources/tool-execution-safety/#when-to-raise-the-limit"
             in r.message
             for r in caplog.records
         )

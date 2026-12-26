@@ -400,7 +400,7 @@ class ConnectivityCheckToolset(Toolset):
                 ToolsetTag.CORE,
             ],
             enabled=True,
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/connectivity-check/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/connectivity-check/",
         )
 
     def prerequisites_callable(self, config: Dict[str, Any]) -> Tuple[bool, str]:

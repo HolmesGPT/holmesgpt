@@ -179,7 +179,7 @@ The `ENABLED_PROMPTS` env var accepts a comma-separated list of section keys (e.
 | `intro`                   | System   | Introduction and identity                   |
 | `ask_user`                | System   | Instructions for asking clarifying questions |
 | `todowrite_instructions`  | System   | TodoWrite planning tool instructions (disabled by default) |
-| `ai_safety`               | System   | Safety guidelines (disabled by default)      |
+| `ai_safety`               | System   | Safety guidelines                            |
 | `toolset_instructions`    | System   | Tool definitions and usage instructions      |
 | `permission_errors`       | System   | Permission error handling guidance           |
 | `general_instructions`    | System   | General investigation instructions           |
@@ -733,7 +733,7 @@ Streaming endpoints (e.g., `/api/chat` with `stream: true`) emit Server-Sent Eve
 
 ### Metadata Object Reference
 
-Many events include a `metadata` object that provides detailed information about token usage, context window limits, and message truncation. This section describes the complete structure of the metadata object.
+Many events include a `metadata` object that provides detailed information about token usage and context window limits. This section describes those fields.
 
 #### Token Usage Information
 
@@ -770,47 +770,15 @@ Many events include a `metadata` object that provides detailed information about
 
 - `tokens` (object): HolmesGPT's detailed token count breakdown by message role
   - `total_tokens` (integer): Total tokens in the conversation
-  - `tools_tokens` (integer): Tokens used by tool definitions
+  - `tools_tokens` (integer): Tokens in tool results
   - `system_tokens` (integer): Tokens in system messages
   - `user_tokens` (integer): Tokens in user messages
-  - `tools_to_call_tokens` (integer): Tokens used for tool call requests from the assistant
-  - `assistant_tokens` (integer): Tokens in assistant messages (excluding tool calls)
+  - `tools_to_call_tokens` (integer): Tokens used by tool definitions
+  - `assistant_tokens` (integer): Tokens in assistant messages
   - `other_tokens` (integer): Tokens from other message types
 
 - `max_tokens` (integer): Maximum context window size for the model
 - `max_output_tokens` (integer): Maximum tokens reserved for model output
-
-#### Truncation Information
-
-When messages are truncated to fit within context limits, the metadata includes truncation details:
-
-**Structure:**
-```json
-{
-  "metadata": {
-    "truncations": [
-      {
-        "tool_call_id": "call_abc123",
-        "start_index": 0,
-        "end_index": 5000,
-        "tool_name": "kubectl_logs",
-        "original_token_count": 15000
-      }
-    ]
-  }
-}
-```
-
-**Fields:**
-
-- `truncations` (array): List of truncated tool results
-  - `tool_call_id` (string): ID of the truncated tool call
-  - `start_index` (integer): Character index where truncation starts (always 0)
-  - `end_index` (integer): Character index where content was cut off
-  - `tool_name` (string): Name of the tool whose output was truncated
-  - `original_token_count` (integer): Original token count before truncation
-
-Truncated content will include a `[TRUNCATED]` marker at the end.
 
 ---
 
@@ -823,7 +791,7 @@ Emitted when the AI begins executing a tool. This event is sent before the tool 
 **Payload:**
 ```json
 {
-  "tool_name": "kubectl_describe",
+  "tool_name": "bash",
   "id": "call_abc123"
 }
 ```
@@ -845,12 +813,14 @@ Emitted when a tool execution completes. Contains the tool's output and metadata
   "tool_call_id": "call_abc123",
   "role": "tool",
   "description": "kubectl describe pod my-pod -n default",
-  "name": "kubectl_describe",
+  "tool_name": "bash",
+  "toolset_name": "bash",
+  "name": "bash",
   "result": {
     "status": "success",
     "data": "...",
     "error": null,
-    "params": {"pod": "my-pod", "namespace": "default"}
+    "params": {"command": "kubectl describe pod my-pod -n default", "suggested_prefixes": ["kubectl describe"]}
   }
 }
 ```
@@ -860,10 +830,12 @@ Emitted when a tool execution completes. Contains the tool's output and metadata
 - `tool_call_id` (string): Unique identifier matching the `start_tool_calling` event
 - `role` (string): Always "tool"
 - `description` (string): Human-readable description of what the tool did
-- `name` (string): The name of the tool that was called
-- `result` (object): Tool execution result
-  - `status` (string): One of "success", "error", "approval_required"
-  - `data` (string|object): The tool's output data (stringified if complex)
+- `tool_name` (string): The name of the tool that was called
+- `toolset_name` (string, optional): The toolset the tool belongs to
+- `name` (string): Same as `tool_name`, kept for older clients
+- `result` (object): Tool execution result. The main fields are:
+  - `status` (string): One of "success", "error", "no_data", "approval_required"
+  - `data` (string): The tool's output, with structured data as a JSON string
   - `error` (string|null): Error message if the tool failed
   - `params` (object): Parameters that were passed to the tool
 
@@ -886,7 +858,7 @@ Emitted when the AI has a text message or reasoning to share (typically before t
 
 - `content` (string|null): The AI's message content
 - `reasoning` (string|null): The AI's internal reasoning (only present for models that support reasoning like o1)
-- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for complete structure
+- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for its fields
 
 ---
 
@@ -909,7 +881,7 @@ Emitted when the chat is complete. This is the final event in the stream.
 
 **Fields:**
 
-- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for complete structure including token usage, truncations, and compaction info
+- `metadata` (object): See [Metadata Object Reference](#metadata-object-reference) for its fields
 - `analysis` (string): The AI's response (markdown format)
 - `conversation_history` (array): Complete conversation history including the latest response
 
@@ -922,15 +894,15 @@ Emitted when the stream needs to pause for external action — either tool appro
 **Payload:**
 ```json
 {
-  "content": null,
+  "analysis": null,
   "conversation_history": [...],
   "requires_approval": true,
   "pending_approvals": [
     {
       "tool_call_id": "call_xyz789",
-      "tool_name": "kubectl_delete",
+      "tool_name": "bash",
       "description": "kubectl delete pod failed-pod -n default",
-      "params": {"pod": "failed-pod", "namespace": "default"}
+      "params": {"command": "kubectl delete pod failed-pod -n default", "suggested_prefixes": ["kubectl delete"]}
     }
   ],
   "pending_frontend_tool_calls": [
@@ -945,7 +917,7 @@ Emitted when the stream needs to pause for external action — either tool appro
 
 **Fields:**
 
-- `content` (null): No AI content when approval is required
+- `analysis` (null): No AI response when approval is required
 - `conversation_history` (array): Current conversation state
 - `requires_approval` (boolean): Always true for this event
 - `pending_approvals` (array): List of tools awaiting user approval
