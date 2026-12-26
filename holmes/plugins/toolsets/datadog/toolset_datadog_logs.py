@@ -69,7 +69,7 @@ class DatadogLogsToolset(Toolset):
         super().__init__(
             name="datadog/logs",
             description="Toolset for fetching logs from Datadog, including historical data for pods no longer in the cluster",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/datadog/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/datadog/",
             icon_url="https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/datadog.svg",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[],  # Initialize with empty tools first
@@ -126,7 +126,7 @@ class DatadogLogsToolset(Toolset):
         if not config:
             return (
                 False,
-                "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/data-sources/builtin-toolsets/datadog/",
+                "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/datadog/",
             )
 
         try:

@@ -407,7 +407,7 @@ jobs:
         id: kind-cache
         with:
           path: ~/kind-cache
-          key: kind-infra-v1-kind0.31.0-calico3.31.3-prom72.6.2-metrics0.7.2
+          key: kind-infra-v1-kind0.31.0-calico3.31.3-prom72.6.2-metrics0.7.2-helm3.22.2
 
       # Write KIND setup script to a file, then run it in background
       # This runs in parallel with HolmesGPT environment setup, saving ~70s
@@ -553,7 +553,12 @@ jobs:
             sudo chmod +x /usr/local/bin/helm
           else
             echo "Downloading Helm"
-            curl -sL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+            HELM_VERSION=v3.22.2
+            HELM_SHA256=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+            curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+            echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+            sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
             cp "$(which helm)" "$CACHE_DIR/bin/helm"
           fi
 

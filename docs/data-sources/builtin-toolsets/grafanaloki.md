@@ -136,9 +136,3 @@ toolsets:
       grafana_datasource_uid: <loki datasource UID>
       external_url: https://grafana.example.com  # URL used in clickable links
 ```
-
-## Capabilities
-
-| Tool Name | Description |
-|-----------|-------------|
-| fetch_pod_logs | Fetches pod logs from Loki |
