@@ -120,6 +120,28 @@ class TestStringToInteger:
         assert result["count"] == 42
         assert isinstance(result["count"], int)
 
+    @pytest.mark.parametrize(
+        "value",
+        ["9223372036854775807", "9223372036854775807.0", "9.223372036854775807e18"],
+    )
+    def test_preserves_large_integer_id(self, value):
+        result = coerce_params(
+            {"id": value},
+            _schema(id=ToolParameter(type="integer")),
+        )
+        assert result["id"] == 9223372036854775807
+        assert isinstance(result["id"], int)
+
+    @pytest.mark.parametrize(
+        "value", ["1.0000000000000001", "1e-400", "1__2", "1e10000", "NaN", "Infinity"]
+    )
+    def test_unsafe_integer_strings_left_unchanged(self, value):
+        result = coerce_params(
+            {"count": value},
+            _schema(count=ToolParameter(type="integer")),
+        )
+        assert result["count"] == value
+
     def test_float_string_rejected(self):
         """'3.7' should NOT be truncated to 3 — that's lossy."""
         result = coerce_params(
