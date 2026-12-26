@@ -48,6 +48,8 @@ simpler and safer.
 
 import json
 import logging
+import math
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -157,16 +159,17 @@ def _coerce_single_value(
     # --- String → integer ---
     if expected == "integer" and isinstance(value, str):
         try:
-            as_float = float(value)
-            # Only coerce if the value is actually a whole number.
-            # "3.7" should NOT silently become 3.
-            if as_float == int(as_float):
-                coerced = int(as_float)
-                logger.debug("Coerced param '%s' from string to integer for tool '%s'", name, tool_name)
-                return coerced
-        except (ValueError, OverflowError):
-            pass
-        return value
+            # Keep float's syntax and range checks (e.g. "1__2" and "1e10000").
+            if not math.isfinite(float(value)):
+                return value
+            # A float can round a large ID to a different integer or hide a fraction.
+            number = Decimal(value)
+        except (ValueError, InvalidOperation):
+            return value
+        if number != number.to_integral_value():
+            return value
+        logger.debug("Coerced param '%s' from string to integer for tool '%s'", name, tool_name)
+        return int(number)
 
     # --- String → number (float) ---
     if expected == "number" and isinstance(value, str):
