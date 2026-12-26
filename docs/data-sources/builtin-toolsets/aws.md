@@ -184,13 +184,12 @@ cli: |
 !!! note "EKS Pod Identity instead of IRSA"
     EKS Pod Identity works in place of IRSA. Holmes signs requests with the AWS SDK's default credential chain, which includes the container credential provider that EKS Pod Identity uses; the SDK version Holmes ships is above the minimum that supports it ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
 
-    To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. Instead:
+    To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. While a service account has that annotation, the SDK keeps using the IRSA role, even after you associate a Pod Identity role. Instead of IRSA:
 
     1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
     2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
     3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)); every pod that runs as that account gets the role: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
-    4. If Holmes used IRSA, remove the `eks.amazonaws.com/role-arn` annotation from its service account (upgrade the chart if you set the annotation in the values).
-    5. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
+    4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
     For several accounts, keep Pod Identity for the Holmes pod and set `credential_source: EcsContainer` in place of `source_profile` on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), so each profile assumes its `role_arn` from the Pod Identity credentials. `setup-multi-account-iam.sh` writes OIDC (IRSA) trust policies, so each target role instead needs a trust policy for the Pod Identity role that allows `sts:AssumeRole` and `sts:TagSession`. The Pod Identity role also needs a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. Both are described in Step 1 of [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html); do not follow its Step 2, which sets a target role on the Pod Identity association.
 
