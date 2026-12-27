@@ -5,6 +5,7 @@ decomposition, global fall-through, routing, param/list-tool injection, tolerant
 health) is verified independently of any real toolset.
 """
 
+import re
 from typing import ClassVar, List, Optional, Type
 
 from holmes.core.tools import (
@@ -16,6 +17,10 @@ from holmes.core.tools import (
     Toolset,
     ToolsetTag,
 )
+from holmes.plugins.toolsets.elasticsearch.elasticsearch import (
+    ElasticsearchClusterToolset,
+    ElasticsearchDataToolset,
+)
 from holmes.plugins.toolsets.multi_instance import (
     INSTANCE_PARAM_NAME,
     ListInstancesTool,
@@ -23,6 +28,8 @@ from holmes.plugins.toolsets.multi_instance import (
 )
 from holmes.utils.pydantic_utils import ToolsetConfig
 from tests.conftest import create_mock_tool_invoke_context
+
+EU = "https://es-eu.internal:9200"
 
 
 class _FakeConfig(ToolsetConfig):
@@ -364,3 +371,91 @@ class TestLlmInstructionsPropagation:
         )
         assert "http://good" in ts.llm_instructions
         assert "bad" not in ts.llm_instructions
+
+
+class TestCachedRunToolRegistration:
+    """Cached CLI runs defer the callable prerequisite, but the executor
+    registers tools at startup. The wrapper must register its routing tools
+    before then, or llm_instructions advertise tools that cannot be called
+    and lazy init can never trigger (it fires on a registered tool name)."""
+
+    def test_flat_config_registers_tools_on_cached_run(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {"api_url": "http://one"}
+        ts.check_config_prerequisites()
+        assert ts.needs_initialization  # callable prereq still deferred
+        assert [t.name for t in ts.tools] == ["fake_do"]
+        assert INSTANCE_PARAM_NAME not in ts.tools[0].parameters
+        assert not any(isinstance(t, ListInstancesTool) for t in ts.tools)
+
+    def test_multi_config_registers_instance_param_and_list_tool(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {
+            "instances": [
+                {"name": "a", "api_url": "http://a"},
+                {"name": "b", "api_url": "http://b"},
+            ]
+        }
+        ts.check_config_prerequisites()
+        fake = next(t for t in ts.tools if t.name == "fake_do")
+        assert INSTANCE_PARAM_NAME in fake.parameters
+        assert any(isinstance(t, ListInstancesTool) for t in ts.tools)
+
+    def test_registered_tool_works_after_lazy_init(self):
+        # The executor keeps the objects registered at startup; they must stay
+        # valid after the deferred prerequisite rebuilds the tool list.
+        ts = multi_instance(_FakeToolset)
+        ts.config = {"api_url": "http://one"}
+        ts.check_config_prerequisites()
+        registered = next(t for t in ts.tools if t.name == "fake_do")
+        assert ts.lazy_initialize()
+        r = registered.invoke({}, create_mock_tool_invoke_context())
+        assert r.status is StructuredToolResultStatus.SUCCESS
+        assert r.data["api_url"] == "http://one"
+
+    def test_registered_multi_tool_routes_after_lazy_init(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {
+            "instances": [
+                {"name": "a", "api_url": "http://a"},
+                {"name": "b", "api_url": "http://b"},
+            ]
+        }
+        ts.check_config_prerequisites()
+        registered = next(t for t in ts.tools if t.name == "fake_do")
+        assert ts.lazy_initialize()
+        r = registered.invoke(
+            {INSTANCE_PARAM_NAME: "b"}, create_mock_tool_invoke_context()
+        )
+        assert r.status is StructuredToolResultStatus.SUCCESS
+        assert r.data["api_url"] == "http://b"
+
+
+class TestCachedRunToolRegistrationWithElasticsearch:
+    """Cached CLI runs defer the multi-instance callable prerequisite, but the
+    executor registers tools at startup. Whatever the instructions advertise
+    must be registered there, or the tools are unusable and lazy init can never
+    recover (it fires on a registered tool name). Elasticsearch is used as a
+    real child template here; the fake toolset cases above cover the generic
+    routing surface."""
+
+    def test_data_wrapper_registers_advertised_tools_on_cached_run(self):
+        ts = multi_instance(ElasticsearchDataToolset)
+        ts.config = {"api_url": EU}
+        ts.check_config_prerequisites()
+        registered = {t.name for t in ts.tools}
+        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions or ""))
+        assert advertised <= registered, (
+            f"advertised but unregistered on cached runs: {advertised - registered}"
+        )
+        assert ts.needs_initialization  # health checks still deferred
+
+    def test_cluster_wrapper_registers_advertised_tools_on_cached_run(self):
+        ts = multi_instance(ElasticsearchClusterToolset)
+        ts.config = {"api_url": EU}
+        ts.check_config_prerequisites()
+        registered = {t.name for t in ts.tools}
+        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions or ""))
+        assert advertised <= registered, (
+            f"advertised but unregistered on cached runs: {advertised - registered}"
+        )

@@ -265,10 +265,51 @@ class MultiInstanceToolset(Toolset):
         self.expose_remotely = template.expose_remotely
         self._is_core = template.is_core
         self._child_cls = child_cls
+        # Kept so check_config_prerequisites can register routing tools before
+        # the deferred prerequisite builds the real ones (see _build_template_tools).
+        self._template_tools: List[Tool] = list(template.tools)
         self._children: Dict[str, Toolset] = {}
         self._instance_configs: Dict[str, Dict[str, Any]] = {}
         self._instance_exposure: Dict[str, Optional[bool]] = {}
         self._offline_instances: Dict[str, str] = {}
+
+    def check_config_prerequisites(self, silent: bool = False) -> None:
+        """Build routing tools up front, then defer the callable prerequisite.
+
+        On cached runs the callable prerequisite (which builds the routing tools
+        via _build_tools) is deferred to lazy init, but the executor registers
+        tools at startup. An empty tool list here means llm_instructions already
+        advertise tools that were never registered, and lazy init can never
+        trigger — it fires on a registered tool name. Registering proxies from
+        the child template keeps the two in sync without giving up the lazy
+        health checks.
+        """
+        self._build_template_tools()
+        super().check_config_prerequisites(silent=silent)
+
+    def _build_template_tools(self) -> None:
+        """Register the same routing proxies the deferred _build_tools will.
+
+        Built from the child template (no I/O); the deferred call rebuilds them
+        against real children, identically shaped, so the instances the executor
+        registered stay valid.
+        """
+        if self.tools:
+            return
+        multi = self._instance_count() > 1
+        self.tools = [
+            _RoutingTool(self, tmpl, add_instance_param=multi)
+            for tmpl in self._template_tools
+        ]
+        if multi:
+            self.tools.append(ListInstancesTool(self))
+
+    def _instance_count(self) -> int:
+        """Number of configured instances (config parse only, no health checks)."""
+        try:
+            return len(_parse_instances(self.config or {}))
+        except Exception:
+            return 1
 
     # Config schema/example come from the child's config classes (the wrapper's own
     # `config_classes` ClassVar stays empty). The `instances:` shape is documented;
