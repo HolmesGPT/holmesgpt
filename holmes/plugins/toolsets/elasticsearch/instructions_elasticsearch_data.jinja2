@@ -1,0 +1,8 @@
+You have access to Elasticsearch/OpenSearch data tools. Use them to search and query logs, metrics, and documents stored in indices.
+
+Guidelines:
+- Start by listing available indices with `elasticsearch_list_indices` to understand what data is available.
+- Use `elasticsearch_get_mappings` to discover field names and types before writing queries.
+- Use `elasticsearch_search` with focused queries; prefer time-range filters and field-level filters over large match_all scans.
+- Limit result sizes and use aggregation or pagination when exploring large indices.
+- When investigating incidents, search recent data first (sort by timestamp descending).

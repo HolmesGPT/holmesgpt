@@ -1,0 +1,7 @@
+You have access to Elasticsearch/OpenSearch cluster health tools. Use them to diagnose cluster-level issues.
+
+Guidelines:
+- Start with `elasticsearch_cluster_health` to get an overview of cluster status.
+- Use `elasticsearch_cat` for quick shard/allocation views and `elasticsearch_index_stats` for per-index sizing and health.
+- Use `elasticsearch_nodes_stats` to check node-level resource pressure (disk, heap, CPU).
+- Use `elasticsearch_allocation_explain` when shards are unassigned to find the root cause.
