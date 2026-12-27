@@ -159,11 +159,17 @@ def test_scrape_allowlist_rejects_other_hosts(monkeypatch, responses):
 
 
 @pytest.mark.parametrize(
-    "target",
-    ["https://evil.example/collect", "http://trusted.example/collect", "https://trusted.example:8443/collect"],
+    "target, keeps_auth",
+    [
+        ("https://evil.example/collect", False),
+        ("http://trusted.example/collect", False),
+        ("https://trusted.example:8443/collect", False),
+        ("https://trusted.example:443/collect", True),
+        ("https://TRUSTED.example/collect", True),
+    ],
 )
-def test_scrape_strips_auth_on_cross_origin_redirect(monkeypatch, responses, target):
-    """Credential headers must not follow a redirect to a different origin."""
+def test_scrape_redirect_auth_follows_origin(monkeypatch, responses, target, keeps_auth):
+    """Credential headers follow a redirect only within the same origin."""
 
     def fake_getaddrinfo(host, port, *args, **kwargs):
         return [(2, 1, 6, "", ("93.184.216.34", port))]
@@ -183,9 +189,8 @@ def test_scrape_strips_auth_on_cross_origin_redirect(monkeypatch, responses, tar
     )
     assert content == "landed"
     assert len(responses.calls) == 2
-    # First hop keeps the auth header; second (cross-host) hop must not.
     assert responses.calls[0].request.headers.get("Authorization") == "Bearer super-secret"
-    assert "Authorization" not in responses.calls[1].request.headers
+    assert ("Authorization" in responses.calls[1].request.headers) == keeps_auth
 
 
 def test_scrape_redirect_to_internal_is_blocked(monkeypatch, responses):

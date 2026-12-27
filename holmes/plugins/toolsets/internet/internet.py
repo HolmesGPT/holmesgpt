@@ -21,6 +21,7 @@ from holmes.core.tools import (
     Toolset,
     ToolsetTag,
 )
+from holmes.plugins.toolsets.http.http_toolset import _origin
 from holmes.plugins.toolsets.internet.ssrf import (
     ALLOWED_SCHEMES,
     SSRFValidationError,
@@ -161,7 +162,7 @@ def scrape(
                 if not location:
                     break
                 next_url = urljoin(current_url, location)
-                if urlparse(next_url)[:2] != urlparse(current_url)[:2]:
+                if _origin(next_url) != _origin(current_url):
                     current_headers = _strip_sensitive_headers(current_headers)
                 current_url = next_url
                 next_host = (urlparse(current_url).hostname or "").lower()
