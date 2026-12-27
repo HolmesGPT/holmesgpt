@@ -1,0 +1,20 @@
+name: Start release
+
+# Starts build-docker-images.yaml on master for the version that was just tagged.
+on:
+  release:
+    types: [published]
+
+permissions:
+  actions: write
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh workflow run build-docker-images.yaml --ref master -f tag="$TAG"

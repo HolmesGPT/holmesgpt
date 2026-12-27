@@ -1,8 +1,16 @@
 name: Docker Build on Tag
 
 on:
-  release:
-    types: [published]
+  # started by start-release.yaml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag to release. Its commit has to be on master.
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ inputs.tag }}
 
 env:
   REGISTRY: us-central1-docker.pkg.dev/genuine-flight-317411/holmes
@@ -11,6 +19,7 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    environment: release
 
     permissions:
       contents: read
@@ -19,6 +28,26 @@ jobs:
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Select the release commit
+      env:
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        if ! [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error::the tag is not a version"; exit 1
+        fi
+        # a tag can move, so the commit is read once and everything below builds that commit
+        commit=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}") || { echo "::error::tag $TAG not found"; exit 1; }
+        # GITHUB_SHA is the commit of master that this run started on
+        if ! git merge-base --is-ancestor "$commit" "$GITHUB_SHA"; then
+          echo "::error::tag $TAG is not on master; merge its commit first"; exit 1
+        fi
+        git checkout --quiet --detach "$commit"
+        echo "Releasing $TAG from $commit"
 
     - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
       with:
@@ -36,7 +65,7 @@ jobs:
 
     - name: Update package version
       env:
-        TAG: ${{ github.ref_name }}
+        TAG: ${{ inputs.tag }}
       run: |
         sed -i "s/__version__ = .*/__version__ = \"$TAG\"/g" holmes/__init__.py
         sed -i "s/0.0.0/$TAG/g" helm/holmes/Chart.yaml helm/holmes/values.yaml
@@ -44,15 +73,20 @@ jobs:
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      with:
+        cache-binary: false
 
-    # A published tag cannot be pushed again, so a re-run of a release keeps the images it already pushed.
+    # A published tag cannot be pushed again, and only a re-run of the same release keeps the images it already pushed.
     - name: Check which images are already published
       id: images
       env:
-        TAG: ${{ github.ref_name }}
+        TAG: ${{ inputs.tag }}
       run: |
         for image in holmes holmes-operator; do
           if docker buildx imagetools inspect "$REGISTRY/$image:$TAG" > /dev/null 2>&1; then
+            if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+              echo "::error::$REGISTRY/$image:$TAG already exists; release a new version"; exit 1
+            fi
             echo "$image=published" >> "$GITHUB_OUTPUT"
             echo "::notice::$REGISTRY/$image:$TAG is already published, keeping it"
           fi
@@ -67,7 +101,7 @@ jobs:
         platforms: linux/arm64,linux/amd64
         push: true
         tags: |
-          ${{ env.REGISTRY }}/holmes:${{ github.ref_name }}
+          ${{ env.REGISTRY }}/holmes:${{ inputs.tag }}
         build-args: |
           BUILDKIT_INLINE_CACHE=1
 
@@ -80,7 +114,7 @@ jobs:
         platforms: linux/arm64,linux/amd64
         push: true
         tags: |
-          ${{ env.REGISTRY }}/holmes-operator:${{ github.ref_name }}
+          ${{ env.REGISTRY }}/holmes-operator:${{ inputs.tag }}
         build-args: |
           BUILDKIT_INLINE_CACHE=1
 
@@ -102,7 +136,7 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}   
     - name: Push Helm chart to OCI registry
       env:
-        TAG: ${{ github.ref_name }}
+        TAG: ${{ inputs.tag }}
       run: |
         helm package helm/holmes
         python3 scripts/check_package_files.py --root helm/holmes "holmes-$TAG.tgz"
