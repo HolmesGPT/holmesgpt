@@ -1366,3 +1366,29 @@ def pretty_print_toolset_status(toolsets: list[Toolset], console: Console) -> No
         table.add_row(*(str(row.get(col.capitalize(), "")) for col in display_fields))
 
     console.print(table)
+
+
+def print_data_source_note(toolsets: list[Toolset], console: Console) -> None:
+    """Print a brief note about unavailable data sources after an investigation.
+
+    Surfaces toolsets that failed their prerequisites or are unconfigured so the
+    operator knows which data sources the investigation could not use.
+    """
+    unavailable = [
+        ts
+        for ts in toolsets
+        if ts.status == ToolsetStatusEnum.FAILED
+        or ts.status == ToolsetStatusEnum.DISABLED
+    ]
+    if not unavailable:
+        return
+    parts = []
+    for ts in sorted(unavailable, key=lambda t: t.name):
+        if ts.status == ToolsetStatusEnum.FAILED:
+            error = f": {ts.error}" if ts.error else ""
+            parts.append(f"[red]{ts.name}[/red] (failed{error})")
+        else:
+            parts.append(f"[yellow]{ts.name}[/yellow] (not configured)")
+    console.print(
+        "\n[dim]Data sources not used:[/dim] " + ", ".join(parts)
+    )
