@@ -2840,7 +2840,14 @@ def run_interactive_loop(
                 )
             )
 
-            print_data_source_note(ai.tool_executor.toolsets, console)
+            # The note is cosmetic; a rendering failure must not stop the
+            # per-turn checkpoint below from being written.
+            try:
+                print_data_source_note(ai.tool_executor.toolsets, console)
+            except Exception as e:
+                logging.warning(
+                    "Failed to render data source note: %s", e, exc_info=e
+                )
 
             console.print("")
 
