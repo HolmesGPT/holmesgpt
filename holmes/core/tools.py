@@ -41,6 +41,7 @@ from pydantic import (
     model_validator,
 )
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from holmes.core.llm import LLM
@@ -1384,11 +1385,15 @@ def print_data_source_note(toolsets: list[Toolset], console: Console) -> None:
         return
     parts = []
     for ts in sorted(unavailable, key=lambda t: t.name):
+        # Prerequisite errors carry arbitrary upstream text (e.g. an
+        # Elasticsearch response body); escape so it prints as data and cannot
+        # be parsed as Rich markup (swallowed tags or MarkupError).
+        name = escape(ts.name)
         if ts.status == ToolsetStatusEnum.FAILED:
-            error = f": {ts.error}" if ts.error else ""
-            parts.append(f"[red]{ts.name}[/red] (failed{error})")
+            error = f": {escape(ts.error)}" if ts.error else ""
+            parts.append(f"[red]{name}[/red] (failed{error})")
         else:
-            parts.append(f"[yellow]{ts.name}[/yellow] (not configured)")
+            parts.append(f"[yellow]{name}[/yellow] (not configured)")
     console.print(
         "\n[dim]Data sources not used:[/dim] " + ", ".join(parts)
     )
