@@ -115,3 +115,19 @@ class TestElasticsearchLlmInstructions:
         assert ts.llm_instructions, (
             "elasticsearch/cluster should set llm_instructions"
         )
+
+    def test_data_instructions_reference_registered_tool_names(self):
+        # The template must use the names tools are registered under, or the
+        # model will call tools that do not resolve (e.g. elasticsearch_get_mappings).
+        ts = ElasticsearchDataToolset()
+        registered = {t.name for t in ts.tools}
+        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions))
+        assert advertised, "instructions should name the tools to use"
+        assert advertised <= registered
+
+    def test_cluster_instructions_reference_registered_tool_names(self):
+        ts = ElasticsearchClusterToolset()
+        registered = {t.name for t in ts.tools}
+        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions))
+        assert advertised, "instructions should name the tools to use"
+        assert advertised <= registered
