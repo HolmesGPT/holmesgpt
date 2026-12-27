@@ -922,12 +922,8 @@ class TestRunInteractiveLoop(unittest.TestCase):
     @patch("holmes.interactive.check_version_async")
     @patch("holmes.interactive.PromptSession")
     @patch("holmes.interactive.build_initial_ask_messages")
-    @patch(
-        "holmes.interactive.config_path_dir", new_callable=lambda: tempfile.gettempdir()
-    )
     def test_run_interactive_loop_saves_checkpoint_when_note_rendering_fails(
         self,
-        mock_config_dir,
         mock_build_messages,
         mock_prompt_session_class,
         mock_check_version,
@@ -965,10 +961,10 @@ class TestRunInteractiveLoop(unittest.TestCase):
 
         json_output_file = os.path.join(self.temp_dir, "conversation.json")
 
-        with patch(
+        with patch("holmes.interactive.config_path_dir", self.temp_dir), patch(
             "holmes.interactive.print_data_source_note",
             side_effect=RuntimeError("note render boom"),
-        ):
+        ) as mock_note:
             run_interactive_loop(
                 ai=self.mock_ai,
                 console=self.mock_console,
@@ -979,6 +975,7 @@ class TestRunInteractiveLoop(unittest.TestCase):
                 tracer=mock_tracer,
                 json_output_file=json_output_file,
             )
+        mock_note.assert_called_once()
 
         # The cosmetic note failure must not swallow the requested checkpoint.
         self.assertTrue(os.path.exists(json_output_file))
