@@ -518,6 +518,36 @@ class TestConfigAwareCatalog:
         assert sorted(t.name for t in ts.tools) == before
 
 
+class TestMalformedConfigFallback:
+    """A config the parser rejects must not crash template discovery.
+
+    The fallback builds a flat mapping with dict(); a scalar config makes that
+    raise again, escaping the cached prerequisite path before deferred
+    validation can mark the toolset failed.
+    """
+
+    def test_scalar_config_does_not_raise_before_deferred_validation(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = "invalid"
+        ts.check_config_prerequisites()  # must not raise
+        assert ts.config == "invalid"  # preserved for deferred validation
+        assert ts.needs_initialization
+        assert not ts.lazy_initialize()
+        assert "configuration" in (ts.error or "").lower()
+
+    def test_scalar_int_config_does_not_raise(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = 1
+        ts.check_config_prerequisites()  # must not raise
+        assert ts.config == 1
+
+    def test_unparseable_mapping_config_falls_back_to_default_instance(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {"instances": "not-a-list"}
+        assert [name for name, _ in ts._config_instances()] == ["default"]
+        assert ts.config == {"instances": "not-a-list"}  # untouched
+
+
 class TestCachedRunToolRegistrationWithElasticsearch:
     """Cached CLI runs defer the multi-instance callable prerequisite, but the
     executor registers tools at startup. Whatever the instructions advertise

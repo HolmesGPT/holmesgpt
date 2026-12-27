@@ -185,3 +185,69 @@ def test_catalog_refresh_leaves_other_toolsets_alone():
     assert "added_by_init" in tool_executor.tools_by_name
     assert tool_executor.get_tool_by_name("dummy_tool") is not None
     assert tool_executor.get_toolset_name("dummy_tool") == "bystander_toolset"
+
+
+class _FakeMcpTool(DummyTool):
+    """Stand-in for an MCP tool: raw server name plus collision-safe rename."""
+
+    mcp_tool_name: str = ""
+    toolset_name: str = ""
+
+    @property
+    def collision_safe_name(self) -> str:
+        return f"{self.toolset_name}__{self.mcp_tool_name}"
+
+
+def test_catalog_refresh_preserves_frontend_tools():
+    """A frontend tool has no toolset owner; refresh must not replace it."""
+
+    def reshape(config):
+        toolset.tools.append(DummyTool(name="frontend_tool"))
+        return True, ""
+
+    toolset = _reshaping_setup(reshape)
+    tool_executor = ToolExecutor(toolsets=[toolset])
+    frontend = DummyTool(name="frontend_tool", description="frontend response")
+    clone = tool_executor.clone_with_extra_tools([frontend])
+    assert clone.get_tool_by_name("frontend_tool") is frontend
+
+    assert clone.ensure_toolset_initialized("base_tool") is None
+    assert clone.get_tool_by_name("frontend_tool") is frontend
+    assert clone.get_toolset_name("frontend_tool") is None
+
+
+def test_catalog_refresh_resolves_collisions_across_toolsets():
+    """A collision found during lazy init must match a fresh construction.
+
+    The MCP tool owning raw name X is re-registered under its collision-safe
+    name when another toolset's initialization discovers X; the late backend
+    tool takes the raw name.
+    """
+
+    def reshape(config):
+        toolset_b.tools.append(DummyTool(name="call_x"))
+        return True, ""
+
+    toolset_a = SampleToolset(name="toolset_a")
+    toolset_a.status = ToolsetStatusEnum.ENABLED
+    toolset_a.tools = [
+        _FakeMcpTool(name="call_x", mcp_tool_name="call_x", toolset_name="toolset_a")
+    ]
+    toolset_b = _reshaping_setup(reshape)
+
+    tool_executor = ToolExecutor(toolsets=[toolset_a, toolset_b])
+    # No collision yet: the MCP tool keeps its raw name.
+    assert "call_x" in tool_executor.tools_by_name
+    assert "toolset_a__call_x" not in tool_executor.tools_by_name
+
+    assert tool_executor.ensure_toolset_initialized("base_tool") is None
+
+    renamed = tool_executor.get_tool_by_name("toolset_a__call_x")
+    assert renamed is not None
+    assert tool_executor.get_toolset_name("toolset_a__call_x") == "toolset_a"
+    late = tool_executor.get_tool_by_name("call_x")
+    assert late is not None
+    assert tool_executor.get_toolset_name("call_x") == "reshaping_toolset"
+    assert late.name == "call_x"
+    # The toolset's own instance is never renamed in place.
+    assert toolset_a.tools[0].name == "call_x"

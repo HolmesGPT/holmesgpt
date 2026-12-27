@@ -314,12 +314,15 @@ class MultiInstanceToolset(Toolset):
         """Instance configs parsed from ``self.config``, with no health checks.
 
         Falls back to a single ``default`` instance when the config cannot be
-        parsed, matching ``_instance_count``'s tolerance.
+        parsed, matching ``_instance_count``'s tolerance. A non-mapping config
+        is left untouched on the toolset so deferred validation can still
+        report it; template discovery just sees an empty mapping.
         """
         try:
             return _parse_instances(self.config or {})
         except Exception:
-            return [("default", dict(self.config or {}))]
+            safe = self.config if isinstance(self.config, dict) else {}
+            return [("default", dict(safe))]
 
     def _instance_count(self) -> int:
         """Number of configured instances (config parse only, no health checks)."""
