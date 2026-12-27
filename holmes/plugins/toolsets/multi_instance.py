@@ -265,9 +265,6 @@ class MultiInstanceToolset(Toolset):
         self.expose_remotely = template.expose_remotely
         self._is_core = template.is_core
         self._child_cls = child_cls
-        # Kept so check_config_prerequisites can register routing tools before
-        # the deferred prerequisite builds the real ones (see _build_template_tools).
-        self._template_tools: List[Tool] = list(template.tools)
         self._children: Dict[str, Toolset] = {}
         self._instance_configs: Dict[str, Dict[str, Any]] = {}
         self._instance_exposure: Dict[str, Optional[bool]] = {}
@@ -280,9 +277,9 @@ class MultiInstanceToolset(Toolset):
         via _build_tools) is deferred to lazy init, but the executor registers
         tools at startup. An empty tool list here means llm_instructions already
         advertise tools that were never registered, and lazy init can never
-        trigger — it fires on a registered tool name. Registering proxies from
-        the child template keeps the two in sync without giving up the lazy
-        health checks.
+        trigger — it fires on a registered tool name. Registering the proxies the
+        configured instances admit keeps the two in sync without giving up the
+        lazy health checks.
         """
         self._build_template_tools()
         super().check_config_prerequisites(silent=silent)
@@ -290,19 +287,39 @@ class MultiInstanceToolset(Toolset):
     def _build_template_tools(self) -> None:
         """Register the same routing proxies the deferred _build_tools will.
 
-        Built from the child template (no I/O); the deferred call rebuilds them
-        against real children, identically shaped, so the instances the executor
-        registered stay valid.
+        Built from the configured instances (config parse only, no I/O) so the
+        catalog advertised before lazy initialization already matches what
+        _build_tools will admit; the deferred call rebuilds them against real
+        children, identically shaped, so the instances the executor registered
+        stay valid. Tools only reachable after a health probe may still differ;
+        ToolExecutor re-syncs on initialization for those.
         """
         if self.tools:
             return
         multi = self._instance_count() > 1
+        templates: Dict[str, Tool] = {}
+        probe = self._child_cls()
+        self._forward_overrides(probe)
+        for _, flat in self._config_instances():
+            for tool in probe.tools_for_config(flat):
+                templates.setdefault(tool.name, tool)
         self.tools = [
             _RoutingTool(self, tmpl, add_instance_param=multi)
-            for tmpl in self._template_tools
+            for tmpl in templates.values()
         ]
         if multi:
             self.tools.append(ListInstancesTool(self))
+
+    def _config_instances(self) -> List[Tuple[str, Dict[str, Any]]]:
+        """Instance configs parsed from ``self.config``, with no health checks.
+
+        Falls back to a single ``default`` instance when the config cannot be
+        parsed, matching ``_instance_count``'s tolerance.
+        """
+        try:
+            return _parse_instances(self.config or {})
+        except Exception:
+            return [("default", dict(self.config or {}))]
 
     def _instance_count(self) -> int:
         """Number of configured instances (config parse only, no health checks)."""

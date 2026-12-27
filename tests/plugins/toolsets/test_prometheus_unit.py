@@ -329,3 +329,52 @@ class TestIsAzureConfig:
             )
         assert cls is PrometheusConfig
         assert "Partial Azure" in caplog.text
+
+
+class TestToolsForConfig:
+    """tools_for_config must report the tools an Azure configuration admits.
+
+    Azure Managed Prometheus does not implement some APIs; if the catalog
+    built before lazy initialization advertises them anyway, the model keeps
+    selecting tools every call refuses.
+    """
+
+    def _names(self, toolset, config):
+        return {t.name for t in toolset.tools_for_config(config)}
+
+    def test_azure_config_drops_incompatible_tools(self, clean_azure_env):
+        toolset = PrometheusToolset()
+        names = self._names(
+            toolset,
+            {
+                "prometheus_url": "https://x.example:443",
+                "azure_use_managed_id": True,
+            },
+        )
+        assert not names & {
+            "get_label_values",
+            "get_metric_metadata",
+            "list_prometheus_rules",
+        }
+        assert {"execute_prometheus_instant_query", "get_metric_names"} <= names
+
+    def test_plain_prometheus_config_keeps_every_tool(self, clean_azure_env):
+        toolset = PrometheusToolset()
+        names = self._names(toolset, {"prometheus_url": "https://x.example:9090"})
+        assert {
+            "get_label_values",
+            "get_metric_metadata",
+            "list_prometheus_rules",
+        } <= names
+
+    def test_matches_the_tools_initialization_will_drop(self, clean_azure_env):
+        """The pre-init catalog and the post-init tool list must agree."""
+        toolset = PrometheusToolset()
+        config = {
+            "prometheus_url": "https://x.example:443",
+            "azure_use_managed_id": True,
+        }
+        predicted = self._names(toolset, config)
+        # Mirror what prerequisites_callable does once it resolves the config.
+        toolset._disable_azure_incompatible_tools()
+        assert {t.name for t in toolset.tools} == predicted

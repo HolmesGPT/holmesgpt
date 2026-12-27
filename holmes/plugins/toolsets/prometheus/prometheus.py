@@ -2014,6 +2014,11 @@ class PrometheusToolset(Toolset):
     ] = [PrometheusConfig, CoralogixPrometheusConfig, GooglePrometheusConfig, GrafanaCloudPrometheusConfig, VictoriaMetricsConfig, AMPConfig, AzurePrometheusConfig]
     config: Optional[Union[PrometheusConfig, CoralogixPrometheusConfig, GooglePrometheusConfig, GrafanaCloudPrometheusConfig, VictoriaMetricsConfig, AMPConfig, AzurePrometheusConfig]] = None
 
+    # Azure Managed Prometheus does not implement these APIs.
+    _AZURE_INCOMPATIBLE_TOOLS: ClassVar[frozenset] = frozenset(
+        {"get_label_values", "get_metric_metadata", "list_prometheus_rules"}
+    )
+
     def __init__(self):
         super().__init__(
             name="prometheus/metrics",
@@ -2145,12 +2150,21 @@ class PrometheusToolset(Toolset):
         Azure Managed Prometheus does not support some APIs.
         Remove unsupported tools.
         """
-        incompatible = {
-            "get_label_values",
-            "get_metric_metadata",
-            "list_prometheus_rules",
-        }
-        self.tools = [t for t in self.tools if t.name not in incompatible]
+        self.tools = [t for t in self.tools if t.name not in self._AZURE_INCOMPATIBLE_TOOLS]
+
+    def tools_for_config(self, config):
+        """Azure Managed Prometheus lacks some APIs, so those tools must not be
+        advertised for an Azure configuration. Decided from the config alone so
+        a catalog can be built before lazy initialization (which would drop the
+        very same tools in ``_disable_azure_incompatible_tools``)."""
+        tools = list(self.tools)
+        try:
+            config_cls = self.determine_prometheus_class(config or {}, self.subtype)
+        except Exception:
+            return tools
+        if issubclass(config_cls, AzurePrometheusConfig):
+            tools = [t for t in tools if t.name not in self._AZURE_INCOMPATIBLE_TOOLS]
+        return tools
 
     def _set_meta_from_config(self) -> None:
         """Set self.meta with type/subtype so the frontend can distinguish

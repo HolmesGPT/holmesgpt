@@ -130,6 +130,9 @@ class ToolExecutor:
                 error_msg = f"Toolset '{toolset.name}' failed to initialize: {toolset.error}"
                 logging.error(error_msg)
                 return error_msg
+            # Initialization can prune or add tools (a backend that lacks some
+            # APIs, or one whose tools only appear after a capability probe).
+            self._refresh_toolset_tools(toolset)
         elif toolset.status == ToolsetStatusEnum.FAILED:
             # Toolset was already initialized but failed — don't let tools execute
             error_msg = f"Toolset '{toolset.name}' is unavailable: {toolset.error}"
@@ -137,6 +140,37 @@ class ToolExecutor:
             return error_msg
 
         return None
+
+    def _refresh_toolset_tools(self, toolset: Toolset) -> None:
+        """Re-register ``toolset``'s tools after its tool list changed.
+
+        Keeps the advertised catalog aligned with what initialization admitted.
+        Only entries this toolset owns are touched, and names use the same
+        collision resolution as construction.
+        """
+        new_entries = {
+            name: tool
+            for ts, tool, name in resolve_tool_name_collisions(self.enabled_toolsets)
+            if ts is toolset
+        }
+        for name in [n for n, ts in self._tool_to_toolset.items() if ts is toolset]:
+            if name not in new_entries:
+                self.tools_by_name.pop(name, None)
+                self._tool_to_toolset.pop(name, None)
+        for name, tool in new_entries.items():
+            owner = self._tool_to_toolset.get(name)
+            if owner is not None and owner is not toolset:
+                display_logger.warning(
+                    "Not overriding tool '%s' owned by toolset '%s'", name, owner.name
+                )
+                continue
+            if name != tool.name:
+                # Copy so we never rename the toolset's own tool instance.
+                tool = tool.model_copy(update={"name": name})
+            if tool.icon_url is None and toolset.icon_url is not None:
+                tool.icon_url = toolset.icon_url
+            self.tools_by_name[name] = tool
+            self._tool_to_toolset[name] = toolset
 
     # ── Cloning ────────────────────────────────────────────────────────
 

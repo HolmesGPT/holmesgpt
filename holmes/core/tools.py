@@ -1248,6 +1248,16 @@ class Toolset(BaseModel):
             return None
         return {cls.__name__: cls.build_schema_entry() for cls in self.config_classes}
 
+    def tools_for_config(self, config: Dict[str, Any]) -> List[Tool]:
+        """Return the tools this configuration admits, without performing I/O.
+
+        Toolsets whose exposed tool set depends on the configured backend (a
+        variant that lacks some APIs, say) override this so a catalog can be
+        built before lazy initialization and already match what initialization
+        will admit. The default is config-independent.
+        """
+        return list(self.tools)
+
     def _load_llm_instructions(self, jinja_template: str):
         tool_names = [t.name for t in self.tools]
         self.llm_instructions = load_and_render_prompt(

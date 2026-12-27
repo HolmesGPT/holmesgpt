@@ -6,7 +6,7 @@ from holmes.core.tools import (
 )
 from holmes.core.tools_utils.tool_executor import ToolExecutor
 from tests.conftest import create_mock_tool_invoke_context
-from tests.mocks.toolset_mocks import SampleToolset
+from tests.mocks.toolset_mocks import DummyTool, SampleToolset
 
 
 def test_tool_executor_invoke_with_icon_url():
@@ -106,3 +106,82 @@ def test_ensure_toolset_initialized_failure_blocks_subsequent_calls():
 
     # The callable should only have been invoked once (lazy init is not retried)
     mock_callable.assert_called_once()
+
+
+
+class _ReshapingToolset(SampleToolset):
+    """Toolset whose tool list changes during initialization.
+
+    Stand-in for backends that prune unsupported tools (Azure Managed
+    Prometheus) or add tools a capability probe discovered (Grafana's image
+    renderer).
+    """
+
+    name: str = "reshaping_toolset"
+
+    def __init__(self, reshape, **kwargs):
+        super().__init__(**kwargs)
+        self.tools = [
+            DummyTool(name="base_tool"),
+            DummyTool(name="dropped_by_init"),
+            DummyTool(name="kept_tool"),
+        ]
+        self.prerequisites = [CallablePrerequisite(callable=reshape)]
+
+
+def _reshaping_setup(reshape):
+    toolset = _ReshapingToolset(reshape, config={"key": "val"})
+    toolset.check_config_prerequisites()
+    toolset.status = ToolsetStatusEnum.ENABLED
+    return toolset
+
+
+def test_catalog_drops_tools_initialization_removes():
+    """A tool the initialized toolset no longer has must stop being advertised."""
+
+    def reshape(config):
+        toolset.tools = [t for t in toolset.tools if t.name != "dropped_by_init"]
+        return True, ""
+
+    toolset = _reshaping_setup(reshape)
+    tool_executor = ToolExecutor(toolsets=[toolset])
+    assert "dropped_by_init" in tool_executor.tools_by_name
+
+    assert tool_executor.ensure_toolset_initialized("base_tool") is None
+    assert "dropped_by_init" not in tool_executor.tools_by_name
+    assert "base_tool" in tool_executor.tools_by_name
+    assert "kept_tool" in tool_executor.tools_by_name
+
+
+def test_catalog_gains_tools_initialization_adds():
+    """A tool discovered during initialization must become advertised."""
+
+    def reshape(config):
+        toolset.tools.append(DummyTool(name="added_by_init"))
+        return True, ""
+
+    toolset = _reshaping_setup(reshape)
+    tool_executor = ToolExecutor(toolsets=[toolset])
+    assert "added_by_init" not in tool_executor.tools_by_name
+
+    assert tool_executor.ensure_toolset_initialized("base_tool") is None
+    assert "added_by_init" in tool_executor.tools_by_name
+
+
+def test_catalog_refresh_leaves_other_toolsets_alone():
+    """Refreshing one toolset must not disturb another's registrations."""
+
+    def reshape(config):
+        toolset.tools.append(DummyTool(name="added_by_init"))
+        return True, ""
+
+    toolset = _reshaping_setup(reshape)
+    bystander = SampleToolset(name="bystander_toolset")
+    bystander.status = ToolsetStatusEnum.ENABLED
+
+    tool_executor = ToolExecutor(toolsets=[toolset, bystander])
+    assert tool_executor.ensure_toolset_initialized("base_tool") is None
+
+    assert "added_by_init" in tool_executor.tools_by_name
+    assert tool_executor.get_tool_by_name("dummy_tool") is not None
+    assert tool_executor.get_toolset_name("dummy_tool") == "bystander_toolset"
