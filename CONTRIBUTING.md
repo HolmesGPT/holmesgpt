@@ -17,7 +17,7 @@ Please make sure to read and observe our [Governance](./GOVERNANCE.md) docs.
 - Git
 - An LLM API key (required to use and test HolmesGPT)
   - HolmesGPT supports multiple providers: OpenAI, Anthropic, Azure, Google Vertex AI, and more
-  - See [Supported LLM Providers](https://holmesgpt.dev/ai-providers/) to choose and set up your provider
+  - See [Supported LLM Providers](https://holmesgpt.dev/latest/ai-providers/) to choose and set up your provider
 
 ## Getting Started
 
@@ -51,7 +51,7 @@ export ANTHROPIC_API_KEY="your-api-key-here"
 export AZURE_API_KEY="your-api-key-here"
 export AZURE_API_BASE="your-api-base-url"
 
-# Other providers - see https://holmesgpt.dev/ai-providers/
+# Other providers - see https://holmesgpt.dev/latest/ai-providers/
 ```
 
 Or add it to your shell profile (`.bashrc`, `.zshrc`, etc.) to persist across sessions.
@@ -62,7 +62,7 @@ You can also specify the model to use via the `MODEL` environment variable:
 export MODEL="anthropic/claude-opus-4-5-20251101"
 ```
 
-For full details on all supported providers and setup, see [Supported LLM Providers](https://holmesgpt.dev/ai-providers/).
+For full details on all supported providers and setup, see [Supported LLM Providers](https://holmesgpt.dev/latest/ai-providers/).
 
 ### 4. Verify your setup
 

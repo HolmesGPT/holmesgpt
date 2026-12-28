@@ -81,7 +81,7 @@ Instead of every engineer connecting their local AI tools to production with per
 
 When you need to integrate a service that doesn't have a built-in toolset, the [HTTP connector](data-sources/api-toolsets.md) turns raw HTTP endpoints into LLM-friendly tools through YAML configuration—no MCP servers or custom code required:
 
-```yaml
+```yaml-toolset-config
 toolsets:
   my-internal-api:
     type: http
@@ -97,6 +97,9 @@ toolsets:
       Use this API to query internal service status.
       GET /v1/services - list all services
       GET /v1/services/{id}/health - get service health
+---
+secret:
+  - --from-literal=INTERNAL_API_TOKEN="your-api-token"
 ```
 
 Holmes automatically transforms these raw endpoints to be LLM-friendly:

@@ -1,3 +1,4 @@
+set -e
 CHECK_PACKAGE_FILES="$(cd "$(dirname "$0")/.." && pwd)/scripts/check_package_files.py"
 rm -rf ./tmp
 mkdir ./tmp

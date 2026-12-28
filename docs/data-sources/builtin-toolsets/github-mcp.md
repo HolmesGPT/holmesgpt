@@ -71,7 +71,7 @@ mcpAddons:
 named-secrets:
   - name: holmes-github-mcp
     keys:
-      - --from-literal=token=<YOUR_GITHUB_PAT>
+      - --from-literal=token='<YOUR_GITHUB_PAT>'
 cli: |
   For CLI usage, you need to deploy the GitHub MCP server first, then configure Holmes to connect to it.
 
@@ -83,7 +83,7 @@ cli: |
   kubectl create namespace holmes-mcp
 
   kubectl create secret generic github-mcp-token \
-    --from-literal=token=<YOUR_GITHUB_PAT> \
+    --from-literal=token='<YOUR_GITHUB_PAT>' \
     -n holmes-mcp
   ```
 
@@ -262,8 +262,8 @@ mcpAddons:
 named-secrets:
   - name: holmes-github-mcp-app
     keys:
-      - --from-literal=GITHUB_APP_ID=<YOUR_APP_ID>
-      - --from-literal=GITHUB_APP_INSTALLATION_ID=<YOUR_INSTALLATION_ID>
+      - --from-literal=GITHUB_APP_ID='<YOUR_APP_ID>'
+      - --from-literal=GITHUB_APP_INSTALLATION_ID='<YOUR_INSTALLATION_ID>'
       - --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/private-key.pem
 cli: |
   For CLI usage, deploy the `github-app-mcp` server in your cluster and connect Holmes to it.
@@ -274,8 +274,8 @@ cli: |
   kubectl create namespace holmes-mcp  # if not already created
 
   kubectl create secret generic holmes-github-app \
-    --from-literal=GITHUB_APP_ID=<YOUR_APP_ID> \
-    --from-literal=GITHUB_APP_INSTALLATION_ID=<YOUR_INSTALLATION_ID> \
+    --from-literal=GITHUB_APP_ID='<YOUR_APP_ID>' \
+    --from-literal=GITHUB_APP_INSTALLATION_ID='<YOUR_INSTALLATION_ID>' \
     --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/private-key.pem \
     -n holmes-mcp
   ```
