@@ -5,7 +5,7 @@ The fastest way to use HolmesGPT is via the Robusta platform, which can be used 
 === "AWS Troubleshooting"
 
     <div style="position: relative; padding-bottom: 56.25%; height: 0;">
-        <iframe src="https://www.loom.com/embed/2e5e3a259a5c41018914c9abd8429f00"
+        <iframe src="https://www.loom.com/embed/2e5e3a259a5c41018914c9abd8429f00" title="AWS troubleshooting demo"
                 frameborder="0"
                 webkitallowfullscreen
                 mozallowfullscreen
@@ -17,7 +17,7 @@ The fastest way to use HolmesGPT is via the Robusta platform, which can be used 
 === "CPU Spike Investigation"
 
     <div style="position: relative; padding-bottom: 56.25%; height: 0;">
-        <iframe src="https://www.loom.com/embed/b63f0eba0fd74750929f37c16b3fca3b"
+        <iframe src="https://www.loom.com/embed/b63f0eba0fd74750929f37c16b3fca3b" title="CPU spike investigation demo"
                 frameborder="0"
                 webkitallowfullscreen
                 mozallowfullscreen
