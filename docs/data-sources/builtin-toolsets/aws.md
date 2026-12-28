@@ -188,13 +188,13 @@ cli: |
 
     1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
     2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
-    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)). Every pod that runs as that account gets the role, so if Holmes runs as the namespace's `default` service account, first [give Holmes its own service account](kubernetes.md#using-an-existing-serviceaccount). Then run: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
+    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)). Every pod that runs as that account gets the role, so if Holmes runs as the namespace's `default` service account, first remove `createServiceAccount: false` so the chart creates one for Holmes, or set `customServiceAccountName` to one that only Holmes uses and that has the Kubernetes permissions Holmes needs. Then run: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
     4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
     For several accounts, keep Pod Identity for the Holmes pod and let its role assume a role in each target account:
 
-    1. In each target role's trust policy, add a statement that allows the Pod Identity role to call `sts:AssumeRole` and `sts:TagSession`. Keep any statements already there, since other clusters may use them.
-    2. Give the Pod Identity role a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. Both policies are in Step 1 of [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html); do not follow its Step 2, which sets a target role on the Pod Identity association.
+    1. In each target account, create a role with the read-only policy from Step 1 and a trust policy that allows only the Pod Identity role to call `sts:AssumeRole` and `sts:TagSession`. If Holmes already uses a role there, add that statement to its trust policy and keep the others, since other clusters may use them.
+    2. Give the Pod Identity role a permission policy that allows `sts:AssumeRole` and `sts:TagSession` on each target role ARN. The trust and permission policies are in Step 1 of [cross-account access with EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-assign-target-role.html); do not follow its Step 2, which sets a target role on the Pod Identity association.
     3. Set `credential_source: EcsContainer`, and no `source_profile`, on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), upgrade, and restart the Holmes pod.
 
     The helper scripts only set up IRSA, so do not run them with Pod Identity: `setup-multi-account-iam.sh` replaces the trust policy of a target role that already exists.
@@ -210,6 +210,8 @@ kubectl logs -l app=holmes | grep "aws_api"
 ## Multi-Account Setup
 
 If you have a single Holmes agent that needs to query AWS resources across multiple accounts (e.g., a staging account and a production account), use this setup instead of the single account setup above.
+
+With EKS Pod Identity, follow the [Pod Identity note](#step-2-deploy-aws-mcp) instead of Steps 1 to 3 below.
 
 !!! note "Alternative: One agent per account"
     You can also deploy a separate Holmes agent in each AWS account. If you use [Robusta](https://home.robusta.dev/), you can manage a fleet of agents across environments from a single pane of glass. The multi-account setup below is for when you want **one agent** to reach into **multiple accounts**.
