@@ -54,10 +54,12 @@ toolsets:
       - name: "cilium_connectivity_test"
         description: "Run comprehensive connectivity tests to validate network functionality (SLOW: 5+ minutes - use as last resort)"
         command: "timeout {{ config.timeout | default(600) }} cilium connectivity test --test-concurrency 1"
+        timeout_seconds: 660 # above the 600s limit in the command, so that one applies first
 
       - name: "cilium_connectivity_test_namespace"
         description: "Run connectivity tests in a specific namespace (SLOW: 5+ minutes - use as last resort)"
         command: "timeout {{ config.timeout | default(600) }} cilium connectivity test --test-namespace {{ namespace }}"
+        timeout_seconds: 660 # above the 600s limit in the command, so that one applies first
         args:
           - name: "namespace"
             type: "string"

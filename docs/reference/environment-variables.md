@@ -416,7 +416,17 @@ export TOOL_MEMORY_LIMIT_MB=2000
 ### TOOL_SUBPROCESS_TIMEOUT_SECONDS
 **Default:** `300`
 
-Wall-clock timeout (in seconds) for every `command:`/`script:` toolset tool Holmes runs as a subprocess (e.g. `kubectl`, `jq`). If the command has not finished by the deadline, Holmes kills the entire process group it spawned — not just the immediate shell — so a stalled grandchild process (for example a `kubectl` call stuck on a hung apiserver connection) cannot be left running forever. On timeout, the tool returns exit code `124` (matching GNU `timeout`) with any output produced so far plus a note that the command was killed.
+Wall-clock timeout (in seconds) for every `command:`/`script:` toolset tool Holmes runs as a subprocess (e.g. `kubectl`, `jq`). At the deadline, Holmes sends SIGTERM to everything the command started, then SIGKILL to whatever is still running 5 seconds later, so a stalled process (for example a `kubectl` call stuck on a hung apiserver connection) cannot be left running forever. Only processes that start their own session (e.g. with `setsid`) are not stopped. The tool returns exit code `124` (matching GNU `timeout`) with any output produced so far plus a note that the command was killed.
+
+To change the timeout for a single tool, set `timeout_seconds` on it in the toolset YAML:
+
+```yaml
+tools:
+  - name: "slow_check"
+    description: "Run a slow check"
+    command: "my-slow-check"
+    timeout_seconds: 900
+```
 
 **Example:**
 ```bash

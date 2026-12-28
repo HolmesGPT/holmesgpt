@@ -101,8 +101,9 @@ TOOL_MEMORY_LIMIT_MB = int(
 # Wall-clock timeout (seconds) for `command:`/`script:` toolset tools run via
 # subprocess (e.g. kubectl, jq). Without this, a stalled child process (e.g. an
 # apiserver connection that accepts the TCP handshake but never responds) blocks
-# the calling thread and leaks a process forever. On timeout the entire process
-# group spawned for the command is killed, not just the immediate shell child.
+# the calling thread and leaks a process forever. On timeout everything the
+# command started is stopped, not just the immediate shell child. A tool can
+# override this with `timeout_seconds`.
 TOOL_SUBPROCESS_TIMEOUT_SECONDS = int(
     os.environ.get("TOOL_SUBPROCESS_TIMEOUT_SECONDS", 300)
 )

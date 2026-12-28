@@ -66,31 +66,80 @@ logger = logging.getLogger(__name__)
 # In interactive mode this logger is silenced; the CLI renders from stream events instead.
 display_logger = logging.getLogger("holmes.display.tools")
 
-# Tool commands currently running, each the leader of its own process group.
+# Tool commands currently running, each the leader of its own session.
 _running_tool_processes: Set["subprocess.Popen[str]"] = set()
 
 
-def forward_sigint_to_tool_commands() -> None:
-    """Make Ctrl+C in the CLI also interrupt running tool commands.
+# How long a timed-out command gets to clean up after SIGTERM before SIGKILL.
+_TERMINATE_GRACE_SECONDS = 5
 
-    Tool commands run in their own session, so the terminal's SIGINT does not
-    reach them. Without this, Holmes would wait for them (up to
-    TOOL_SUBPROCESS_TIMEOUT_SECONDS) before it could exit."""
-    previous_handler = signal.getsignal(signal.SIGINT)
-    if not callable(previous_handler):
-        return  # SIGINT is ignored (e.g. a background job); keep it that way
+
+def forward_terminal_signals_to_tool_commands() -> None:
+    """Pass Ctrl+C (SIGINT) and terminal close (SIGHUP) on to running tool commands.
+
+    Tool commands run in their own session, so the terminal's signals do not
+    reach them. Without this, Holmes would wait for them (up to their timeout)
+    on Ctrl+C, and they would keep running after the terminal closes."""
+    for name in ("SIGINT", "SIGHUP"):
+        if hasattr(signal, name):  # Windows has no SIGHUP
+            _forward_signal_to_tool_commands(getattr(signal, name))
+
+
+def _forward_signal_to_tool_commands(sig: signal.Signals) -> None:
+    previous_handler = signal.getsignal(sig)
+    if previous_handler is None or previous_handler == signal.SIG_IGN:
+        return  # ignored (e.g. a background job or nohup); keep it that way
 
     def handler(signum: int, frame: Any) -> None:
         # No lock: the handler may interrupt the thread that is updating the set.
         for process in list(_running_tool_processes):
             if process.returncode is None:
-                try:
-                    os.killpg(process.pid, signal.SIGINT)
-                except (ProcessLookupError, PermissionError):
-                    pass  # already exited
-        previous_handler(signum, frame)
+                _signal_process_group(process.pid, sig)
+        if callable(previous_handler):
+            previous_handler(signum, frame)
+        else:
+            # Default action: let the signal terminate Holmes as it would have.
+            signal.signal(sig, signal.SIG_DFL)
+            os.kill(os.getpid(), sig)
 
-    signal.signal(signal.SIGINT, handler)
+    signal.signal(sig, handler)
+
+
+def _signal_process_group(pgid: int, sig: signal.Signals) -> None:
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass  # already exited
+
+
+def _session_process_groups(session_id: int) -> Set[int]:
+    """Process groups in a session. A command can have several: GNU `timeout`,
+    for example, moves itself and its child into a new group."""
+    if os.path.isdir("/proc/self"):
+        pids = [int(entry) for entry in os.listdir("/proc") if entry.isdigit()]
+    else:  # macOS
+        try:
+            ps = subprocess.run(
+                ["ps", "-A", "-o", "pid="], capture_output=True, text=True, timeout=5
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return set()
+        pids = [int(pid) for pid in ps.stdout.split()]
+
+    groups = set()
+    for pid in pids:
+        try:
+            if os.getsid(pid) == session_id:
+                groups.add(os.getpgid(pid))
+        except (ProcessLookupError, PermissionError):
+            continue
+    return groups
+
+
+def _signal_session(session_id: int, sig: signal.Signals) -> None:
+    # The leader's own group is always included, in case listing processes failed.
+    for pgid in _session_process_groups(session_id) | {session_id}:
+        _signal_process_group(pgid, sig)
 
 
 class StructuredToolResultStatus(str, Enum):
@@ -645,6 +694,8 @@ class Tool(ABC, BaseModel):
 class YAMLTool(Tool, BaseModel):
     command: Optional[str] = None
     script: Optional[str] = None
+    # Overrides TOOL_SUBPROCESS_TIMEOUT_SECONDS for tools that need longer (or less).
+    timeout_seconds: Optional[int] = Field(default=None, gt=0)
 
     def __init__(self, **data):
         super().__init__(**data)
@@ -791,10 +842,9 @@ class YAMLTool(Tool, BaseModel):
             protected_cmd = get_ulimit_prefix() + cmd
 
             # start_new_session=True puts the shell (and everything it spawns,
-            # e.g. `kubectl`) in its own process group so a timeout can kill the
-            # whole tree with os.killpg() instead of leaving orphaned
-            # grandchildren running forever if the shell's direct child exits
-            # but a subprocess it started does not.
+            # e.g. `kubectl`) in its own session, so a timeout can stop all of it
+            # instead of leaving orphaned grandchildren running forever.
+            timeout = self.timeout_seconds or TOOL_SUBPROCESS_TIMEOUT_SECONDS
             process = subprocess.Popen(
                 protected_cmd,
                 shell=True,
@@ -807,19 +857,18 @@ class YAMLTool(Tool, BaseModel):
             )
             _running_tool_processes.add(process)
             try:
-                stdout, _ = process.communicate(timeout=TOOL_SUBPROCESS_TIMEOUT_SECONDS)
+                stdout, _ = process.communicate(timeout=timeout)
                 return_code = process.returncode
             except subprocess.TimeoutExpired:
                 logger.warning(
                     f"Tool `{self.name}` did not complete within "
-                    f"{TOOL_SUBPROCESS_TIMEOUT_SECONDS}s, killing it"
+                    f"{timeout}s, killing it"
                 )
-                stdout = self.__kill_process_group_and_collect_output(process)
+                stdout = self.__terminate_session_and_collect_output(process)
                 # 124 is the conventional timeout exit code (matches GNU `timeout`)
                 return_code = 124
                 timeout_notice = (
-                    f"Command timed out after {TOOL_SUBPROCESS_TIMEOUT_SECONDS} "
-                    "seconds and was killed."
+                    f"Command timed out after {timeout} seconds and was killed."
                 )
                 output = f"{stdout}\n{timeout_notice}" if stdout else timeout_notice
                 return output, return_code
@@ -838,29 +887,35 @@ class YAMLTool(Tool, BaseModel):
             return output, 1
 
     @staticmethod
-    def __kill_process_group_and_collect_output(
+    def __terminate_session_and_collect_output(
         process: "subprocess.Popen[str]",
     ) -> str:
-        """Kill a timed-out process's entire process group and return whatever
-        output it had produced. Best-effort: the process group may already be
-        gone (race with natural exit), which is not an error."""
+        """Stop everything a timed-out command started and return the output it
+        had produced. SIGTERM first, so clients that clean up on exit (e.g.
+        `kubectl run --rm`) can do so, then SIGKILL for whatever is left."""
+        # start_new_session makes the shell the session leader, so its pid is the
+        # session id, even after the shell itself has exited.
+        session_id = process.pid
+        deadline = time.monotonic() + _TERMINATE_GRACE_SECONDS
+        _signal_session(session_id, signal.SIGTERM)
         try:
-            # start_new_session makes the shell the group leader, so its pid is the
-            # pgid. os.getpgid() can fail once the shell has exited, even though
-            # commands it left running are still in the group.
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass  # process (group) already exited on its own
-
-        try:
-            stdout, _ = process.communicate(timeout=5)
-        except subprocess.TimeoutExpired as e:
-            # A descendant that left the process group can still hold the pipe
-            # open; never block forever, but keep the output read so far.
-            # e.output is raw bytes even in text mode.
-            stdout = e.output
-            if isinstance(stdout, bytes):
-                stdout = stdout.decode(errors="replace")
+            stdout, _ = process.communicate(timeout=_TERMINATE_GRACE_SECONDS)
+            # Processes that redirected their output don't hold the pipe open,
+            # but they get the same grace period.
+            while _session_process_groups(session_id) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            _signal_session(session_id, signal.SIGKILL)
+        except subprocess.TimeoutExpired:
+            _signal_session(session_id, signal.SIGKILL)
+            try:
+                stdout, _ = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired as e:
+                # A descendant that started its own session can still hold the
+                # pipe open; never block forever, but keep the output read so
+                # far. e.output is raw bytes even in text mode.
+                stdout = e.output
+                if isinstance(stdout, bytes):
+                    stdout = stdout.decode(errors="replace")
         return (stdout or "").strip()
 
 

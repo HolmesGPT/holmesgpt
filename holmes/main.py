@@ -39,7 +39,7 @@ from holmes.core.tool_calling_llm import LLMResult, ToolCallingLLM
 from holmes.core.tools import (
     PrerequisiteCacheMode,
     ToolsetTag,
-    forward_sigint_to_tool_commands,
+    forward_terminal_signals_to_tool_commands,
     pretty_print_toolset_status,
 )
 from holmes.core.tools_utils.filesystem_result_storage import tool_result_storage
@@ -1100,7 +1100,7 @@ def run():
     # Default to "ask" command when no subcommand is given
     if len(sys.argv) == 1:
         sys.argv.insert(1, "ask")
-    forward_sigint_to_tool_commands()
+    forward_terminal_signals_to_tool_commands()
     app()
 
 
