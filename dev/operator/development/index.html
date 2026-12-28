@@ -6554,14 +6554,14 @@
 </span></code></pre></div>
 <p>Install or upgrade:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="c1"># Install new release</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>helm<span class="w"> </span>install<span class="w"> </span>holmes<span class="w"> </span>helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>helm<span class="w"> </span>install<span class="w"> </span>holmes<span class="w"> </span>helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml<span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
 </span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="c1"># Upgrade existing release</span>
-</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>holmes<span class="w"> </span>helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>holmes<span class="w"> </span>helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml<span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
 </span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>
 </span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="c1"># Verify deployment</span>
-</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>kubectl<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>holmes-operator
-</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>kubectl<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>holmes-operator<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>kubectl<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>holmes-operator<span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>kubectl<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>holmes-operator<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span><span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
 </span></code></pre></div>
 <h3 id="installing-from-local-helm-chart">Installing from Local Helm Chart<a class="headerlink" href="#installing-from-local-helm-chart" title="Permanent link">&para;</a></h3>
 <p>Test changes to the Helm chart itself:</p>
@@ -6569,10 +6569,10 @@
 </span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>helm<span class="w"> </span>lint<span class="w"> </span>helm/holmes
 </span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
 </span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="c1"># Install from local path</span>
-</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>helm<span class="w"> </span>install<span class="w"> </span>holmes<span class="w"> </span>./helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>helm<span class="w"> </span>install<span class="w"> </span>holmes<span class="w"> </span>./helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml<span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
 </span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>
 </span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="c1"># Upgrade from local path</span>
-</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>holmes<span class="w"> </span>./helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>holmes<span class="w"> </span>./helm/holmes<span class="w"> </span>-f<span class="w"> </span>values-dev.yaml<span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
 </span></code></pre></div>
 <h3 id="applying-crd-changes">Applying CRD Changes<a class="headerlink" href="#applying-crd-changes" title="Permanent link">&para;</a></h3>
 <p>After modifying CRDs:</p>
@@ -6664,7 +6664,7 @@
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">LOG_LEVEL</span><span class="o">=</span><span class="s2">&quot;DEBUG&quot;</span>
 </span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>python<span class="w"> </span>-m<span class="w"> </span>holmes_operator.operator
 </span></code></pre></div>
-<p>In cluster:</p>
+<p>In cluster, set the log level in <code>values-dev.yaml</code> and <a href="#installing-with-local-image">upgrade the release</a>:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="nt">operator</span><span class="p">:</span>
 </span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="w">  </span><span class="nt">logLevel</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DEBUG</span>
 </span></code></pre></div>

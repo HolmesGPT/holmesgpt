@@ -5937,24 +5937,45 @@
 <p><strong>Solution:</strong> use a newer model. With the CLI, pass <code>--model</code> or set <code>model</code> in <code>~/.holmes/config.yaml</code>:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;anthropic/claude-sonnet-4-5-20250929&quot;</span>
 </span></code></pre></div>
-<p>With the Holmes Helm chart, set the <code>MODEL</code> environment variable in your values:</p>
+<p>In Kubernetes, set the <code>MODEL</code> environment variable in your values:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="5-model-issues-holmes-helm-chart" name="__tabbed_1" type="radio" /><input id="5-model-issues-robusta-helm-chart" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="5-model-issues-holmes-helm-chart">Holmes Helm Chart</label><label for="5-model-issues-robusta-helm-chart">Robusta Helm Chart</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p>When using the <strong>standalone Holmes Helm Chart</strong>, merge this into your <code>values.yaml</code>, appending list entries (such as <code>additionalEnvVars</code>) to the lists already there:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">additionalEnvVars</span><span class="p">:</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">MODEL</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;anthropic/claude-sonnet-4-5-20250929&quot;</span>
 </span></code></pre></div>
+<p>Apply the configuration:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>holmes<span class="w"> </span>robusta/holmes<span class="w"> </span>-f<span class="w"> </span>values.yaml<span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
+</span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>When using the <strong>Robusta Helm Chart</strong> (which includes HolmesGPT), merge the keys under <code>holmes:</code> into the <code>holmes:</code> key of your <code>generated_values.yaml</code> (add one if it has none), appending list entries (such as <code>additionalEnvVars</code>) to the lists already there:</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">holmes</span><span class="p">:</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">additionalEnvVars</span><span class="p">:</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">MODEL</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">      </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;anthropic/claude-sonnet-4-5-20250929&quot;</span>
+</span></code></pre></div>
+<p>Apply the configuration:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>robusta<span class="w"> </span>robusta/robusta<span class="w"> </span>-f<span class="w"> </span>generated_values.yaml<span class="w"> </span>--set<span class="w"> </span><span class="nv">clusterName</span><span class="o">=</span>&lt;YOUR_CLUSTER_NAME&gt;<span class="w"> </span>-n<span class="w"> </span>&lt;namespace&gt;
+</span></code></pre></div>
+</div>
+</div>
+</div>
 <p>See <a href="../../development/evaluations/latest-results/">benchmark results</a> for detailed model performance comparisons.</p>
 <h2 id="6-extra-inputs-are-not-permitted-errors-from-the-llm-provider">6. <code>Extra inputs are not permitted</code> Errors From the LLM Provider<a class="headerlink" href="#6-extra-inputs-are-not-permitted-errors-from-the-llm-provider" title="Permanent link">&para;</a></h2>
 <p>Some providers reject messages that contain fields they don't recognize, producing errors like:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>litellm.BadRequestError: OpenAIException - messages.1.provider_specific_fields: Extra inputs are not permitted
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>litellm.BadRequestError: OpenAIException - messages.1.provider_specific_fields: Extra inputs are not permitted
 </span></code></pre></div>
 <p>This happens when LiteLLM attaches provider-specific metadata (e.g. <code>provider_specific_fields</code>) to assistant messages and those messages are later sent back to a provider that doesn't accept the field.</p>
 <p><strong>Solution:</strong> Set <code>LLM_EXTRA_STRIP_MESSAGE_FIELDS</code> to a comma-separated list of fields to strip before sending:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">LLM_EXTRA_STRIP_MESSAGE_FIELDS</span><span class="o">=</span><span class="s2">&quot;provider_specific_fields&quot;</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">LLM_EXTRA_STRIP_MESSAGE_FIELDS</span><span class="o">=</span><span class="s2">&quot;provider_specific_fields&quot;</span>
 </span></code></pre></div>
 <p>Replace the value with whichever field is named in your error message. Multiple fields can be passed, e.g. <code>"provider_specific_fields,reasoning_content"</code>.</p>
 <h2 id="firewall-blocking-robusta-platform">7. Startup Fails with <code>Connection reset by peer</code><a class="headerlink" href="#firewall-blocking-robusta-platform" title="Permanent link">&para;</a></h2>
 <p>HolmesGPT crashes on startup while signing in to the Robusta platform, with a traceback ending in:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>httpx.ConnectError: [Errno 104] Connection reset by peer
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>httpx.ConnectError: [Errno 104] Connection reset by peer
 </span></code></pre></div>
 <p>This means an <strong>outbound firewall or egress policy is blocking traffic from your cluster to the Robusta platform</strong>. The hostname resolves and the TLS certificate is valid, so it is not a DNS or certificate problem — the connection itself is being reset or refused.</p>
 <p><strong>Solution:</strong></p>
