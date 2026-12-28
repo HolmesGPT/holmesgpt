@@ -191,12 +191,6 @@ cli: |
     3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)). Every pod that runs as that account gets the role, so it must be an account that only Holmes uses: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
     4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
 
-    For several accounts, also:
-
-    1. In each target account, create a role with the read-only policy from Step 1, and a trust policy that allows the Pod Identity role's ARN to call `sts:AssumeRole` and `sts:TagSession`. If the role already exists, add this to its trust policy instead of replacing the policy.
-    2. Allow the Pod Identity role to call `sts:AssumeRole` and `sts:TagSession` on each target role's ARN.
-    3. Set `credential_source: EcsContainer`, and no `source_profile`, on each profile under `multiAccount.profiles` (see [Step 4: Configure Helm Chart](#step-4-configure-helm-chart)), upgrade, and restart the Holmes pod.
-
     The helper scripts only set up IRSA, so do not run them with Pod Identity: `setup-multi-account-iam.sh` replaces the trust policy of a target role that already exists.
 
 **Step 3: Verify the deployment**
@@ -211,7 +205,7 @@ kubectl logs -l app=holmes | grep "aws_api"
 
 If you have a single Holmes agent that needs to query AWS resources across multiple accounts (e.g., a staging account and a production account), use this setup instead of the single account setup above.
 
-With EKS Pod Identity, follow the [Pod Identity note](#step-2-deploy-aws-mcp) instead of Steps 1 to 3 below.
+Steps 1 to 3 below set up IRSA, not EKS Pod Identity.
 
 !!! note "Alternative: One agent per account"
     You can also deploy a separate Holmes agent in each AWS account. If you use [Robusta](https://home.robusta.dev/), you can manage a fleet of agents across environments from a single pane of glass. The multi-account setup below is for when you want **one agent** to reach into **multiple accounts**.
@@ -220,7 +214,7 @@ With EKS Pod Identity, follow the [Pod Identity note](#step-2-deploy-aws-mcp) in
     When multi-account mode is enabled:
 
     1. Holmes gets one AWS toolset (`aws_api`) for all accounts; every tool call names an account, and Holmes signs it with that account's AWS profile
-    2. The chart renders an AWS config file where, by default, every profile assumes the account's IAM role with the pod's projected service account token (`AssumeRoleWithWebIdentity`); the AWS SDK refreshes the credentials itself. With EKS Pod Identity, profiles use `credential_source: EcsContainer` instead (see the [Pod Identity note](#step-2-deploy-aws-mcp))
+    2. The chart renders an AWS config file where, by default, every profile assumes the account's IAM role with the pod's projected service account token (`AssumeRoleWithWebIdentity`); the AWS SDK refreshes the credentials itself. With EKS Pod Identity, profiles use `credential_source: EcsContainer` instead
     3. By default, the IAM roles in the target accounts trust the Holmes service account of your cluster; with Pod Identity they trust the Pod Identity role
 
 ### Step 1: Download the Setup Script
@@ -325,7 +319,6 @@ Once the IAM roles are set up, configure the Helm chart to enable multi-account 
 
 ```yaml-helm-values
 # No IRSA annotation needed: by default each role is assumed with the pod's projected token
-# (for EKS Pod Identity, see the note under the single account setup)
 mcpAddons:
   aws:
     enabled: true
