@@ -6,7 +6,7 @@ A deployment tab group has only the tabs `Holmes CLI`, `Holmes Helm Chart` and
 `Robusta Helm Chart`, in that order. Its Holmes Helm Chart tab holds, in order:
 the service account line (when the page needs it), the secret step (when the
 fence creates a secret), the values step, and the upgrade step with
-`helm upgrade holmes robusta/holmes -f values.yaml`. A fence whose values
+`helm upgrade holmes robusta/holmes -f values.yaml -n <namespace>`. A fence whose values
 reference `{{ env.X }}` or whose `secret` field lists a key of its own, and that
 is not `{reuse}`, has a secret step creating the group's secret. Every
 deployment tab group is a deployment fence, checked in the fence's expansion
@@ -42,15 +42,10 @@ CODE_FENCE_RE = re.compile(r"^(?P<fence>`{3,})(?P<info>.*)$")
 SERVICE_ACCOUNT_LINE = cf.SERVICE_ACCOUNT_LINE.partition("`")[0]
 SECRET_COMMAND = "kubectl create secret generic "
 
-# Robusta platform pages, which set up the platform rather than Holmes and are
-# not written as deployment tab groups.
-PLATFORM_PAGES = {"data-sources/cross-cluster-tools.md"}
-
 PAGES = sorted(
     path
     for section in SECTIONS
     for path in (DOCS / section).rglob("*.md")
-    if path.relative_to(DOCS).as_posix() not in PLATFORM_PAGES
 )
 
 
@@ -279,11 +274,6 @@ def page_problems(path):
 
 def test_there_are_pages():
     assert PAGES
-
-
-def test_every_platform_page_exists():
-    """An entry whose page is gone is removed with the page."""
-    assert [page for page in PLATFORM_PAGES if not (DOCS / page).exists()] == []
 
 
 @pytest.mark.parametrize(
