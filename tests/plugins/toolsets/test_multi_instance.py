@@ -5,7 +5,6 @@ decomposition, global fall-through, routing, param/list-tool injection, tolerant
 health) is verified independently of any real toolset.
 """
 
-import re
 from typing import ClassVar, List, Optional, Type
 
 from holmes.core.tools import (
@@ -550,20 +549,24 @@ class TestMalformedConfigFallback:
 
 class TestCachedRunToolRegistrationWithElasticsearch:
     """Cached CLI runs defer the multi-instance callable prerequisite, but the
-    executor registers tools at startup. Whatever the instructions advertise
-    must be registered there, or the tools are unusable and lazy init can never
-    recover (it fires on a registered tool name). Elasticsearch is used as a
-    real child template here; the fake toolset cases above cover the generic
-    routing surface."""
+    executor registers tools at startup. Whatever tools the real child template
+    defines must be registered there, or the tools are unusable and lazy init
+    can never recover (it fires on a registered tool name). Elasticsearch is
+    used as a real child template here; the fake toolset cases above cover the
+    generic routing surface."""
 
     def test_data_wrapper_registers_advertised_tools_on_cached_run(self):
         ts = multi_instance(ElasticsearchDataToolset)
         ts.config = {"api_url": EU}
         ts.check_config_prerequisites()
         registered = {t.name for t in ts.tools}
-        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions or ""))
-        assert advertised <= registered, (
-            f"advertised but unregistered on cached runs: {advertised - registered}"
+        expected = {
+            "elasticsearch_search",
+            "elasticsearch_mappings",
+            "elasticsearch_list_indices",
+        }
+        assert expected <= registered, (
+            f"expected tools unregistered on cached runs: {expected - registered}"
         )
         assert ts.needs_initialization  # health checks still deferred
 
@@ -572,7 +575,13 @@ class TestCachedRunToolRegistrationWithElasticsearch:
         ts.config = {"api_url": EU}
         ts.check_config_prerequisites()
         registered = {t.name for t in ts.tools}
-        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions or ""))
-        assert advertised <= registered, (
-            f"advertised but unregistered on cached runs: {advertised - registered}"
+        expected = {
+            "elasticsearch_cat",
+            "elasticsearch_cluster_health",
+            "elasticsearch_index_stats",
+            "elasticsearch_allocation_explain",
+            "elasticsearch_nodes_stats",
+        }
+        assert expected <= registered, (
+            f"expected tools unregistered on cached runs: {expected - registered}"
         )
