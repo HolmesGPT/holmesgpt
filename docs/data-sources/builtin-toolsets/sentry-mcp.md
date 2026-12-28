@@ -34,7 +34,7 @@ mcpAddons:
 named-secrets:
   - name: holmes-sentry-mcp
     keys:
-      - --from-literal=token=<YOUR_SENTRY_AUTH_TOKEN>
+      - --from-literal=token='<YOUR_SENTRY_AUTH_TOKEN>'
 cli: |
   For CLI usage, you need to deploy the Sentry MCP server first, then configure Holmes to connect to it.
 
@@ -44,7 +44,7 @@ cli: |
   kubectl create namespace holmes-mcp
 
   kubectl create secret generic sentry-mcp-token \
-    --from-literal=token=<YOUR_SENTRY_AUTH_TOKEN> \
+    --from-literal=token='<YOUR_SENTRY_AUTH_TOKEN>' \
     -n holmes-mcp
   ```
 
