@@ -541,7 +541,7 @@ def check_llm_api_with_test_call():
             f"  - ANTHROPIC_API_KEY: {'set' if ANTHROPIC_API_KEY else 'not set'}\n"
         )
         error_msg += f"  - AZURE_API_KEY: {'set' if AZURE_API_KEY else 'not set'}\n"
-        error_msg += f"  - AZURE_API_BASE: {AZURE_API_BASE or 'not set'}\n"
+        error_msg += f"  - AZURE_API_BASE: {'set' if AZURE_API_BASE else 'not set'}\n"
         # Show classifier model - if CLASSIFIER_MODEL env var is unset, show the actual value being used
         if CLASSIFIER_MODEL:
             error_msg += f"  - CLASSIFIER_MODEL: {CLASSIFIER_MODEL}\n"

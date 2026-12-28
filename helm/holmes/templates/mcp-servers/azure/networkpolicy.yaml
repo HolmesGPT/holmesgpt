@@ -58,7 +58,8 @@ spec:
       port: 53
   # Allow HTTPS traffic to Azure APIs
   - to:
-    - namespaceSelector: {}
+    - ipBlock:
+        cidr: 0.0.0.0/0
     ports:
     - protocol: TCP
       port: 443

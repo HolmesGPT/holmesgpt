@@ -23,8 +23,8 @@ def test_hosted_mode_is_opt_in_and_legacy_values_are_kept():
     v = _values()
     assert v["enabled"] is False
     assert v["hosted"] == {"enabled": False, "profile": ""}
-    assert v["image"] == "aws-api-mcp-server:2.1.0"
-    assert v["multiAccount"]["image"] == "multi-aws-api-mcp-server:2.1.0"
+    assert v["image"] == "aws-api-mcp-server:2.2.0"
+    assert v["multiAccount"]["image"] == "multi-aws-api-mcp-server:2.2.0"
     assert v["serviceAccount"]["name"] == "aws-api-mcp-sa"
 
 

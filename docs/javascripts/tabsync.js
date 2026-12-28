@@ -15,8 +15,8 @@
  *   - "Holmes CLI"         -> holmes-cli
  *
  * Usage from external links:
- *   https://holmesgpt.dev/ai-providers/anthropic/?tab=robusta-helm-chart
- *   https://holmesgpt.dev/ai-providers/anthropic/?tab=holmes-cli
+ *   https://holmesgpt.dev/latest/ai-providers/anthropic/?tab=robusta-helm-chart
+ *   https://holmesgpt.dev/latest/ai-providers/anthropic/?tab=holmes-cli
  *
  * Uses MkDocs Material's document$ observable so it works with
  * navigation.instant (XHR-based page loads), not just initial load.

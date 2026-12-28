@@ -37,5 +37,5 @@ metadata:
 spec:
   containers:
   - name: fail-container
-    image: totallynonexistentregistry12345.io/doesnotexist/invalid:latest
+    image: registry.invalid/doesnotexist/invalid:latest
     imagePullPolicy: Always

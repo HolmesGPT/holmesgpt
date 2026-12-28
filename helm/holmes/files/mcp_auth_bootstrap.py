@@ -3,7 +3,7 @@ import base64, json, os, secrets, subprocess, sys
 
 NS, NAME = os.environ["NAMESPACE"], os.environ["SECRET_NAME"]
 ROTATION = os.environ["ROTATION"]
-ROTATION_KEY = "robusta.dev/k8s-remediation-token-rotation"
+ROTATION_KEY = "robusta.dev/mcp-token-rotation"
 
 def kubectl(*args, stdin=None, ok_if=None):
     p = subprocess.run(["kubectl", *args, "-n", NS], input=stdin, capture_output=True, text=True)
@@ -48,12 +48,15 @@ for name in os.environ["DEPLOYMENTS"].split():
         readers += 1
         print(kubectl("rollout", "restart", "deployment", name).stdout.strip())
 
-# Upgrading from the chart-rendered Secret (nothing reads this one yet)
+# Upgrading from an earlier chart's Secret (nothing reads this one yet)
 # keeps its token, so the two sides never disagree mid-rollout, unless
 # the same upgrade also asks for a rotation.
 migrating = secret is None and readers == 0 and ROTATION == "0"
-legacy = get("secret", os.environ["LEGACY_SECRET_NAME"]) if migrating else None
-legacy_token = ((legacy or {}).get("data") or {}).get("token")
+legacy_token = None
+for legacy_name in os.environ["LEGACY_SECRET_NAMES"].split() if migrating else []:
+    legacy_token = ((get("secret", legacy_name) or {}).get("data") or {}).get("token")
+    if legacy_token:
+        break
 token = base64.b64decode(legacy_token).decode() if legacy_token else secrets.token_urlsafe(36)
 
 # No app.kubernetes.io/instance label: ArgoCD label tracking would

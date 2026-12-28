@@ -10,7 +10,7 @@ metadata:
   labels:
     app: holmes
     {{- include "holmes.commonLabels" . | nindent 4 }}
-  {{- with (include "holmes.kubernetesRemediationMcp.deploymentAnnotations" . | trim) }}
+  {{- with (include "holmes.mcpAuth.deploymentAnnotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -46,7 +46,7 @@ spec:
         # alone does not refresh.
         checksum/skill-repo-secrets: {{ include "holmes.skillRepoSecretsChecksum" . }}
         {{- end }}
-        {{- with (include "holmes.kubernetesRemediationMcp.podAuthAnnotations" .) }}
+        {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}
     spec:
@@ -300,14 +300,13 @@ spec:
                 name: {{ required "mcpAddons.github.auth.secretName is required for PAT auth" .Values.mcpAddons.github.auth.secretName }}
                 key: {{ .Values.mcpAddons.github.auth.secretKey | default "token" }}
           {{- end }}
-          {{- if and .Values.mcpAddons.kubernetesRemediation.enabled .Values.mcpAddons.kubernetesRemediation.auth.enabled }}
-          # The remediation MCP server requires a bearer token on every HTTP
-          # request. toolset-config.yaml renders {{ "{{" }} env.K8S_REMEDIATION_MCP_TOKEN {{ "}}" }}
-          # into the Authorization header, so the token must live in this pod's env.
-          - name: K8S_REMEDIATION_MCP_TOKEN
+          {{- if include "holmes.mcpAuth.enabled" . }}
+          # toolset-config.yaml renders {{ "{{" }} env.MCP_AUTH_TOKEN {{ "}}" }} into the
+          # Authorization header of every MCP addon, so the token must live in this pod's env.
+          - name: MCP_AUTH_TOKEN
             valueFrom:
               secretKeyRef:
-                name: {{ include "holmes.kubernetesRemediationMcp.authSecretName" . }}
+                name: {{ include "holmes.mcpAuth.secretName" . }}
                 key: token
           {{- end }}
         {{- if or .Values.additional_env_froms .Values.extraEnvVarsSecrets }}

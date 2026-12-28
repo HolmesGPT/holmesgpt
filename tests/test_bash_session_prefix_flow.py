@@ -29,7 +29,8 @@ from server import app
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr("server.ENABLE_CHAT_API_TOOL_APPROVAL", True)
     return TestClient(app)
 
 

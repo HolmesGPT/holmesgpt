@@ -30,13 +30,15 @@ data:
     {{- $mcpServers = merge $mcpServers (include "holmes.awsMcp.servers" . | fromYaml) }}
     {{- end }}
     {{- if .Values.mcpAddons.azure.enabled }}
-    {{- $azureMcpServers := dict "azure_api" (dict
-        "description" "Azure API MCP Server - comprehensive Azure service access. Execute any Azure CLI commands."
-        "config" (dict
+    {{- $azureConfig := dict
           "url" (printf "http://%s-azure-mcp-server.%s.svc.cluster.local:8000/mcp" .Release.Name (.Values.mcpAddons.azure.config.namespace | default .Release.Namespace))
           "mode" "streamable-http"
           "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/microsoft-azure.svg"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $azureConfig) }}
+    {{- $azureMcpServers := dict "azure_api" (dict
+        "description" "Azure API MCP Server - comprehensive Azure service access. Execute any Azure CLI commands."
+        "config" $azureConfig
         "llm_instructions" (include "holmes.azureMcp.llmInstructions" . | trim)
       )
     }}
@@ -45,37 +47,43 @@ data:
     {{- if .Values.mcpAddons.gcp.enabled }}
     {{- $gcpMcpServers := dict }}
     {{- if .Values.mcpAddons.gcp.gcloud.enabled }}
-    {{- $gcpMcpServers = merge $gcpMcpServers (dict "gcp_gcloud" (dict
-        "description" "Google Cloud management via gcloud CLI"
-        "config" (dict
+    {{- $gcloudConfig := dict
           "url" (printf "http://%s-gcp-mcp-server.%s.svc.cluster.local:%d/sse" .Release.Name (.Values.mcpAddons.gcp.config.namespace | default .Release.Namespace) (int .Values.mcpAddons.gcp.gcloud.port))
           "mode" "sse"
           "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/google-cloud.svg"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $gcloudConfig) }}
+    {{- $gcpMcpServers = merge $gcpMcpServers (dict "gcp_gcloud" (dict
+        "description" "Google Cloud management via gcloud CLI"
+        "config" $gcloudConfig
         "llm_instructions" (include "holmes.gcpMcp.gcloud.llmInstructions" . | trim)
       ))
     }}
     {{- end }}
     {{- if .Values.mcpAddons.gcp.observability.enabled }}
-    {{- $gcpMcpServers = merge $gcpMcpServers (dict "gcp_observability" (dict
-        "description" "GCP Observability - logs, metrics, traces, errors"
-        "config" (dict
+    {{- $observabilityConfig := dict
           "url" (printf "http://%s-gcp-mcp-server.%s.svc.cluster.local:%d/sse" .Release.Name (.Values.mcpAddons.gcp.config.namespace | default .Release.Namespace) (int .Values.mcpAddons.gcp.observability.port))
           "mode" "sse"
           "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/google-cloud.svg"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $observabilityConfig) }}
+    {{- $gcpMcpServers = merge $gcpMcpServers (dict "gcp_observability" (dict
+        "description" "GCP Observability - logs, metrics, traces, errors"
+        "config" $observabilityConfig
         "llm_instructions" (include "holmes.gcpMcp.observability.llmInstructions" . | trim)
       ))
     }}
     {{- end }}
     {{- if .Values.mcpAddons.gcp.storage.enabled }}
-    {{- $gcpMcpServers = merge $gcpMcpServers (dict "gcp_storage" (dict
-        "description" "Google Cloud Storage operations"
-        "config" (dict
+    {{- $storageConfig := dict
           "url" (printf "http://%s-gcp-mcp-server.%s.svc.cluster.local:%d/sse" .Release.Name (.Values.mcpAddons.gcp.config.namespace | default .Release.Namespace) (int .Values.mcpAddons.gcp.storage.port))
           "mode" "sse"
           "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/google-cloud.svg"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $storageConfig) }}
+    {{- $gcpMcpServers = merge $gcpMcpServers (dict "gcp_storage" (dict
+        "description" "Google Cloud Storage operations"
+        "config" $storageConfig
         "llm_instructions" (include "holmes.gcpMcp.storage.llmInstructions" . | trim)
       ))
     }}
@@ -90,6 +98,7 @@ data:
         "mode" "streamable-http"
         "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/github.svg"
     }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $githubConfig) }}
     {{- $githubMcpServers := dict "github" (dict
         "description" "GitHub MCP Server - access repositories, pull requests, issues, and GitHub Actions. Debug CI failures, search code, and delegate tasks to Copilot."
         "config" $githubConfig
@@ -120,40 +129,46 @@ data:
     {{- end }}
     {{- end }}
     {{- if .Values.mcpAddons.gitlabMcp.enabled }}
-    {{- $gitlabMcpServers := dict "gitlab" (dict
-        "description" "GitLab MCP Server - access projects, merge requests, issues, pipelines, and code. Debug CI failures, search code, and create MRs."
-        "config" (dict
+    {{- $gitlabConfig := dict
           "url" (printf "http://%s-gitlab-mcp-server.%s.svc.cluster.local:8000/sse" .Release.Name .Release.Namespace)
           "mode" "sse"
           "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/gitlab.svg"
           "health_check_tool" "whoami"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $gitlabConfig) }}
+    {{- $gitlabMcpServers := dict "gitlab" (dict
+        "description" "GitLab MCP Server - access projects, merge requests, issues, pipelines, and code. Debug CI failures, search code, and create MRs."
+        "config" $gitlabConfig
         "llm_instructions" (include "holmes.gitlabMcp.llmInstructions" . | trim)
       )
     }}
     {{- $mcpServers = merge $mcpServers $gitlabMcpServers }}
     {{- end }}
     {{- if .Values.mcpAddons.sentry.enabled }}
-    {{- $sentryMcpServers := dict "sentry" (dict
-        "description" "Sentry error tracking and monitoring - search issues, get stack traces, and analyze error patterns"
-        "config" (dict
+    {{- $sentryConfig := dict
           "url" (printf "http://%s-sentry-mcp-server.%s.svc.cluster.local:8000/sse" .Release.Name .Release.Namespace)
           "mode" "sse"
           "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/sentry.svg"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $sentryConfig) }}
+    {{- $sentryMcpServers := dict "sentry" (dict
+        "description" "Sentry error tracking and monitoring - search issues, get stack traces, and analyze error patterns"
+        "config" $sentryConfig
         "llm_instructions" (include "holmes.sentryMcp.llmInstructions" . | trim)
       )
     }}
     {{- $mcpServers = merge $mcpServers $sentryMcpServers }}
     {{- end }}
     {{- if .Values.mcpAddons.prefect.enabled }}
-    {{- $prefectMcpServers := dict "prefect" (dict
-        "description" "Prefect workflow orchestration - monitor flow runs, check deployments, and troubleshoot failures"
-        "config" (dict
+    {{- $prefectConfig := dict
           "url" (printf "http://%s-prefect-mcp-server.%s.svc.cluster.local:8000/sse" .Release.Name .Release.Namespace)
           "mode" "sse"
           "icon_url" "https://cdn.simpleicons.org/prefect/024DFD"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $prefectConfig) }}
+    {{- $prefectMcpServers := dict "prefect" (dict
+        "description" "Prefect workflow orchestration - monitor flow runs, check deployments, and troubleshoot failures"
+        "config" $prefectConfig
         "llm_instructions" (include "holmes.prefectMcp.llmInstructions" . | trim)
       )
     }}
@@ -165,15 +180,7 @@ data:
         "mode" "streamable-http"
         "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/kubernetes.svg"
     }}
-    {{- if .Values.mcpAddons.kubernetesRemediation.auth.enabled }}
-    {{- /* The server rejects requests without this bearer token (image >= 1.2.0).
-           The token is mounted as env on the Holmes pod from the auth Secret
-           (see holmes.yaml) and rendered into the header via Jinja. */}}
-    {{- $_ := set $k8sRemediationConfig "extra_headers" (dict
-          "Authorization" "Bearer {{ env.K8S_REMEDIATION_MCP_TOKEN }}"
-        )
-    }}
-    {{- end }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $k8sRemediationConfig) }}
     {{- $k8sRemediationMcpServers := dict "kubernetes_remediation" (dict
         "description" "Kubernetes remediation & deep diagnostics - execute kubectl and run diagnostic pods"
         "config" $k8sRemediationConfig
@@ -223,13 +230,15 @@ data:
     {{- $mcpServers = merge $mcpServers $k8sMcpServers }}
     {{- end }}
     {{- if .Values.mcpAddons.confluenceMcp.enabled }}
-    {{- $confluenceMcpServers := dict "confluence_mcp" (dict
-        "description" "Confluence documentation search and retrieval - find runbooks and internal documentation"
-        "config" (dict
+    {{- $confluenceConfig := dict
           "url" (printf "http://%s-confluence-mcp-server.%s.svc.cluster.local:8000/sse" .Release.Name .Release.Namespace)
           "mode" "sse"
           "icon_url" "https://raw.githubusercontent.com/gilbarbara/logos/de2c1f96ff6e74ea7ea979b43202e8d4b863c655/logos/confluence.svg"
-        )
+    }}
+    {{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $confluenceConfig) }}
+    {{- $confluenceMcpServers := dict "confluence_mcp" (dict
+        "description" "Confluence documentation search and retrieval - find runbooks and internal documentation"
+        "config" $confluenceConfig
         "llm_instructions" (include "holmes.confluenceMcp.llmInstructions" . | trim)
       )
     }}

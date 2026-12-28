@@ -68,7 +68,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup HolmesGPT environment
         uses: ./.github/actions/setup-holmes-env
@@ -210,7 +210,7 @@ jobs:
 
       - name: Upload eval results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: eval-results-${{ github.run_id }}
           path: |
@@ -285,10 +285,11 @@ jobs:
           else
             TEXT="Eval benchmarks finished! No PR was created for this run."
           fi
-          curl -X POST https://slack.com/api/chat.postMessage \
+          RESPONSE=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"channel\": \"#backend\", \"text\": \"${TEXT}\"}"
+            -d "{\"channel\": \"#backend\", \"text\": \"${TEXT}\"}")
+          jq -e '.ok' <<< "$RESPONSE" > /dev/null 2>&1 || echo "::warning title=Notification not accepted::$(jq -r '.error // "unknown"' <<< "$RESPONSE" 2>/dev/null)"
 
       - name: Notify Slack on failure or cancellation
         # github.event.inputs.notify is empty on scheduled runs, so they always notify
@@ -304,7 +305,8 @@ jobs:
           else
             STATUS="failed"
           fi
-          curl -X POST https://slack.com/api/chat.postMessage \
+          RESPONSE=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"channel\": \"#backend-oncall\", \"text\": \"Weekly eval benchmarks ${STATUS}! See the run: ${RUN_URL}\"}"
+            -d "{\"channel\": \"#backend-oncall\", \"text\": \"Weekly eval benchmarks ${STATUS}! See the run: ${RUN_URL}\"}")
+          jq -e '.ok' <<< "$RESPONSE" > /dev/null 2>&1 || echo "::warning title=Notification not accepted::$(jq -r '.error // "unknown"' <<< "$RESPONSE" 2>/dev/null)"

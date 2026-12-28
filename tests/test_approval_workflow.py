@@ -14,7 +14,8 @@ from server import app
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr("server.ENABLE_CHAT_API_TOOL_APPROVAL", True)
     return TestClient(app)
 
 
@@ -624,3 +625,22 @@ def test_chat_with_empty_ask_and_tool_decisions_does_not_append_empty_user_messa
         m.get("role") == "user" and not m.get("content")
         for m in msgs
     ), "An empty user message was appended to messages on resume_only path"
+
+
+@patch("holmes.core.supabase_dal.SupabaseDal.get_global_instructions_for_account", return_value=[])
+@patch("server.ENABLE_CHAT_API_TOOL_APPROVAL", False)
+@patch("holmes.config.Config.get_skill_catalog")
+@patch("holmes.config.Config.create_toolcalling_llm")
+def test_chat_tool_approval_setting_off(mock_create_toolcalling_llm, mock_get_skill_catalog, _instructions):
+    ai = mock_create_toolcalling_llm.return_value
+    ai.with_executor.return_value = ai
+    ai.call_stream.return_value = iter([])
+    payload = {"ask": "List the pods", "stream": True, "enable_tool_approval": True, "user_id": "user-1"}
+    payload["tool_decisions"] = [{"tool_call_id": "tool_call_123", "approved": True}]
+
+    response = TestClient(app).post("/api/chat", json=payload)
+
+    assert response.status_code == 200 and response.text is not None
+    assert ai.call_stream.call_args.kwargs["enable_tool_approval"] is False
+    assert ai.call_stream.call_args.kwargs["tool_decisions"] is None
+    mock_get_skill_catalog.assert_called_once_with(user_id=None)

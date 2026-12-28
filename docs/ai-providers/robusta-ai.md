@@ -63,7 +63,7 @@ If your Robusta token is already stored in a Kubernetes secret (common in existi
 # Add to generated_values.yaml
 holmes:
   additionalEnvVars:
-    - name: ROBUSTA_TOKEN
+    - name: ROBUSTA_UI_TOKEN
       valueFrom:
         secretKeyRef:
           name: robusta-token-secret
@@ -136,7 +136,7 @@ The endpoint must match the region your cluster is connected to in the Robusta p
 
 ## Account-level opt-out
 
-An account can turn Robusta-hosted models off for everyone in it, from **Settings > LLM Models** in the Robusta platform. This is an account setting, not a cluster one: it applies to every cluster connected to the account and cannot be overridden from a cluster's own configuration.
+An account can turn Robusta-hosted models off for everyone in it, with **Disable Robusta-hosted models for this account** on **Settings → LLMs** in the Robusta platform. This is an account setting, not a cluster one: it applies to every cluster connected to the account and cannot be overridden from a cluster's own configuration.
 
 With it set:
 

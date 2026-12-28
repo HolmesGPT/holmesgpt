@@ -70,7 +70,7 @@ metadata:
     app.kubernetes.io/component: mcp-server
     app.kubernetes.io/part-of: holmes
     {{- include "holmes.commonLabels" . | nindent 4 }}
-  {{- with (include "holmes.commonAnnotations" .) }}
+  {{- with (include "holmes.mcpAuth.deploymentAnnotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -95,6 +95,9 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ .Values.mcpAddons.gcp | toYaml | sha256sum }}
+        {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       serviceAccountName: {{ .Values.mcpAddons.gcp.serviceAccount.name }}
       {{- if .Values.mcpAddons.gcp.nodeSelector }}
@@ -145,6 +148,7 @@ spec:
           name: gcloud-http
           protocol: TCP
         env:
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
         {{- if or .Values.mcpAddons.gcp.config.project .Values.mcpAddons.gcp.config.region }}
         {{- if .Values.mcpAddons.gcp.config.project }}
         - name: GCP_PROJECT
@@ -235,6 +239,7 @@ spec:
           name: obs-http
           protocol: TCP
         env:
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
         {{- if .Values.mcpAddons.gcp.serviceAccountKey.secretName }}
         - name: GOOGLE_APPLICATION_CREDENTIALS
           value: /var/secrets/gcp/key.json
@@ -304,6 +309,7 @@ spec:
           name: storage-http
           protocol: TCP
         env:
+        {{- include "holmes.mcpAuth.env" . | nindent 8 }}
         {{- if .Values.mcpAddons.gcp.serviceAccountKey.secretName }}
         - name: GOOGLE_APPLICATION_CREDENTIALS
           value: /var/secrets/gcp/key.json

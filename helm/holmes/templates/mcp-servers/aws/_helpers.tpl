@@ -297,12 +297,14 @@ mcp_servers entries for the hosted AWS MCP Server: one per account
 {{- $base := dict "mode" "aws" "icon_url" $icon -}}
 {{- $instructions := include "holmes.awsMcp.llmInstructions" . | trim -}}
 {{- if not (include "holmes.awsMcp.hosted" .) -}}
-{{- $_ := set $servers "aws_api" (dict
-    "description" "AWS API MCP Server - comprehensive AWS service access. Allow executing any AWS CLI commands."
-    "config" (dict
+{{- $config := dict
       "url" (printf "http://%s-aws-mcp-server.%s.svc.cluster.local:8000/mcp" .Release.Name (.Values.mcpAddons.aws.config.namespace | default .Release.Namespace))
       "mode" "streamable-http"
-      "icon_url" $icon)
+      "icon_url" $icon -}}
+{{- include "holmes.mcpAuth.addHeader" (dict "ctx" . "config" $config) -}}
+{{- $_ := set $servers "aws_api" (dict
+    "description" "AWS API MCP Server - comprehensive AWS service access. Allow executing any AWS CLI commands."
+    "config" $config
     "llm_instructions" $instructions) -}}
 {{- else if include "holmes.awsMcp.multiAccount" . -}}
 {{- $accounts := dict -}}

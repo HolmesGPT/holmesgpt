@@ -85,6 +85,7 @@ Essential variables for controlling test behavior:
 | `ITERATIONS` | Run each test N times | `ITERATIONS=10` |
 | `MODEL` | LLM to test | `MODEL=gpt-4.1` |
 | `CLASSIFIER_MODEL` | LLM for scoring (needed for Anthropic) | `CLASSIFIER_MODEL=gpt-4.1` |
+| `EVAL_ATTACH_TOOL_IMAGES` | Attach images returned by tool calls to Braintrust records (default: true locally, false in CI) | `EVAL_ATTACH_TOOL_IMAGES=true` |
 
 ## Advanced Usage
 

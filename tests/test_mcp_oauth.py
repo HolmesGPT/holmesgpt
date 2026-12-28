@@ -1373,7 +1373,7 @@ class TestLiveAtlassianOAuthDiscovery:
 
         assert "error" not in auth_code_result, f"OAuth error: {auth_code_result.get('error')}"
         assert "code" in auth_code_result, "No auth code received"
-        print(f"  Auth code received: {auth_code_result['code'][:20]}...")
+        print("  Auth code received")
 
         # Step 6: Exchange code for token
         token_response = httpx.post(
@@ -1392,7 +1392,7 @@ class TestLiveAtlassianOAuthDiscovery:
 
         token_data = token_response.json()
         assert "access_token" in token_data, f"No access_token in response. Keys: {list(token_data.keys())}"
-        print(f"  Access token obtained: {token_data['access_token'][:30]}...")
+        print("  Access token obtained")
         print(f"  Token type: {token_data.get('token_type')}")
         print(f"  Expires in: {token_data.get('expires_in')}s")
         print(f"  Has refresh_token: {'refresh_token' in token_data}")

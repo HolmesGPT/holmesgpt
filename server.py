@@ -33,6 +33,7 @@ from litellm.exceptions import AuthenticationError
 from holmes import get_version, is_official_release
 from holmes.common.env_vars import (
     DEVELOPMENT_MODE,
+    ENABLE_CHAT_API_TOOL_APPROVAL,
     ENABLE_CONNECTION_KEEPALIVE,
     ENABLE_CONVERSATION_WORKER,
     ENABLE_JSON_LOGS_FORMAT,
@@ -590,6 +591,11 @@ def chat(chat_request: ChatRequest, http_request: Request):
         )
 
         open_experiment_from_request(http_request)
+
+        if not ENABLE_CHAT_API_TOOL_APPROVAL:
+            chat_request.enable_tool_approval = False
+            chat_request.tool_decisions = None
+            chat_request.user_id = None
 
         # End user's id, so their personal skills are included for this request only.
         skills = config.get_skill_catalog(user_id=chat_request.user_id)

@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
       - name: frontend
-        image: company.io/frontend:v3.2.1
+        image: registry.invalid/frontend:v3.2.1
         ports:
         - containerPort: 8080
         env:

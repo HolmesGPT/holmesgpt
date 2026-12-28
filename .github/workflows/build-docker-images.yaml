@@ -15,15 +15,15 @@ jobs:
       id-token: write
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-    - uses: google-github-actions/auth@v2
+    - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
       with:
         project_id: 'genuine-flight-317411'
         workload_identity_provider: 'projects/429189597230/locations/global/workloadIdentityPools/github/providers/robusta-repos' # prod
 
     - name: Set up gcloud CLI
-      uses: google-github-actions/setup-gcloud@v2
+      uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
       with:
         project_id: genuine-flight-317411
 
@@ -40,16 +40,16 @@ jobs:
         sed -i "s/0.0.1/$TAG/g" helm/holmes/Chart.yaml
 
     - name: Login to Docker Hub
-      uses: docker/login-action@v3
+      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
     - name: Build and push Holmes Docker images
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: ./Dockerfile
@@ -62,7 +62,7 @@ jobs:
           BUILDKIT_INLINE_CACHE=1
 
     - name: Build and push Holmes Operator Docker images
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: ./Dockerfile.operator
@@ -96,7 +96,7 @@ jobs:
           "us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes-operator:$TAG"
 
     - name: Save artifact with helm chart
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: helm-chart
         path: helm/holmes/
@@ -106,7 +106,7 @@ jobs:
         cd helm && ./upload_chart.sh
 
     - name: Login to GitHub Container Registry
-      uses: docker/login-action@v3
+      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
@@ -116,4 +116,5 @@ jobs:
         TAG: ${{ github.ref_name }}
       run: |
         helm package helm/holmes
+        python3 scripts/check_package_files.py --root helm/holmes "holmes-$TAG.tgz"
         helm push "holmes-$TAG.tgz" oci://ghcr.io/holmesgpt/charts

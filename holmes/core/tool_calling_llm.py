@@ -1362,7 +1362,7 @@ class ToolCallingLLM:
                 guarded_tool_call_ids.update(limit_result.compaction_overflowing_tool_call_ids)
                 tool_calls = [call for call in tool_calls if call.get("tool_call_id") in guarded_tool_call_ids]
 
-            logging.debug(f"sending messages={messages}\n\ntools={tools}")
+            logging.debug(f"sending {len(messages)} messages and {len(tools or [])} tools")
 
             # Create a child gen_ai.chat span for each LLM call iteration.
             # The span is activated in context so httpx calls during completion()
