@@ -92,7 +92,17 @@ kubectl get crd | grep holmesgpt.dev
 # Should show:
 # healthchecks.holmesgpt.dev
 # scheduledhealthchecks.holmesgpt.dev
+# triggeredhealthchecks.holmesgpt.dev
 ```
+
+If any of them is missing, install the CRDs from the Holmes chart. Helm installs CRDs only when a release is first installed, so `helm upgrade` does not add them to a Robusta release first installed without Holmes, or to a release first installed with an older chart that did not include them.
+
+```bash
+helm pull robusta/holmes --untar --untardir holmes-chart
+kubectl apply -f holmes-chart/holmes/crds/
+```
+
+The operator starts using the new CRDs within about a minute, with no restart.
 
 You can also verify the CRD details:
 
@@ -102,6 +112,9 @@ kubectl get crd healthchecks.holmesgpt.dev
 
 # View ScheduledHealthCheck CRD
 kubectl get crd scheduledhealthchecks.holmesgpt.dev
+
+# View TriggeredHealthCheck CRD
+kubectl get crd triggeredhealthchecks.holmesgpt.dev
 ```
 
 ## Quick Start
