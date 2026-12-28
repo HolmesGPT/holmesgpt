@@ -50,11 +50,13 @@ jobs:
         if [ "$commit" != "$COMMIT" ]; then
           echo "::error::tag $TAG points to $commit, not to $COMMIT"; exit 1
         fi
-        # GITHUB_SHA is the commit of master that this run started on
-        if ! git merge-base --is-ancestor "$commit" "$GITHUB_SHA"; then
+        if ! git merge-base --is-ancestor "$commit" origin/master; then
           echo "::error::tag $TAG is not on master; merge its commit first"; exit 1
         fi
         git checkout --quiet --detach "$commit"
+        if [ "$(grep -c "^ *registry: $REGISTRY$" helm/holmes/values.yaml)" != 2 ]; then
+          echo "::error::the chart of $TAG does not use $REGISTRY; release a newer commit"; exit 1
+        fi
         echo "Releasing $TAG from $commit"
 
     - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
@@ -84,19 +86,21 @@ jobs:
       with:
         cache-binary: false
 
-    # A published tag cannot be pushed again, and only a re-run of the same release keeps the images it already pushed.
+    # A published tag cannot be pushed again. To continue a failed release, re-run the failed run of this workflow, not start-release.yaml.
     - name: Check which images are already published
       id: images
       env:
         TAG: ${{ inputs.tag }}
       run: |
         for image in holmes holmes-operator; do
-          if docker buildx imagetools inspect "$REGISTRY/$image:$TAG" > /dev/null 2>&1; then
+          if out=$(docker buildx imagetools inspect "$REGISTRY/$image:$TAG" 2>&1); then
             if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
               echo "::error::$REGISTRY/$image:$TAG already exists; release a new version"; exit 1
             fi
             echo "$image=published" >> "$GITHUB_OUTPUT"
             echo "::notice::$REGISTRY/$image:$TAG is already published, keeping it"
+          elif ! grep -q ': not found$' <<< "$out"; then
+            echo "::error::could not check $REGISTRY/$image:$TAG: $out"; exit 1
           fi
         done
 

@@ -313,7 +313,7 @@ If your custom toolset requires additional binaries not available in the base Ho
 
 ### Create a Custom Dockerfile
 
-Start from the Holmes image your cluster runs: replace `<holmes-image>` in the `FROM` line below with it. `kubectl get deployments -A -o yaml | grep 'image: .*/holmes:'` prints it. A chart can bundle its own version of Holmes, so read the image from the cluster rather than from a chart's defaults. The image is based on Alpine Linux, so install packages with `apk`.
+Start from the Holmes image your cluster runs: replace `<holmes-image>` in the `FROM` line below with it. `kubectl get deployments -A -o yaml | sed -n 's|.* image: \(.*/holmes[:@].*\)|\1|p'` prints it. A chart can bundle its own version of Holmes, so read the image from the cluster rather than from a chart's defaults. The image is based on Alpine Linux, so install packages with `apk`.
 
 ```dockerfile
 FROM <holmes-image>
