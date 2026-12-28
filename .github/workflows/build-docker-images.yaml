@@ -8,6 +8,10 @@ on:
         description: Git tag to release. Its commit has to be on master.
         required: true
         type: string
+      commit:
+        description: Full hash of the commit the tag points to.
+        required: true
+        type: string
 
 concurrency:
   group: release-${{ inputs.tag }}
@@ -35,13 +39,17 @@ jobs:
     - name: Select the release commit
       env:
         TAG: ${{ inputs.tag }}
+        COMMIT: ${{ inputs.commit }}
       run: |
         set -euo pipefail
         if ! [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
           echo "::error::the tag is not a version"; exit 1
         fi
-        # a tag can move, so the commit is read once and everything below builds that commit
         commit=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}") || { echo "::error::tag $TAG not found"; exit 1; }
+        # the commit is an input, so every attempt of a run builds the same one
+        if [ "$commit" != "$COMMIT" ]; then
+          echo "::error::tag $TAG points to $commit, not to $COMMIT"; exit 1
+        fi
         # GITHUB_SHA is the commit of master that this run started on
         if ! git merge-base --is-ancestor "$commit" "$GITHUB_SHA"; then
           echo "::error::tag $TAG is not on master; merge its commit first"; exit 1

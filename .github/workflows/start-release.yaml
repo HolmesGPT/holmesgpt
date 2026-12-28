@@ -17,4 +17,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh workflow run build-docker-images.yaml --ref master -f tag="$TAG"
+          COMMIT: ${{ github.sha }}
+        run: gh workflow run build-docker-images.yaml --ref master -f tag="$TAG" -f commit="$COMMIT"
