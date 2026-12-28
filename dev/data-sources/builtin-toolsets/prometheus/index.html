@@ -6628,7 +6628,7 @@
 <ul>
 <li><code>prometheus_url</code> must point to the Azure Managed Prometheus workspace endpoint (include the trailing slash).</li>
 <li>No extra headers are required; authentication is handled through Azure AD (service principal or managed identity).</li>
-<li>SSL is enabled by default (<code>verify_ssl: true</code>). Disable only if you know you need to trust a custom cert.</li>
+<li>TLS certificates are verified by default (<code>verify_ssl: true</code>). To trust a custom certificate or a private CA, use the chart's <code>certificate</code> value, or the <code>CERTIFICATE</code> environment variable in the CLI (see <a href="../../../reference/environment-variables/#certificate"><code>CERTIFICATE</code></a>), which keeps verification on.</li>
 </ul>
 <h3 id="grafana-cloud-mimir">Grafana Cloud (Mimir)<a class="headerlink" href="#grafana-cloud-mimir" title="Permanent link">&para;</a></h3>
 <p>There are two ways to connect HolmesGPT to Grafana Cloud's Prometheus/Mimir endpoint.</p>

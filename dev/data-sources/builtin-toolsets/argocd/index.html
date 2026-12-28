@@ -6047,9 +6047,10 @@
 </div>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>For in-cluster address, use the cluster DNS. For example: <code>--port-forward --port-forward-namespace argocd --server argocd-server.argocd.svc.cluster.local --insecure --grpc-web</code></p>
+<p>For in-cluster address, use the cluster DNS. For example: <code>--port-forward --port-forward-namespace argocd --server argocd-server.argocd.svc.cluster.local --grpc-web</code></p>
 <ul>
-<li>Add <code>--insecure</code> to work with self-signed certificates</li>
+<li>With <code>--port-forward</code> the ArgoCD CLI does not check the server certificate, so <code>--insecure</code> is redundant there and a self-signed certificate needs no setup</li>
+<li>For a direct <code>--server</code> address (see "Server URL" below) with a self-signed certificate or private CA, mount the CA file into the Holmes pod with <code>additionalVolumes</code> and <code>additionalVolumeMounts</code> (under <code>holmes:</code> on the Robusta chart) and set <code>ARGOCD_OPTS="--server-crt /path/in/pod/ca.crt --grpc-web"</code> next to <code>ARGOCD_SERVER</code> (with the Holmes CLI, point <code>--server-crt</code> at the CA file on your machine), instead of using <code>--insecure</code>, which skips the check and sends credentials to whatever answers. The <code>certificate</code> value and <code>CERTIFICATE</code> do not apply, since the ArgoCD CLI does not read them</li>
 <li>Change the namespace <code>--port-forward-namespace &lt;your_argocd_namespace&gt;</code> to the namespace in which your ArgoCD service is deployed</li>
 <li>The option <code>--grpc-web</code> in <code>ARGOCD_OPTS</code> prevents some connection errors from leaking into the tool responses and provides a cleaner output for HolmesGPT</li>
 </ul>
