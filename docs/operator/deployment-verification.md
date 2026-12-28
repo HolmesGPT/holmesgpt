@@ -53,6 +53,8 @@ kubectl get hc -n production -l holmesgpt.dev/triggered-by=verify-checkout-deplo
 kubectl describe thc verify-checkout-deploys -n production
 ```
 
+If Kubernetes answers `no matches for kind "TriggeredHealthCheck"`, [install the missing CRDs](index.md#2-verify-installation).
+
 The `{{ .new.image }}` / `{{ .old.image }}` tokens are substituted with the rollout's
 before/after images, so the investigation knows exactly what changed. See
 [Triggered Health Checks](triggered-health-checks.md) for the full field reference and
