@@ -1,6 +1,7 @@
 toolsets:
   aks/node-health:
     description: "Set of tools to troubleshoot AKS node health issues"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/aks-node-health/"
     tags:
       - cli
     prerequisites:

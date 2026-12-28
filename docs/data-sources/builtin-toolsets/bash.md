@@ -5,6 +5,9 @@
 
 The bash toolset allows Holmes to execute shell commands for troubleshooting and system analysis. Commands are validated against configurable allow/deny lists before execution.
 
+!!! note "kubectl commands: the kubeconfig's current context"
+    The `kubectl` commands in the default allowlist use the kubeconfig's current context (in Kubernetes without a kubeconfig, the pod's service account). A `--context` flag can select another context the kubeconfig holds, which matters for the CLI. To investigate a cluster that has its own Holmes agent, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+
 ## Configuration
 
 In Kubernetes, `extended` is recommended, since Holmes runs in a container with a minimal filesystem.

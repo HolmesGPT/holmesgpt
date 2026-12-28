@@ -278,7 +278,7 @@ enableAccountsCreate: true
 mcp_servers: {}
 
 # Model list configuration for multiple AI providers (UI only)
-# See: https://holmesgpt.dev/ai-providers/using-multiple-providers/
+# See: https://holmesgpt.dev/latest/ai-providers/using-multiple-providers/
 modelList: {}
 ```
 

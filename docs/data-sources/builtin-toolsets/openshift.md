@@ -1,5 +1,8 @@
 # OpenShift Toolsets
 
+!!! note "This cluster only"
+    These toolsets read only the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To use them in an investigation of another cluster, see [Cross-Cluster Tools](../cross-cluster-tools.md).
+
 ## Core ✓
 
 !!! info "Enabled by Default"

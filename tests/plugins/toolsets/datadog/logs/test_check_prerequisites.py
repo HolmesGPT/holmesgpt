@@ -22,7 +22,7 @@ class TestDatadogToolsetCheckPrerequisites:
         assert toolset.status == ToolsetStatusEnum.FAILED
         assert (
             toolset.error
-            == "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/data-sources/builtin-toolsets/datadog/"
+            == "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/datadog/"
         )
 
     def test_check_prerequisites_empty_config(self):
@@ -34,7 +34,7 @@ class TestDatadogToolsetCheckPrerequisites:
         assert toolset.status == ToolsetStatusEnum.FAILED
         assert (
             toolset.error
-            == "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/data-sources/builtin-toolsets/datadog/"
+            == "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/datadog/"
         )
 
     def test_check_prerequisites_missing_required_fields(self):
