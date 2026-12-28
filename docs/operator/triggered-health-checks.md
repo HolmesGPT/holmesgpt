@@ -66,7 +66,7 @@ kubectl describe thc verify-checkout-rollouts
 kubectl get hc -l holmesgpt.dev/triggered-by=verify-checkout-rollouts
 ```
 
-If Kubernetes answers `no matches for kind "TriggeredHealthCheck"`, [install the missing CRDs](index.md#2-verify-installation).
+If Kubernetes answers `no matches for kind "TriggeredHealthCheck"`, [upgrade Holmes](index.md#1-upgrade-holmes-with-the-operator) if it is older than 0.34.0, then [install the missing CRDs](index.md#2-verify-installation).
 
 ## Query and rollout context
 
