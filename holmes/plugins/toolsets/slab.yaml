@@ -1,7 +1,7 @@
 toolsets:
   slab:
     description: "Fetches slab pages"
-    docs_url: "https://holmesgpt.dev/data-sources/builtin-toolsets/slab/"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/slab/"
     icon_url: "https://cdn.simpleicons.org/bookstack/0288D1"
     tags:
       - core
