@@ -1,13 +1,29 @@
 name: Docker Build on Tag
 
 on:
-  release:
-    types: [published]
+  # started by start-release.yaml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag to release. Its commit has to be on master.
+        required: true
+        type: string
+      commit:
+        description: Full hash of the commit the tag points to.
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ inputs.tag }}
+
+env:
+  REGISTRY: us-central1-docker.pkg.dev/genuine-flight-317411/holmes
 
 jobs:
   build:
 
     runs-on: ubuntu-latest
+    environment: release
 
     permissions:
       contents: read
@@ -16,6 +32,32 @@ jobs:
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Select the release commit
+      env:
+        TAG: ${{ inputs.tag }}
+        COMMIT: ${{ inputs.commit }}
+      run: |
+        set -euo pipefail
+        if ! [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error::the tag is not a version"; exit 1
+        fi
+        commit=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}") || { echo "::error::tag $TAG not found"; exit 1; }
+        # the commit is an input, so every attempt of a run builds the same one
+        if [ "$commit" != "$COMMIT" ]; then
+          echo "::error::tag $TAG points to $commit, not to $COMMIT"; exit 1
+        fi
+        if ! git merge-base --is-ancestor "$commit" origin/master; then
+          echo "::error::tag $TAG is not on master; merge its commit first"; exit 1
+        fi
+        git checkout --quiet --detach "$commit"
+        if [ "$(grep -c "^ *registry: $REGISTRY$" helm/holmes/values.yaml)" != 2 ]; then
+          echo "::error::the chart of $TAG does not use $REGISTRY; release a newer commit"; exit 1
+        fi
+        echo "Releasing $TAG from $commit"
 
     - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
       with:
@@ -33,22 +75,37 @@ jobs:
 
     - name: Update package version
       env:
-        TAG: ${{ github.ref_name }}
+        TAG: ${{ inputs.tag }}
       run: |
         sed -i "s/__version__ = .*/__version__ = \"$TAG\"/g" holmes/__init__.py
         sed -i "s/0.0.0/$TAG/g" helm/holmes/Chart.yaml helm/holmes/values.yaml
         sed -i "s/0.0.1/$TAG/g" helm/holmes/Chart.yaml
 
-    - name: Login to Docker Hub
-      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-      with:
-        username: ${{ secrets.DOCKER_USERNAME }}
-        password: ${{ secrets.DOCKER_PASSWORD }}
-
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      with:
+        cache-binary: false
+
+    # A published tag cannot be pushed again. To continue a failed release, re-run the failed run of this workflow, not start-release.yaml.
+    - name: Check which images are already published
+      id: images
+      env:
+        TAG: ${{ inputs.tag }}
+      run: |
+        for image in holmes holmes-operator; do
+          if out=$(docker buildx imagetools inspect "$REGISTRY/$image:$TAG" 2>&1); then
+            if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+              echo "::error::$REGISTRY/$image:$TAG already exists; release a new version"; exit 1
+            fi
+            echo "$image=published" >> "$GITHUB_OUTPUT"
+            echo "::notice::$REGISTRY/$image:$TAG is already published, keeping it"
+          elif ! grep -q ': not found$' <<< "$out"; then
+            echo "::error::could not check $REGISTRY/$image:$TAG: $out"; exit 1
+          fi
+        done
 
     - name: Build and push Holmes Docker images
+      if: steps.images.outputs.holmes != 'published'
       uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
@@ -56,12 +113,12 @@ jobs:
         platforms: linux/arm64,linux/amd64
         push: true
         tags: |
-          us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes:${{ github.ref_name }}
-          robustadev/holmes:${{ github.ref_name }}
+          ${{ env.REGISTRY }}/holmes:${{ inputs.tag }}
         build-args: |
           BUILDKIT_INLINE_CACHE=1
 
     - name: Build and push Holmes Operator Docker images
+      if: steps.images.outputs['holmes-operator'] != 'published'
       uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
@@ -69,31 +126,9 @@ jobs:
         platforms: linux/arm64,linux/amd64
         push: true
         tags: |
-          us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes-operator:${{ github.ref_name }}
-          robustadev/holmes-operator:${{ github.ref_name }}
+          ${{ env.REGISTRY }}/holmes-operator:${{ inputs.tag }}
         build-args: |
           BUILDKIT_INLINE_CACHE=1
-
-    # Note: this ignores the "Set as latest release" checkbox in the GitHub UI
-    # it isn't possible to check whether that was set or not
-    # so if you do not want to override the "latest" tag, you should mark the release as a prerelease or a draft
-    # for prereleases and drafts we don't tag latest
-    - name: Tag and push Docker images as latest if applicable
-      if: ${{ github.event.release.prerelease == false && github.event.release.draft == false }}
-      env:
-        TAG: ${{ github.ref_name }}
-      run: |
-        # Tag Holmes as latest (preserves multi-arch manifest)
-        docker buildx imagetools create \
-          --tag us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes:latest \
-          --tag robustadev/holmes:latest \
-          "us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes:$TAG"
-
-        # Tag Holmes Operator as latest (preserves multi-arch manifest)
-        docker buildx imagetools create \
-          --tag us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes-operator:latest \
-          --tag robustadev/holmes-operator:latest \
-          "us-central1-docker.pkg.dev/genuine-flight-317411/devel/holmes-operator:$TAG"
 
     - name: Save artifact with helm chart
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -113,7 +148,7 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}   
     - name: Push Helm chart to OCI registry
       env:
-        TAG: ${{ github.ref_name }}
+        TAG: ${{ inputs.tag }}
       run: |
         helm package helm/holmes
         python3 scripts/check_package_files.py --root helm/holmes "holmes-$TAG.tgz"

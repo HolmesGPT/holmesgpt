@@ -1,14 +1,16 @@
 #!/bin/bash
 # Build CVE-patched Go binaries for the holmes Docker image.
 #
-# All binaries built by this script are built with Go 1.26.11 to fix the stdlib
+# All binaries built by this script are built with Go 1.26.12 to fix the stdlib
 # batch CVE-2026-33818/56853/56858/56859/56860/56862 plus CVE-2026-39821/46600
 # (all High, fixed in Go 1.26.6), plus the Go 1.26.9 stdlib batch, plus
-# CVE-2026-97033..97043 (97040 Critical, fixed in Go 1.26.11).
+# CVE-2026-97033..97043 (97040 Critical, fixed in Go 1.26.11), plus
+# CVE-2026-97044/97047/97048 (High, fixed in Go 1.26.12).
 #
 # Two x/* replaces are applied to every binary that pulls them in, because the
 # same advisories hit all of them:
-#   golang.org/x/net    -> v0.60.0  CVE-2026-33814 (fixed 0.53.0) plus
+#   golang.org/x/net    -> v0.64.0  CVE-2026-97044/97047 (fixed 0.64.0);
+#                                   earlier: CVE-2026-33814 (fixed 0.53.0) plus
 #                                   CVE-2026-25681/27136/39821 (High) and
 #                                   CVE-2026-25680/42502/42506 (Medium, >60d),
 #                                   all fixed in 0.55.0; 0.56.0 adds the
@@ -16,7 +18,8 @@
 #                                   CVE-driven: grpc v1.83.2 requires x/net
 #                                   >= 0.58.0, so the pin must stay at or
 #                                   above that.
-#   golang.org/x/crypto -> v0.56.0  CVE-2026-39828/39829/39830/39831/39832/39835/
+#   golang.org/x/crypto -> v0.60.0  required by x/net v0.64.0; earlier:
+#                                   CVE-2026-39828/39829/39830/39831/39832/39835/
 #                                   42508/46595/46597 (High) and CVE-2026-39827/
 #                                   39833/39834/46598 (Medium, >60d), all fixed
 #                                   in 0.52.0; 0.55.0 adds the CVE-2026-56854
@@ -59,11 +62,15 @@
 #   Revert to upstream binary when Helm releases a version built with
 #   Go >= 1.26.6, grpc >= 1.83.2, x/crypto >= 0.56.0 and oras-go >= 2.6.2.
 #
-# kubectl: rebuilt from source with x/net v0.60.0 / x/text v0.42.0 and Go
-#   1.26.11. The latest release (v1.37.1) ships Go 1.26.8 / x/net v0.57.0 /
+# kubectl: rebuilt from source with x/net v0.64.0 / x/text v0.44.0 and Go
+#   1.26.12. The latest release (v1.37.1) ships Go 1.26.8 / x/net v0.57.0 /
 #   x/text v0.40.0. Revert to the official binary once a release has them.
-#   golang.org/x/text -> v0.42.0 on every binary (High, fixed 0.41.0;
-#   x/net v0.60.0 requires 0.42.0).
+#   golang.org/x/text -> v0.44.0 on every binary (High, fixed 0.41.0;
+#   x/net v0.64.0 requires 0.44.0).
+#   k8s.io/apimachinery is taken from its published module (v0.37.1 for
+#   v1.37.1, the same source as the in-tree staging copy) so the binary
+#   records a real version instead of v0.0.0, which version-based tooling
+#   reads as older than every release (GHSA-74fp-r6jw-h4mp).
 #
 # Known findings left in the image (no upstream fix exists):
 #   GO-2026-5932  (x/crypto/openpgp) — the package is unmaintained by design.
@@ -82,9 +89,10 @@ set -euo pipefail
 # locally installed go is older (requires local go >= 1.21).
 # Go 1.26.9: stdlib CVE fixes over 1.26.6/1.26.7.
 # Go 1.26.11: CVE-2026-97033..97043 (97040 Critical).
-export GOTOOLCHAIN=go1.26.11
+# Go 1.26.12: CVE-2026-97044/97047/97048 (High).
+export GOTOOLCHAIN=go1.26.12
 
-MIN_GO_VERSION="1.26.11"
+MIN_GO_VERSION="1.26.12"
 # Minimum *local* Go that can bootstrap the GOTOOLCHAIN auto-download above
 # (the GOTOOLCHAIN mechanism landed in Go 1.21). Intentionally lower than
 # MIN_GO_VERSION: the pinned build toolchain is fetched automatically, so the
@@ -145,10 +153,12 @@ GO_BILLY_PATCHED_VERSION=v5.9.0
 HELM_VERSION=v3.22.0
 GRPC_PATCHED_VERSION=v1.83.2
 SLACK_GO_PATCHED_VERSION=v0.23.1
-X_NET_PATCHED_VERSION=v0.60.0
-X_TEXT_PATCHED_VERSION=v0.42.0
+X_NET_PATCHED_VERSION=v0.64.0
+X_TEXT_PATCHED_VERSION=v0.44.0
 KUBECTL_VERSION=v1.37.1
-X_CRYPTO_PATCHED_VERSION=v0.56.0
+# Published module of the staging copy: v1.X.Y is released as v0.X.Y.
+APIMACHINERY_VERSION="v0.${KUBECTL_VERSION#v1.}"
+X_CRYPTO_PATCHED_VERSION=v0.60.0
 ORAS_GO_PATCHED_VERSION=v2.6.2
 MONGO_DRIVER_PATCHED_VERSION=v1.17.7
 KLAUSPOST_COMPRESS_PATCHED_VERSION=v1.20.2
@@ -248,8 +258,10 @@ KUBECTL_LDFLAGS="-w -s \
 export GOWORK=off
 go mod edit -replace="golang.org/x/net=golang.org/x/net@$X_NET_PATCHED_VERSION"
 go mod edit -replace="golang.org/x/text=golang.org/x/text@$X_TEXT_PATCHED_VERSION"
+go mod edit -dropreplace="k8s.io/apimachinery" -require="k8s.io/apimachinery@$APIMACHINERY_VERSION"
 GOFLAGS=-mod=mod assert_module_version "golang.org/x/net" "$X_NET_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "golang.org/x/text" "$X_TEXT_PATCHED_VERSION"
+GOFLAGS=-mod=mod assert_module_version "k8s.io/apimachinery" "$APIMACHINERY_VERSION"
 
 for arch in amd64 arm64; do
   echo "==> Building kubectl for linux/$arch..."
