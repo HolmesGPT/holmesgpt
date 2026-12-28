@@ -22,6 +22,10 @@ import boto3
 import litellm
 import sentry_sdk
 from botocore.exceptions import BotoCoreError
+from litellm.integrations.anthropic_cache_control_hook import (
+    supports_openai_prompt_cache_breakpoint,
+    targets_openai_api,
+)
 from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map
 from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
 from litellm.litellm_core_utils.token_counter import get_image_dimensions
@@ -224,6 +228,27 @@ def _is_gemini_route(litellm_model_name: str) -> bool:
         # Only Vertex-hosted Gemini hits the GenerateContent CachedContent path.
         return "gemini" in litellm_model_name.split("/", 1)[1].lower()
     return False
+
+
+def _is_openai_prompt_cache_options_route(
+    litellm_model_name: str, api_base: Optional[str], args: Dict[str, Any]
+) -> bool:
+    """True if the call goes to OpenAI's own API with a model that accepts
+    `prompt_cache_options` (GPT-5.6 and later).
+
+    OpenAI-compatible endpoints and older models may reject the parameter.
+    """
+    if not supports_openai_prompt_cache_breakpoint(litellm_model_name):
+        return False
+    try:
+        _, provider, _, _ = litellm.get_llm_provider(
+            model=litellm_model_name,
+            custom_llm_provider=args.get("custom_llm_provider"),
+        )
+    except Exception:
+        # Unknown to litellm: the completion call will raise its own error.
+        return False
+    return provider == "openai" and targets_openai_api(api_base)
 
 
 def _is_bedrock_route(litellm_model_name: str, args: Dict[str, Any]) -> bool:
@@ -997,6 +1022,19 @@ class DefaultLLM(LLM):
                     "index": -1,  # -1 targets the last message.
                 }
             ]
+        # For these models litellm turns the injection point into an explicit cache
+        # breakpoint and sends prompt_cache_options={"mode": "explicit"}, which
+        # switches OpenAI's automatic caching off. With tools the request is bridged
+        # to the Responses API, and the bridge drops the breakpoint: nothing is
+        # cached and every step pays full price for the whole conversation. litellm
+        # keeps a mode set by the caller, so ask for automatic caching.
+        if (
+            "prompt_cache_options" not in self.args
+            and _is_openai_prompt_cache_options_route(
+                litellm_model_name, self.api_base, self.args
+            )
+        ):
+            cache_kwargs["prompt_cache_options"] = {"mode": "implicit"}
 
         def call_provider() -> Any:
             azure_ad_kwargs: Dict[str, Any] = {}
