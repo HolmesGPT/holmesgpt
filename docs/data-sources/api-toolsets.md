@@ -28,7 +28,7 @@ toolsets:
         - hosts:
             - "*.atlassian.net"
           paths: ["*"]
-          methods: ["GET", "PUT", "POST", "DELETE"]
+          methods: ["GET"]
           auth:
             type: basic
             username: "{{ env.CONFLUENCE_USER }}"
@@ -134,7 +134,7 @@ toolsets:
         - hosts:
             - "*.atlassian.net"
           paths: ["*"]
-          methods: ["GET", "PUT", "POST", "DELETE"]
+          methods: ["GET"]
           auth:
             type: basic
             username: "{{ env.CONFLUENCE_USER }}"
@@ -169,7 +169,7 @@ cli: |
           - hosts:
               - "*.atlassian.net"
             paths: ["*"]
-            methods: ["GET", "PUT", "POST", "DELETE"]
+            methods: ["GET"]
             auth:
               type: basic
               username: "{{ env.CONFLUENCE_USER }}"
@@ -370,8 +370,8 @@ llm_instructions: |
 **Problem**: SSL verification failures
 
 **Solutions**:
-- Set `verify_ssl: false` for internal APIs with self-signed certificates
-- Add your CA certificate to the container's trust store
+- Trust the API's self-signed certificate or private CA with the chart's `certificate` value, or the `CERTIFICATE` environment variable in the CLI (see [`CERTIFICATE`](../reference/environment-variables.md#certificate)), which keeps verification on
+- As a last resort, set `verify_ssl: false`. Holmes then sends credentials without checking the server's identity, so a man-in-the-middle can read them. Use it only over a network you trust
 
 ### Request Timeouts
 

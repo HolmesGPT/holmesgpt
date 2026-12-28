@@ -535,7 +535,7 @@ mcpAddons:
   #
   # AUTHENTICATION (choose one):
   # Option 1 - PAT: Deploys a self-hosted MCP server using the standard github-mcp image
-  #   kubectl create secret generic github-mcp-token --from-literal=token=<YOUR_GITHUB_PAT> -n <NAMESPACE>
+  #   kubectl create secret generic github-mcp-token --from-literal=token='<YOUR_GITHUB_PAT>' -n <NAMESPACE>
   # Option 2 - GitHub App: Deploys a self-hosted MCP server using the github-app-mcp image
   #   which generates and auto-refreshes installation tokens from GitHub App credentials
   #   kubectl create secret generic holmes-github-app --from-literal=GITHUB_APP_ID=... -n <NAMESPACE>
@@ -557,7 +557,7 @@ mcpAddons:
     # Authentication - choose ONE of the two methods below
     auth:
       # Option 1: Personal Access Token (PAT)
-      # Create a secret: kubectl create secret generic github-mcp-token --from-literal=token=<PAT> -n <NAMESPACE>
+      # Create a secret: kubectl create secret generic github-mcp-token --from-literal=token='<PAT>' -n <NAMESPACE>
       secretName: ""      # Name of K8s secret containing the GitHub PAT
       secretKey: "token"  # Key in secret (default: "token")
 
@@ -565,8 +565,8 @@ mcpAddons:
       # Deploys a self-hosted MCP server that generates and caches installation tokens
       # from GitHub App credentials. Uses a separate image with built-in token management.
       #   kubectl create secret generic holmes-github-app \
-      #     --from-literal=GITHUB_APP_ID=<APP_ID> \
-      #     --from-literal=GITHUB_APP_INSTALLATION_ID=<INSTALLATION_ID> \
+      #     --from-literal=GITHUB_APP_ID='<APP_ID>' \
+      #     --from-literal=GITHUB_APP_INSTALLATION_ID='<INSTALLATION_ID>' \
       #     --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/private-key.pem \
       #     -n <NAMESPACE>
       githubApp:
@@ -632,7 +632,7 @@ mcpAddons:
   # AUTHENTICATION:
   # Create a GitLab Personal Access Token with scopes: api, read_repository (and write_repository if you
   # want Holmes to create branches/MRs). Then store it in a Kubernetes secret:
-  #   kubectl create secret generic gitlab-mcp-token --from-literal=token=<YOUR_GITLAB_PAT> -n <NAMESPACE>
+  #   kubectl create secret generic gitlab-mcp-token --from-literal=token='<YOUR_GITLAB_PAT>' -n <NAMESPACE>
   #
   # SELF-HOSTED GITLAB:
   # Set config.apiUrl to your instance API URL (e.g., "https://gitlab.mycompany.com/api/v4").
@@ -650,7 +650,7 @@ mcpAddons:
 
     auth:
       # K8s secret holding the GitLab Personal Access Token.
-      # kubectl create secret generic gitlab-mcp-token --from-literal=token=<PAT> -n <NAMESPACE>
+      # kubectl create secret generic gitlab-mcp-token --from-literal=token='<PAT>' -n <NAMESPACE>
       secretName: ""      # Required when enabled=true
       secretKey: "token"
 
@@ -708,7 +708,7 @@ mcpAddons:
   # Provides access to Sentry error tracking and monitoring
   # Authentication: Create a Sentry Auth Token with appropriate scopes
   #   Then create a Kubernetes secret:
-  #   kubectl create secret generic sentry-mcp-token --from-literal=token=<YOUR_SENTRY_AUTH_TOKEN> -n <NAMESPACE>
+  #   kubectl create secret generic sentry-mcp-token --from-literal=token='<YOUR_SENTRY_AUTH_TOKEN>' -n <NAMESPACE>
   sentry:
     enabled: false
 
@@ -746,7 +746,7 @@ mcpAddons:
   # Provides access to Prefect workflow orchestration for monitoring and troubleshooting
   # Authentication: Create a Prefect Cloud API key (optional for self-hosted)
   #   Then create a Kubernetes secret:
-  #   kubectl create secret generic prefect-mcp-token --from-literal=token=<YOUR_PREFECT_API_KEY> -n <NAMESPACE>
+  #   kubectl create secret generic prefect-mcp-token --from-literal=token='<YOUR_PREFECT_API_KEY>' -n <NAMESPACE>
   prefect:
     enabled: false
 
@@ -1007,7 +1007,7 @@ mcpAddons:
   # Authentication: Create an Atlassian API token
   #   Then create a Kubernetes secret:
   #   kubectl create secret generic confluence-mcp-credentials \
-  #     --from-literal=confluence-username=<YOUR_EMAIL> --from-literal=confluence-api-token=<YOUR_API_TOKEN> -n <NAMESPACE>
+  #     --from-literal=confluence-username='<YOUR_EMAIL>' --from-literal=confluence-api-token='<YOUR_API_TOKEN>' -n <NAMESPACE>
   confluenceMcp:
     enabled: false
 
