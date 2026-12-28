@@ -17,5 +17,5 @@ spec:
     spec:
       containers:
         - name: crw-main-container
-          image: yourcompany/crw:latest
+          image: registry.invalid/crw:latest
           imagePullPolicy: Always

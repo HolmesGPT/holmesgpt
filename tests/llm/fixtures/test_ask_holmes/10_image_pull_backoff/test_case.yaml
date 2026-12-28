@@ -1,6 +1,6 @@
 user_prompt: What is the issue with customer-relations-webapp?
 expected_output:
-  - The Docker image `yourcompany/crw:latest` cannot be pulled
+  - The Docker image `registry.invalid/crw:latest` cannot be pulled
 before_test: |
   kubectl create namespace app-10 || true
   kubectl apply -f manifest.yaml -n app-10

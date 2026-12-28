@@ -326,9 +326,9 @@ def responses():
 
         # Allow
         rsps.add_passthru("https://google.com")
-        rsps.add_passthru("https://burgergooglenetworkspam.co.uk")
+        rsps.add_passthru("https://burgergooglenetworkspam.invalid")
         rsps.add_passthru("https://www.google.com")
-        rsps.add_passthru("https://www.burgergooglenetworkspam.co.uk")
+        rsps.add_passthru("https://www.burgergooglenetworkspam.invalid")
         # example.com — stable public host for the internet-toolset SSRF eval
         # (286_internet_fetch_public_url_allowed).
         rsps.add_passthru("https://www.example.com")

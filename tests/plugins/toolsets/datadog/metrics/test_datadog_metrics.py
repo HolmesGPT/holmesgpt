@@ -307,7 +307,7 @@ class TestDatadogMetricsToolset:
         assert success is False
         assert (
             error_msg
-            == "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/data-sources/builtin-toolsets/datadog/"
+            == "Missing config for api_key, app_key, or api_url. For details: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/datadog/"
         )
 
     def test_prerequisites_callable_invalid_config(self):

@@ -2,6 +2,9 @@
 
 --8<-- "snippets/kubernetes_toolset_picker.md"
 
+!!! note "Covers only the cluster Holmes runs in"
+    The built-in Kubernetes toolsets read the cluster the Holmes agent runs in (or, when Holmes is given a kubeconfig, the kubeconfig's current context). To investigate another cluster, run a Holmes agent in it and let the agents work together through [Cross-Cluster Tools](../cross-cluster-tools.md) (requires the Robusta platform), or use the [Kubernetes MCP server](kubernetes-mcp.md#multiple-clusters-mounted-kubeconfig) with a kubeconfig that lists the clusters. Amazon ECS is not part of this toolset: query it through the [AWS MCP server](aws.md).
+
 ## Toolsets
 
 ### Core
@@ -75,19 +78,12 @@ toolsets:
 
 | Tool Name | Description |
 |-----------|-------------|
-| kubectl_logs | Fetch logs from a specific pod |
-| kubectl_logs_all_containers | Fetch logs from all containers in a pod |
-| kubectl_previous_logs | Fetch previous logs from a crashed pod |
-| kubectl_previous_logs_all_containers | Fetch previous logs from all containers in a crashed pod |
-| kubectl_container_previous_logs | Fetch previous logs from a specific container in a crashed pod |
-| kubectl_container_logs | Fetch logs from a specific container in a pod |
-| kubectl_logs_grep | Search for specific patterns in pod logs |
-| kubectl_logs_all_containers_grep | Search for patterns in logs from all containers |
+| fetch_pod_logs | Fetch logs from a Kubernetes pod, including its previous containers, with filters for time range and text |
 
 ### Live Metrics
 
-!!! note "Not Enabled by Default"
-    This toolset is only available when `kubectl top` is supported (requires [Metrics Server](https://github.com/kubernetes-sigs/metrics-server)).
+!!! note "Not Enabled by Default with Helm"
+    With Helm, this toolset must be explicitly enabled. The CLI enables it by default. It is only available when `kubectl top` is supported (requires [Metrics Server](https://github.com/kubernetes-sigs/metrics-server)).
 
 This toolset retrieves real-time CPU and memory usage for pods and nodes.
 
@@ -108,8 +104,8 @@ toolsets:
 
 ### Kube Prometheus Stack
 
-!!! note "Not Enabled by Default"
-    This toolset must be explicitly enabled.
+!!! note "Not Enabled by Default with Helm"
+    With Helm, this toolset must be explicitly enabled. The CLI enables it by default.
 
 This toolset uses `kubectl` to proxy into a Prometheus service running in-cluster and fetch target definitions. This is different from the [Prometheus toolset](prometheus.md), which connects directly to a Prometheus server for metrics querying.
 
