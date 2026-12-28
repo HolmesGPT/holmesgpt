@@ -51,7 +51,7 @@ toolsets:
 | `modelList` | Configure multiple AI models for UI selection. See [Using Multiple Providers](../ai-providers/using-multiple-providers.md) | `{}` |
 | `openshift` | Enable OpenShift compatibility mode | `false` |
 | `image` | HolmesGPT image name | `holmes:0.0.0` |
-| `registry` | Container registry | `robustadev` |
+| `registry` | Container registry | `us-central1-docker.pkg.dev/genuine-flight-317411/holmes` |
 | `logLevel` | Log level (DEBUG, INFO, WARN, ERROR) | `INFO` |
 | `enableTelemetry` | Send exception reports to sentry | `true` |
 | `certificate` | Base64 encoded custom CA certificate for outbound HTTPS requests (e.g., LLM API via proxy) | `""` |
