@@ -387,15 +387,13 @@ mcpAddons:
   # Google Cloud Platform MCP addon - provides access to GCP services
   # Docker images and deployment scripts: https://github.com/robusta-dev/holmes-mcp-integrations/tree/master/servers/gcp
   #
-  # AUTHENTICATION:
-  # The recommended method is using a service account key file:
-  # 1. Create a service account key:
-  #    gcloud iam service-accounts keys create key.json \
-  #      --iam-account=YOUR_SA@PROJECT.iam.gserviceaccount.com
-  # 2. Create a Kubernetes secret:
-  #    kubectl create secret generic gcp-sa-key \
-  #      --from-file=key.json=key.json -n YOUR_NAMESPACE
-  # 3. Set serviceAccountKey.secretName below to "gcp-sa-key"
+  # AUTHENTICATION (all three servers use the same credentials):
+  # - On GKE, Workload Identity: bind the Kubernetes service account below to a GCP service
+  #   account and set its iam.gke.io/gcp-service-account annotation. With no key secret set,
+  #   the servers get their credentials from the GKE metadata server.
+  # - On any cluster, a service account key: a Kubernetes secret holding key.json, named in
+  #   serviceAccountKey.secretName below.
+  # Setup steps for both: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/gcp/
   #
   # MULTI-PROJECT SUPPORT:
   # The gcloud MCP can query multiple GCP projects. To enable:
@@ -406,32 +404,34 @@ mcpAddons:
   gcp:
     enabled: false
 
-    # Service account key authentication (recommended)
+    # Service account key authentication (works on any cluster)
     serviceAccountKey:
       secretName: ""  # Name of K8s secret containing the service account key (e.g., "gcp-sa-key")
                      # Secret must have a key named "key.json" with the service account JSON key
 
-    # Kubernetes service account (for Workload Identity - currently not working with gcloud CLI)
+    # Kubernetes service account the MCP servers run as
     serviceAccount:
       create: true
       name: "gcp-mcp-sa"
-      annotations: {}  # Add GKE Workload Identity annotations if needed
+      annotations: {}  # For GKE Workload Identity: iam.gke.io/gcp-service-account: "GSA_NAME@PROJECT_ID.iam.gserviceaccount.com"
+
+    # With no key secret set, the network policy allows the GKE metadata server when the annotation
+    # above is set. On GKE, set this to true for Workload Identity without that annotation: IAM roles
+    # granted directly to the Kubernetes service account, or an annotated service account that this
+    # chart does not create.
+    workloadIdentity:
+      enabled: false
 
     # Container registry for GCP MCP images
     # Build images from: https://github.com/robusta-dev/holmes-mcp-integrations/tree/master/servers/gcp
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
     imagePullPolicy: "IfNotPresent"
 
-    # Workload Identity configuration (works for observability/storage MCPs, not gcloud)
-    workloadIdentity:
-      enabled: false  # Set to true for observability/storage MCPs
-
     networkPolicy:
       enabled: true
 
     config:
       project: ""            # Optional: Holmes uses this if not asked about a specific project
-      projectNumber: ""      # GCP project number (only needed if using Workload Identity)
       region: "us-central1"  # Optional: Holmes uses this if not asked about a specific region
       namespace: ""          # MCP server installation namespace (defaults to release namespace if empty)
 
@@ -478,6 +478,10 @@ mcpAddons:
       gcloud: ""
       observability: ""
       storage: ""
+
+    nodeSelector: {}  # On GKE Standard with Workload Identity: iam.gke.io/gke-metadata-server-enabled: "true"
+    tolerations: []
+    affinity: {}
 
   # Azure MCP Server Configuration
   azure:
