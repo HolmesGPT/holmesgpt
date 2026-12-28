@@ -86,7 +86,7 @@ modelList:
 When configuring models in `modelList`, you can use these parameters:
 
 **Core Parameters:**
-```yaml
+```yaml-helm-values
 modelList:
   my-model:
     # Required: LiteLLM model identifier
@@ -101,7 +101,7 @@ modelList:
 ```
 
 **Advanced Parameters:**
-```yaml
+```yaml-helm-values
 modelList:
   advanced-model:
     model: "provider/model-name"
@@ -132,6 +132,8 @@ modelList:
         custom_args:
           max_context_size: 1000000  # Override to 1M tokens
     ```
+
+    When Holmes is installed through the Robusta chart, put this block under `holmes:`.
 
 !!! note "Parameter Passthrough"
     Any additional parameters not listed here (like `temperature`, `max_tokens`, etc.) are passed directly to the LiteLLM completion API. Refer to your provider's documentation for supported parameters.
