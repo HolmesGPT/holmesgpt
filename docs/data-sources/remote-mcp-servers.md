@@ -216,7 +216,7 @@ To catch this at startup, Holmes can invoke a single read-only tool during the t
 
 The chosen tool **must be read-only, take no required arguments** (it is called with empty arguments `{}`), and actually exercise the credential. If `health_check_tool` is unset and the server exposes none of the known identity tools, the auth health check is skipped and the toolset loads as long as listing tools succeeds.
 
-```yaml
+```yaml-toolset-config {secret-qualifier=health-check}
 mcp_servers:
   my_server:
     description: "My custom MCP server"
@@ -237,7 +237,7 @@ In server mode, Holmes re-checks every enabled toolset every `TOOLSET_STATUS_REF
 
 Set `status_refresh_interval_seconds` on the server to have these periodic re-checks run at most once per that many seconds. Between checks it keeps the status and tools of its last check, and a failed server stays failed until its next check instead of being retried sooner. Holmes still checks it whenever it builds its toolsets from scratch, such as at startup and on config reload, and on the next refresh after an edit to a custom toolsets file.
 
-```yaml
+```yaml-toolset-config {secret-qualifier=issue-tracker}
 mcp_servers:
   issue_tracker:
     description: "Issue tracker shared by every cluster"
@@ -257,7 +257,7 @@ Holmes sends the definition of every tool an MCP server lists to the LLM on each
 
 Set `allowed_tools` to the tool names Holmes should load. Holmes drops every other tool the server lists. Entries are matched with `fnmatch`, so `incident_*` matches every tool whose name starts with `incident_`. When `allowed_tools` is unset or empty, Holmes loads every tool.
 
-```yaml
+```yaml-toolset-config {secret-qualifier=incident-io}
 mcp_servers:
   incident_io:
     description: "incident.io - incidents, alerts and on-call"
@@ -293,7 +293,7 @@ mcp_servers:
 
 **New format:**
 
-```yaml
+```yaml-toolset-config
 mcp_servers:
   my_server:
     description: "My server"

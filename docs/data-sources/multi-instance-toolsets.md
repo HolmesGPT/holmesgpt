@@ -8,32 +8,32 @@ This page describes the shared behaviour. Each toolset's own page shows a ready-
 
 A toolset that supports multiple instances accepts either a single flat config (the original format) **or** a list of `instances:`, each with a unique `name`:
 
-=== "Single instance (flat)"
+**Single instance (flat)**
 
-    ```yaml
-    toolsets:
-      grafana/dashboards:
-        enabled: true
-        config:
+```yaml-toolset-config
+toolsets:
+  grafana/dashboards:
+    enabled: true
+    config:
+      api_url: https://prod-grafana.example.com
+      api_key: <your api key>
+```
+
+**Multiple instances**
+
+```yaml-toolset-config
+toolsets:
+  grafana/dashboards:
+    enabled: true
+    config:
+      instances:
+        - name: prod
           api_url: https://prod-grafana.example.com
-          api_key: <your api key>
-    ```
-
-=== "Multiple instances"
-
-    ```yaml
-    toolsets:
-      grafana/dashboards:
-        enabled: true
-        config:
-          instances:
-            - name: prod
-              api_url: https://prod-grafana.example.com
-              api_key: <prod api key>
-            - name: staging
-              api_url: https://staging-grafana.example.com
-              api_key: <staging api key>
-    ```
+          api_key: <prod api key>
+        - name: staging
+          api_url: https://staging-grafana.example.com
+          api_key: <staging api key>
+```
 
 The fields allowed inside each `instances:` entry are exactly the toolset's normal config fields — see the toolset's own page for the full list.
 
@@ -41,7 +41,7 @@ The fields allowed inside each `instances:` entry are exactly the toolset's norm
 
 Any config field set **outside** `instances:` (at the top level of `config:`) becomes a default that every instance inherits unless the instance overrides it. This keeps settings that are common to all instances in one place:
 
-```yaml
+```yaml-toolset-config
 toolsets:
   grafana/dashboards:
     enabled: true
