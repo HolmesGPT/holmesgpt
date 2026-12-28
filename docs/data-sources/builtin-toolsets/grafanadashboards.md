@@ -90,7 +90,7 @@ When rendering a full dashboard, HolmesGPT captures the entire page (all rows) s
 
 ### SSL Verification
 
-For self-signed certificates, you can disable SSL verification. Holmes then sends the API key without checking the server's certificate, so use this only for a Grafana you reach over a network you trust.
+Holmes verifies Grafana's TLS certificate by default (`verify_ssl: true`). For a Grafana with a self-signed certificate or a private CA, first trust that certificate or CA with the chart's `certificate` value, or the `CERTIFICATE` environment variable in the CLI (see [`CERTIFICATE`](../../reference/environment-variables.md#certificate)), which keeps verification on. `verify_ssl: false` is the last-resort opt-out. It gives up the check that the server is the one you meant to reach, so Holmes sends the API key to whatever answers and a man-in-the-middle can read it. Use it only over a network you trust.
 
 In Kubernetes, this reuses the `holmes-grafanadashboards` secret created in the [Configuration](#configuration) section above.
 
@@ -101,7 +101,7 @@ toolsets:
     config:
       api_url: https://grafana.internal
       api_key: "{{ env.GRAFANA_API_KEY }}"
-      verify_ssl: false  # Disable SSL verification (default: true)
+      verify_ssl: true  # default
 ---
 cli: |
   Set the environment variable:
@@ -119,7 +119,7 @@ cli: |
       config:
         api_url: https://grafana.internal
         api_key: "{{ env.GRAFANA_API_KEY }}"
-        verify_ssl: false  # Disable SSL verification (default: true)
+        verify_ssl: true  # default
   ```
 
   --8<-- "snippets/toolset_refresh_warning.md"

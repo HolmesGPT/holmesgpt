@@ -539,6 +539,10 @@ def with_tool(**fields) -> dict:
             r"custom_toolset\.yaml `toolsets\.newrelic\.config`: Holmes refuses its instances: `instances` must be a list$",
         ),
         (
+            {"toolsets": {"newrelic": {"enabled": True, "config": {"expose_remotely": "maybe", "instances": [{"name": "prod", "expose_remotely": True}]}}}},
+            r"custom_toolset\.yaml `toolsets\.newrelic\.config`: Holmes refuses its instances: config: expose_remotely must be true or false, got 'maybe'$",
+        ),
+        (
             {"toolsets": {"newrelic": True}},
             r"Holmes fails to load custom_toolset\.yaml: TypeError: 'bool' object does not support item assignment$",
         ),
@@ -574,7 +578,7 @@ def with_tool(**fields) -> dict:
     ],
     ids=[
         "built-in-toolset-key", "yaml-tool-key", "yaml-toolset-prerequisite", "config-key-kept-as-extra",
-        "subtype", "instance-config-key", "instances-not-a-list", "block-not-a-mapping", "removed-toolset",
+        "subtype", "instance-config-key", "instances-not-a-list", "shared-expose-remotely", "block-not-a-mapping", "removed-toolset",
         "deprecated-toolset-name", "toolset-and-mcp-server-of-one-name", "mcp-server-config-key", "mcp-addon-oauth-key", "model-entry-without-model",
     ],
 )

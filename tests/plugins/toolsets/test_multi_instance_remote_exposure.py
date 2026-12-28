@@ -388,7 +388,7 @@ def test_the_docs_example_exposes_what_its_comments_say():
         Path(__file__).parents[3] / "docs" / "data-sources" / "cross-cluster-tools.md"
     ).read_text()
     section = page.split("### Prometheus and other multi-instance toolsets")[1]
-    example = yaml.safe_load(section.split("```yaml")[1].split("```")[0])
+    example = yaml.safe_load(section.split("```yaml-toolset-config\n")[1].split("```")[0])
 
     toolset = _prometheus(example["toolsets"][PROM])
 
