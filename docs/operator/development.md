@@ -112,7 +112,6 @@ CRDs are in `helm/holmes/crds/`:
 
 - `healthcheck.yaml` - HealthCheck CRD
 - `scheduledhealthcheck.yaml` - ScheduledHealthCheck CRD
-- `triggeredhealthcheck.yaml` - TriggeredHealthCheck CRD
 
 **Editing CRDs:**
 
@@ -121,7 +120,8 @@ CRDs are in `helm/holmes/crds/`:
     Kubernetes does not automatically update CRDs via Helm upgrade. After modifying CRDs, you must manually apply them:
 
     ```bash
-    kubectl apply -f helm/holmes/crds/
+    kubectl apply -f helm/holmes/crds/healthcheck.yaml
+    kubectl apply -f helm/holmes/crds/scheduledhealthcheck.yaml
     ```
 
 ### Testing Manifest Changes
@@ -202,7 +202,8 @@ After modifying CRDs:
 
 ```bash
 # Apply updated CRDs
-kubectl apply -f helm/holmes/crds/
+kubectl apply -f helm/holmes/crds/healthcheck.yaml
+kubectl apply -f helm/holmes/crds/scheduledhealthcheck.yaml
 
 # Verify CRD versions
 kubectl get crd healthchecks.holmesgpt.dev -o yaml | grep version -A 5

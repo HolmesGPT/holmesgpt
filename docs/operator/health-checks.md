@@ -40,8 +40,6 @@ kubectl get hc
 kubectl describe hc check-pod-health
 ```
 
-If Kubernetes answers `no matches for kind "HealthCheck"`, [check that the operator and its CRDs are installed](index.md#2-verify-installation).
-
 ## Health Check with Alert Mode
 
 To send notifications when a check fails, use `alert` mode with destinations:
