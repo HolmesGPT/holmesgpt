@@ -234,18 +234,26 @@ _TEMPLATE_SANDBOX = SandboxedEnvironment()
 def _template_reads_config_timeout(template: str) -> bool:
     """Return True only when Jinja actually evaluates ``config.timeout``.
 
-    Plain command text, Jinja comments, and string literals do not count.
-    Malformed templates are left for the normal render path to report.
+    Plain command text, Jinja comments, string literals, and full-line shell
+    comments do not count. Malformed templates are left for the normal render
+    path to report.
     """
     try:
         parsed = _TEMPLATE_SANDBOX.parse(template)
     except TemplateSyntaxError:
         return False
+    lines = template.splitlines()
+
+    def is_shell_comment_line(lineno: int) -> bool:
+        stripped = lines[lineno - 1].lstrip()
+        return stripped.startswith("#") and not stripped.startswith("#}")
+
     return any(
         isinstance(node, nodes.Getattr)
         and node.attr == "timeout"
         and isinstance(node.node, nodes.Name)
         and node.node.name == "config"
+        and not is_shell_comment_line(node.lineno)
         for node in parsed.find_all(nodes.Getattr)
     )
 
@@ -698,10 +706,7 @@ class YAMLTool(Tool, BaseModel):
         template = self._get_executable_template()
         if template is None:
             return False
-        # Full-line shell comments are not executed; ignore placeholders
-        # that only appear there.
-        executable = re.sub(r"^\s*#.*$", "", template, flags=re.MULTILINE)
-        return _template_reads_config_timeout(executable)
+        return _template_reads_config_timeout(template)
 
     def bind_toolset(self, toolset: "Toolset") -> None:
         """Bind this YAML tool to its owning toolset for live config reads."""

@@ -687,3 +687,51 @@ def test_override_without_timeout_replaces_config_and_uses_template_fallback(cas
     assert result.status == StructuredToolResultStatus.SUCCESS
     assert result.invocation == _expected_command(case, case.fallback_timeout)
     mock_run.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_invocation"),
+    [
+        (
+            "{# note\n#}\ntimeout {{ config.timeout | default(30) }} echo ok",
+            "timeout 60 echo ok",
+        ),
+        (
+            "{# note\n#}timeout {{ config.timeout | default(30) }} echo ok",
+            "timeout 60 echo ok",
+        ),
+    ],
+    ids=["closer-on-own-line", "expression-after-closer"],
+)
+def test_multiline_jinja_comment_preserves_runtime_timeout(
+    tmp_path, command, expected_invocation
+):
+    toolset = _load_custom_toolset(
+        tmp_path,
+        "custom/multiline-jinja-comment",
+        {
+            "description": "multiline Jinja comment timeout",
+            "enabled": True,
+            "config": {"timeout": 60, "api_token": "secret-config-value"},
+            "tools": [
+                {
+                    "name": "multiline_comment_tool",
+                    "description": "uses a multiline Jinja comment",
+                    "command": command,
+                }
+            ],
+        },
+    )
+    tool = toolset.tools[0]
+
+    assert tool._uses_toolset_timeout()
+    properties = tool.get_openai_format()["function"]["parameters"]["properties"]
+    assert "config" not in properties
+    assert "api_token" not in str(tool.get_openai_format())
+    assert tool.get_parameterized_one_liner({}) == tool.name
+
+    result, mock_run = _invoke_custom_tool(tool, {})
+
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.invocation.strip() == expected_invocation
+    mock_run.assert_called_once()
