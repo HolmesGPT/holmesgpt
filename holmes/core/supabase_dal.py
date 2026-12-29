@@ -1905,24 +1905,12 @@ class SupabaseDal:
         try:
             rows = self._call_store(
                 "holmes_oauth_tokens_v1",
-                _signing_key_hash=None,
+                _signing_key_hash=signing_key_hash,
                 _provider_name=provider_name,
                 _user_id=user_id,
                 _cluster=None,
             )
-            matched = None
-            # every signing key is read, to tell users about a mismatch
-            for row in rows or []:
-                stored_hash = row.get("signing_key_hash")
-                if stored_hash == signing_key_hash:
-                    matched = row
-                elif signing_key_hash:
-                    logging.warning(
-                        "DB token signing_key_hash mismatch (stored=%s, current=%s)",
-                        stored_hash[:12],
-                        signing_key_hash[:12],
-                    )
-            return matched
+            return rows[0] if rows else None
         except Exception:
             logging.exception(
                 "Error fetching OAuth token for provider %s", provider_name
