@@ -42,7 +42,7 @@ VALUES = {
         "aws": {"enabled": True, "additionalEnvVars": [secret_env("aws-env")]},
         "azure": {
             "enabled": True,
-            "secretName": "azure-login",
+            "secretName": "",  # the Deployment then reads "azure-mcp-creds"
             "config": {"authMethod": "service-principal", "namespace": "azure-ns"},
         },
         "gcp": {"enabled": True, "serviceAccountKey": {"secretName": "gcp-key"}},
@@ -231,6 +231,9 @@ def test_changed_secret_replaces_only_the_pods_reading_it(values, tmp_path):
 def test_unused_secrets_are_not_looked_up(tmp_path):
     values = {
         "tls": None,
+        "apiAuth": {"existingSecret": "unused"},
+        "additionalEnvVars": [{"name": "HOLMES_API_KEY", "value": "mine"}],
+        "operator": {"enabled": True},
         "mcpAddons": {
             "azure": {"enabled": True, "secretName": "unused"},
             "github": {

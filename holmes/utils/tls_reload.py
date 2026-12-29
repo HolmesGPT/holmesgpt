@@ -32,7 +32,8 @@ class TLSReloader:
         )
         config.load()
         assert config.ssl is not None
-        self._context: ssl.SSLContext = config.ssl
+        # Not config.ssl, so that every connection uses the one client CA read above.
+        self._context = self._load()
         config.ssl.sni_callback = self._on_handshake
 
     def _file_versions(self) -> List[Tuple[int, int, int]]:

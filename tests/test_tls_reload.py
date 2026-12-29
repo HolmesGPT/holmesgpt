@@ -57,6 +57,7 @@ async def ok_app(scope, receive, send):
 def served_certificate(address: Tuple[str, int], client: Path) -> str:
     """Make a request with this client certificate; the name on the server's certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     context.load_cert_chain(client)

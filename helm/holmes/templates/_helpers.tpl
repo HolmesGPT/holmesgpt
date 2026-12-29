@@ -157,7 +157,10 @@ annotations of their own. The TLS Secret counts only when the server also takes
 the key password or the CA from it, since it picks up a new certificate itself.
 */}}
 {{- define "holmes.podSecretsAnnotation" -}}
-{{- $values := list .Values.apiAuth .Values.additionalEnvVars .Values.additional_env_vars .Values.additional_env_froms .Values.additionalVolumes .Values.initContainers -}}
+{{- $values := list .Values.additionalEnvVars .Values.additional_env_vars .Values.additional_env_froms .Values.additionalVolumes .Values.initContainers -}}
+{{- if include "holmes.apiAuthEnabled" . -}}
+{{- $values = append $values .Values.apiAuth -}}
+{{- end -}}
 {{- range .Values.extraEnvVarsSecrets -}}
 {{- $values = append $values (dict "secretName" .) -}}
 {{- end -}}
