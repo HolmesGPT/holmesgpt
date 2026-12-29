@@ -217,3 +217,20 @@ def test_toolset_edited_inside_its_interval_is_checked(tmp_path, clock):
     clock(300)
     _refresh(config)
     assert _sessions_opened(sessions) == 2
+
+
+def test_config_only_custom_toolset_edit_rebuilds_executor(tmp_path, clock):
+    sessions = tmp_path / "sessions"
+    toolsets_file = tmp_path / "toolsets.yaml"
+
+    _write_custom_toolsets(toolsets_file, sessions)
+    config = Config(custom_toolsets=[toolsets_file])
+    _refresh(config)
+    executor_before = config.cached_tool_executor
+
+    _write_custom_toolsets(toolsets_file, sessions, approval_required_tools=["greet"])
+    clock(300)
+    _refresh(config)
+
+    assert config.cached_tool_executor is not executor_before
+    assert _example(config).approval_required_tools == ["greet"]
