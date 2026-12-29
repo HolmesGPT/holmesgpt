@@ -536,3 +536,154 @@ def test_runtime_config_one_liner_hides_generic_config_reference(tmp_path):
 
     assert tool._uses_toolset_timeout()
     assert tool.get_parameterized_one_liner({}) == tool.name
+
+
+def test_command_and_script_inspect_only_active_command_template(tmp_path):
+    toolset = _load_custom_toolset(
+        tmp_path,
+        "custom/dual-command-and-script",
+        {
+            "description": "dual template command priority",
+            "enabled": True,
+            "config": {"timeout": 60},
+            "tools": [
+                {
+                    "name": "dual_template_tool",
+                    "description": "command and script are both declared",
+                    "command": "echo {{ config }}",
+                    "script": (
+                        "timeout {{ config.timeout | default(30) }} echo inactive"
+                    ),
+                }
+            ],
+        },
+    )
+    tool = toolset.tools[0]
+
+    assert not tool._uses_toolset_timeout()
+    assert "config" in tool.parameters
+    properties = tool.get_openai_format()["function"]["parameters"]["properties"]
+    assert "config" in properties
+    assert tool.get_parameterized_one_liner({"config": "user-value"}) == (
+        "echo user-value"
+    )
+
+    result, mock_run = _invoke_custom_tool(tool, {"config": "user-value"})
+
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.invocation == "echo user-value"
+    mock_run.assert_called_once()
+
+
+def test_command_and_script_active_command_uses_runtime_timeout(tmp_path):
+    toolset = _load_custom_toolset(
+        tmp_path,
+        "custom/dual-command-runtime-timeout",
+        {
+            "description": "dual template active command timeout",
+            "enabled": True,
+            "config": {"timeout": 60},
+            "tools": [
+                {
+                    "name": "dual_runtime_timeout_tool",
+                    "description": "active command uses toolset timeout",
+                    "command": "timeout {{ config.timeout | default(30) }} echo active",
+                    "script": "echo {{ config }}",
+                }
+            ],
+        },
+    )
+    tool = toolset.tools[0]
+
+    assert tool._uses_toolset_timeout()
+    properties = tool.get_openai_format()["function"]["parameters"]["properties"]
+    assert "config" not in properties
+    assert tool.get_parameterized_one_liner({}) == tool.name
+
+    result, mock_run = _invoke_custom_tool(tool, {})
+
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.invocation == "timeout 60 echo active"
+    mock_run.assert_called_once()
+
+
+def test_script_only_runtime_timeout_is_injected_and_config_hidden(tmp_path):
+    toolset = _load_custom_toolset(
+        tmp_path,
+        "custom/script-only-timeout",
+        {
+            "description": "script-only timeout tool",
+            "enabled": True,
+            "config": {"timeout": 60},
+            "tools": [
+                {
+                    "name": "script_only_tool",
+                    "description": "uses only a script template",
+                    "script": "timeout {{ config.timeout | default(30) }} echo ok",
+                }
+            ],
+        },
+    )
+    tool = toolset.tools[0]
+
+    assert tool._uses_toolset_timeout()
+    properties = tool.get_openai_format()["function"]["parameters"]["properties"]
+    assert "config" not in properties
+    assert tool.get_parameterized_one_liner({}) == tool.name
+
+    result, mock_run = _invoke_custom_tool(tool, {})
+
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.invocation == "timeout 60 echo ok"
+    assert mock_run.call_count == 2
+
+
+def test_script_only_without_timeout_override_uses_template_fallback(tmp_path):
+    toolset = _load_custom_toolset(
+        tmp_path,
+        "custom/script-only-fallback",
+        {
+            "description": "script-only timeout fallback",
+            "enabled": True,
+            "config": {"timeout": 60},
+            "tools": [
+                {
+                    "name": "script_fallback_tool",
+                    "description": "uses only a script template",
+                    "script": "timeout {{ config.timeout | default(30) }} echo ok",
+                }
+            ],
+        },
+    )
+    override = load_toolsets_from_config(
+        {
+            "custom/script-only-fallback": {
+                "enabled": True,
+                "config": {"api_token": "secret-config-value"},
+            }
+        },
+        strict_check=False,
+    )[0]
+    toolset.override_with(override)
+    tool = toolset.tools[0]
+
+    assert toolset.config == {"api_token": "secret-config-value"}
+
+    result, mock_run = _invoke_custom_tool(tool, {})
+
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.invocation == "timeout 30 echo ok"
+    assert mock_run.call_count == 2
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.tool)
+def test_override_without_timeout_replaces_config_and_uses_template_fallback(case):
+    toolset, tool = _load_tool(case, {"api_token": "secret-config-value"})
+
+    assert toolset.config == {"api_token": "secret-config-value"}
+
+    result, mock_run = _invoke(tool, case)
+
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.invocation == _expected_command(case, case.fallback_timeout)
+    mock_run.assert_called_once()

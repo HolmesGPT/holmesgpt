@@ -686,18 +686,22 @@ class YAMLTool(Tool, BaseModel):
         super().__init__(**data)
         self.__infer_parameters()
 
+    def _is_command_tool(self) -> bool:
+        return self.command is not None
+
+    def _get_executable_template(self) -> Optional[str]:
+        return self.command if self._is_command_tool() else self.script
+
     def _uses_toolset_timeout(self) -> bool:
         if "config" in self.parameters:
             return False
-        for template in (self.command, self.script):
-            if template is None:
-                continue
-            # Full-line shell comments are not executed; ignore placeholders
-            # that only appear there.
-            executable = re.sub(r"^\s*#.*$", "", template, flags=re.MULTILINE)
-            if _template_reads_config_timeout(executable):
-                return True
-        return False
+        template = self._get_executable_template()
+        if template is None:
+            return False
+        # Full-line shell comments are not executed; ignore placeholders
+        # that only appear there.
+        executable = re.sub(r"^\s*#.*$", "", template, flags=re.MULTILINE)
+        return _template_reads_config_timeout(executable)
 
     def bind_toolset(self, toolset: "Toolset") -> None:
         """Bind this YAML tool to its owning toolset for live config reads."""
@@ -710,7 +714,7 @@ class YAMLTool(Tool, BaseModel):
 
     def __infer_parameters(self):
         # Find parameters that appear inside self.command or self.script but weren't declared in parameters
-        template = self.command or self.script
+        template = self._get_executable_template()
         # Shell comments may mention {{ placeholders }} in prose; those are not parameters
         executable_template = re.sub(r"^\s*#.*$", "", template, flags=re.MULTILINE)
         inferred_params = re.findall(
@@ -791,7 +795,7 @@ class YAMLTool(Tool, BaseModel):
         context: ToolInvokeContext,
     ) -> StructuredToolResult:
         try:
-            if self.command is not None:
+            if self._is_command_tool():
                 raw_output, return_code, invocation = self.__invoke_command(
                     params, context.request_context
                 )
