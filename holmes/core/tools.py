@@ -203,14 +203,21 @@ def _checked_shell_value(
 ) -> Any:
     if isinstance(value, str):
         return reject_shell_metacharacters(value, source)
-    if isinstance(value, Mapping) and not isinstance(value, _ShellSafeOnReadDict):
+    if isinstance(value, Mapping):
+        if isinstance(value, _ShellSafeOnReadDict):
+            return value
         return _ShellSafeOnReadDict(value, source, case_insensitive=case_insensitive)
     if isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, bytearray, _ShellSafeOnReadSequence)
+        value, (str, bytes, bytearray)
     ):
+        if isinstance(value, _ShellSafeOnReadSequence):
+            return value
         return _ShellSafeOnReadSequence(
             value, source, case_insensitive=case_insensitive
         )
+    if value is None or type(value) in (bool, int, float):
+        return value
+    reject_shell_metacharacters(str(value), source)
     return value
 
 

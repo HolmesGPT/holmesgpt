@@ -1,5 +1,6 @@
 """Runtime configuration in YAML command and script templates (issue #2914)."""
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -133,7 +134,7 @@ def test_config_preserves_case_sensitive_and_non_string_keys():
         name="ts_plain",
         description="ts_plain",
         tools=[unrelated_tool],
-        config={200: "a$b", "$(id)": "ignored"},
+        config={200: "a$b", "$(id)": "ignored", "raw": b"$(id)", "tags": {"$(id)"}},
     )
     assert unrelated_tool.invoke({}, create_mock_tool_invoke_context()).data == "ok"
 
@@ -205,6 +206,17 @@ def test_sequence_equality_and_tojson_preserve_lazy_checks():
     assert top_result.status == StructuredToolResultStatus.SUCCESS
     assert top_result.data == '{"True": "text", "null": "nil", "true": "flag"}'
 
+    raw_collision = {True: "flag", "true": "text"}
+    ts_collision = YAMLToolset(
+        name="ts_collision",
+        description="ts_collision",
+        tools=[top_json_tool],
+        config=raw_collision,
+    )
+    collision_result = ts_collision.tools[0].invoke({}, ctx)
+    assert collision_result.status == StructuredToolResultStatus.SUCCESS
+    assert json.loads(collision_result.data) == json.loads(json.dumps(raw_collision))
+
 
 @pytest.mark.parametrize(
     "command, config",
@@ -215,6 +227,8 @@ def test_sequence_equality_and_tojson_preserve_lazy_checks():
         ("echo {% for k in config %}{{ k }}{% endfor %}", {"$(id)": "ok"}),
         ("echo '{{ config.args | tojson }}'", {"args": ["$(id)"]}),
         ("echo {{ config.args == [60, '$(id)'] }}", {"args": [60, "$(id)"]}),
+        ('printf "%s" "{{ config.value }}"', {"value": b"$(printf PROBE)"}),
+        ('printf "%s" "{{ config.value }}"', {"value": {"$(printf PROBE)"}}),
     ],
 )
 def test_unsafe_config_is_rejected_before_execution(command, config):
