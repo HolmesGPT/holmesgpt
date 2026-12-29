@@ -318,11 +318,17 @@ class _ShellSafeOnReadDict(Mapping[Any, Any]):
         return repr(dict(self.items()))
 
 
+def _shell_safe_json_key(key: Any) -> str:
+    if isinstance(key, str):
+        return key
+    return next(iter(json.loads(json.dumps({key: 0}))))
+
+
 def _shell_safe_json_default(value: Any) -> Any:
     if isinstance(value, _ShellSafeOnReadSequence):
         return list(value)
     if isinstance(value, _ShellSafeOnReadDict):
-        return {str(k): v for k, v in value.items()}
+        return {_shell_safe_json_key(k): v for k, v in value.items()}
     raise TypeError(
         f"Object of type {type(value).__name__} is not JSON serializable"
     )
@@ -756,8 +762,8 @@ class YAMLTool(Tool, BaseModel):
         template = Template(self.user_description or self.command or self.script or "")
         try:
             return template.render(sanitize_params(params))
-        except UndefinedError:
-            # Nested lookups on omitted runtime variables cannot be rendered.
+        except (UndefinedError, TypeError):
+            # Lookups or filters (e.g. tojson) on omitted runtime variables cannot be rendered.
             return self.name
 
     def _build_context(

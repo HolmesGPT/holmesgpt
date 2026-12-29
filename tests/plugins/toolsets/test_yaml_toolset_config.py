@@ -169,12 +169,41 @@ def test_sequence_equality_and_tojson_preserve_lazy_checks():
         name="ts_json",
         description="ts_json",
         tools=[json_tool],
-        config={"options": {"ports": [80, 443], 200: "ok"}, "unused": ["a$b"]},
+        config={
+            "options": {
+                "ports": [80, 443],
+                200: "ok",
+                True: "flag",
+                "True": "text",
+                None: "nil",
+            },
+            "unused": ["a$b"],
+        },
     )
     ctx.request_context = {"roles": ["reader"]}
     result = json_tool.invoke({}, ctx)
     assert result.status == StructuredToolResultStatus.SUCCESS
-    assert result.data == '["reader"] {"200": "ok", "ports": [80, 443]}'
+    expected_options = (
+        '{"200": "ok", "True": "text", "null": "nil", '
+        '"ports": [80, 443], "true": "flag"}'
+    )
+    assert result.data == f'["reader"] {expected_options}'
+
+    top_json_tool = YAMLTool(
+        name="top_json",
+        description="top_json",
+        command="echo '{{ config | tojson }}'",
+    )
+    YAMLToolset(
+        name="ts_top_json",
+        description="ts_top_json",
+        tools=[top_json_tool],
+        config={True: "flag", "True": "text", None: "nil"},
+    )
+    assert top_json_tool.get_parameterized_one_liner({"config": "stale"}) == "top_json"
+    top_result = top_json_tool.invoke({}, ctx)
+    assert top_result.status == StructuredToolResultStatus.SUCCESS
+    assert top_result.data == '{"True": "text", "null": "nil", "true": "flag"}'
 
 
 @pytest.mark.parametrize(
