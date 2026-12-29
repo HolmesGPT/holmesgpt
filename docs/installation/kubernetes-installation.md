@@ -191,7 +191,7 @@ tls:
 
 To require client certificates (**mutual TLS**), add a CA bundle under an extra key in the same secret (e.g. `ca.crt`) and set `caCertsSecretKey` to that key name. Clients without a certificate signed by that CA are rejected.
 
-> **Note**: Enabling `tls` without `secretName` fails the Helm render with a clear error, so a misconfiguration can't silently downgrade to HTTP. The server reads the certificate once at startup and does not hot-reload it — after rotating the certificate/secret, restart the pod (`kubectl rollout restart deployment/{release-name}-holmes`).
+> **Note**: Enabling `tls` without `secretName` fails the Helm render with a clear error, so a misconfiguration can't silently downgrade to HTTP. When the certificate and key in the secret change, for example on a cert-manager renewal, the server uses them for new connections without a restart, once Kubernetes has updated the files in the pod (about a minute). A new CA (`caCertsSecretKey`) or key password needs a `helm upgrade`, as described in [After changing a Secret](#after-changing-a-secret).
 
 After enabling, port-forward and call the service over `https` (use `-k` for a self-signed/private-CA certificate):
 
@@ -211,6 +211,16 @@ helm upgrade holmes robusta/holmes -f values.yaml -n <namespace>
 ```
 
 > **Note**: The chart's [NetworkPolicy](../reference/helm-configuration.md#network-policy) limits the Holmes API to the Robusta runner and the Holmes operator, so add any other caller to `networkPolicy.additionalIngressRules` before upgrading.
+
+### After changing a Secret
+
+Pods read the Secrets you create (API keys, tokens and credentials of MCP addons) when they start. After you change one, run `helm upgrade` with your usual values: the chart restarts the pods that use it. The account running Helm needs to read those Secrets, also in the namespace of an addon that sets `config.namespace`.
+
+ArgoCD and other tools that deploy the output of `helm template` cannot see that a Secret changed. Restart the pods yourself there:
+
+```bash
+kubectl rollout restart deployment/<deployment-name> -n <namespace>
+```
 
 ## Uninstalling
 

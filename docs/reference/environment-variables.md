@@ -275,7 +275,7 @@ cli: |
 ```
 
 !!! note "Certificate rotation"
-    The server reads the certificate once at startup and does not hot-reload it. After rotating the certificate (or its secret), restart the process/pod for the new certificate to take effect.
+    When the certificate and key files change, the server uses them for new connections without a restart. If they cannot be loaded, it logs an error and keeps using the previous ones. A new CA file or `HOLMES_SSL_KEYFILE_PASSWORD` needs a restart.
 
 ## Proxies { #http-proxy }
 

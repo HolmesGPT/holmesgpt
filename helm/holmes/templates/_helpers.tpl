@@ -107,6 +107,75 @@ checksum is stable.
 {{- toJson $parts | sha256sum -}}
 {{- end -}}
 
+{{/*
+Names of the Secrets a piece of the values refers to, as a JSON list, at any
+depth. A part with `enabled: false` is skipped, since its Secret is not used.
+*/}}
+{{- define "holmes.secretNames" -}}
+{{- $names := list -}}
+{{- if and (kindIs "map" .) (ne (toString .enabled) "false") -}}
+{{- range $key, $value := . -}}
+{{- if and (has $key (list "secretName" "existingSecret")) (kindIs "string" $value) -}}
+{{- $names = append $names $value -}}
+{{- else if and (has $key (list "secretKeyRef" "secretRef" "secret")) (kindIs "map" $value) (hasKey ($value | default dict) "name") -}}
+{{- $names = append $names $value.name -}}
+{{- else -}}
+{{- $names = concat $names (include "holmes.secretNames" $value | fromJsonArray) -}}
+{{- end -}}
+{{- end -}}
+{{- else if kindIs "slice" . -}}
+{{- range . -}}
+{{- $names = concat $names (include "holmes.secretNames" . | fromJsonArray) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $names -}}
+{{- end -}}
+
+{{/*
+Pod annotation that changes when a Secret the pod reads at startup changes, so
+`helm upgrade` replaces the pod. It hashes each Secret's resourceVersion, so
+that nothing derived from the data ends up on the pod. Empty when no such Secret is found, which is always the case under
+`helm template`/ArgoCD, where lookup returns nothing.
+Usage: include "holmes.secretsAnnotation" (dict "namespace" $ns "values" $values)
+*/}}
+{{- define "holmes.secretsAnnotation" -}}
+{{- $versions := dict -}}
+{{- range include "holmes.secretNames" .values | fromJsonArray | compact -}}
+{{- with lookup "v1" "Secret" $.namespace . -}}
+{{- $_ := set $versions .metadata.name .metadata.resourceVersion -}}
+{{- end -}}
+{{- end -}}
+{{- if $versions -}}
+checksum/secrets: {{ toJson $versions | sha256sum }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The annotation for the Holmes pod. skillRepos and mcpAddons.auth have
+annotations of their own. The TLS Secret counts only when the server also takes
+the key password or the CA from it, since it picks up a new certificate itself.
+*/}}
+{{- define "holmes.podSecretsAnnotation" -}}
+{{- $values := list .Values.apiAuth .Values.additionalEnvVars .Values.additional_env_vars .Values.additional_env_froms .Values.additionalVolumes .Values.initContainers -}}
+{{- range .Values.extraEnvVarsSecrets -}}
+{{- $values = append $values (dict "secretName" .) -}}
+{{- end -}}
+{{- with .Values.tls -}}
+{{- if or .keyfilePasswordSecretKey .caCertsSecretKey -}}
+{{- $values = append $values . -}}
+{{- end -}}
+{{- end -}}
+{{- with .Values.mcpAddons.github -}}
+{{- if and .enabled (not .auth.githubApp.secretName) -}}
+{{- $values = append $values .auth -}}
+{{- end -}}
+{{- end -}}
+{{- if include "holmes.kubernetesMcp.inHolmesPod" . -}}
+{{- $values = append $values .Values.mcpAddons.kubernetes.config -}}
+{{- end -}}
+{{- include "holmes.secretsAnnotation" (dict "namespace" .Release.Namespace "values" $values) -}}
+{{- end -}}
+
 {{- define "holmes.apiAuthEnabled" -}}
 {{- if and .Values.apiAuth.enabled (not (regexMatch "(?m)^- name: HOLMES_API_KEY$" (toYaml (concat (.Values.additionalEnvVars | default list) (.Values.additional_env_vars | default list))))) }}true{{- end }}
 {{- end }}

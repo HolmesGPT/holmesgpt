@@ -81,6 +81,9 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ .Values.mcpAddons.gitlabMcp | toYaml | sha256sum }}
+        {{- with (include "holmes.secretsAnnotation" (dict "namespace" .Release.Namespace "values" .Values.mcpAddons.gitlabMcp)) }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}

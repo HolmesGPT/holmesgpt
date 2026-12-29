@@ -46,6 +46,17 @@ spec:
         # alone does not refresh.
         checksum/skill-repo-secrets: {{ include "holmes.skillRepoSecretsChecksum" . }}
         {{- end }}
+        {{- if include "holmes.awsMcp.multiAccount" . }}
+        # Holmes reads the AWS profiles once per process.
+        checksum/aws-mcp-config: {{ include (print $.Template.BasePath "/mcp-servers/aws/configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.serviceAccount.annotations }}
+        # A cloud role set on the service account reaches a pod only when it is created.
+        checksum/service-account: {{ toYaml . | sha256sum }}
+        {{- end }}
+        {{- with (include "holmes.podSecretsAnnotation" .) }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}

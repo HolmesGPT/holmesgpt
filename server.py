@@ -103,6 +103,7 @@ from holmes.core.usage_recorder import (
     stream_with_usage_recording,
 )
 from holmes.utils.stream import stream_chat_formatter
+from holmes.utils.tls_reload import run_server
 
 
 def init_logging():
@@ -995,7 +996,7 @@ def build_ssl_kwargs() -> dict:
     def _require_readable(label: str, path: str) -> None:
         # is_file() alone only proves the path exists; an unreadable file (e.g.
         # wrong permissions on a mounted secret) would pass that check and then
-        # fail later inside uvicorn.run, after the slow pre-start sync we're
+        # fail later at server start, after the slow pre-start sync we're
         # trying to run behind this fail-fast. Opening it now catches both cases
         # (FileNotFoundError, IsADirectoryError and PermissionError are all OSError).
         try:
@@ -1052,8 +1053,10 @@ def main():
 
     # Start server
     logging.info(f"Holmes API serving {scheme} on {HOLMES_HOST}:{HOLMES_PORT}")
-    uvicorn.run(
-        app, host=HOLMES_HOST, port=HOLMES_PORT, log_config=log_config, **ssl_kwargs
+    run_server(
+        uvicorn.Config(
+            app, host=HOLMES_HOST, port=HOLMES_PORT, log_config=log_config, **ssl_kwargs
+        )
     )
 
 
