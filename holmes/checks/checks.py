@@ -229,14 +229,15 @@ def execute_check(
 
     tracer = TracingFactory.get_active_tracer()
     trace_span = tracer.start_trace("holmesgpt.health_check")
-    trace_span.log(
-        metadata={
-            "holmesgpt.health_check.name": check.name,
-            "holmesgpt.health_check.mode": check.mode.value,
-        }
-    )
+    result: Optional[CheckResult] = None
 
     try:
+        trace_span.log(
+            metadata={
+                "holmesgpt.health_check.name": check.name,
+                "holmesgpt.health_check.mode": check.mode.value,
+            }
+        )
         start_time = time.time()
         try:
             response = _execute_ai_check(check, ai, trace_span=trace_span)
@@ -295,9 +296,11 @@ def execute_check(
                 duration=duration,
                 error=str(e),
             )
-
-        trace_span.log(metadata={"holmesgpt.health_check.status": result.status.value})
     finally:
+        status = (
+            result.status.value if result is not None else CheckStatus.ERROR.value
+        )
+        trace_span.log(metadata={"holmesgpt.health_check.status": status})
         trace_span.end()
 
     if console:

@@ -157,3 +157,4 @@ def test_execute_check_ends_span_on_keyboard_interrupt(in_memory_exporter, monke
 
     spans = in_memory_exporter.get_finished_spans()
     assert [s.name for s in spans] == ["holmesgpt.health_check"]
+    assert spans[0].attributes["holmesgpt.health_check.status"] == "error"
