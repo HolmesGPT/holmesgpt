@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import Enum
 from typing import (
@@ -198,30 +198,90 @@ def reject_shell_metacharacters(value: str, source: str) -> str:
     return value
 
 
-class _ShellSafeOnReadDict(Mapping[str, Any]):
+def _checked_shell_value(
+    value: Any, source: str, *, case_insensitive: bool = True
+) -> Any:
+    if isinstance(value, str):
+        return reject_shell_metacharacters(value, source)
+    if isinstance(value, Mapping) and not isinstance(value, _ShellSafeOnReadDict):
+        return _ShellSafeOnReadDict(value, source, case_insensitive=case_insensitive)
+    if isinstance(value, Sequence) and not isinstance(
+        value, (str, bytes, bytearray, _ShellSafeOnReadSequence)
+    ):
+        return _ShellSafeOnReadSequence(
+            value, source, case_insensitive=case_insensitive
+        )
+    return value
+
+
+class _ShellSafeOnReadSequence(Sequence[Any]):
+    """Check only sequence elements read by a template."""
+
+    def __init__(
+        self,
+        data: Sequence[Any],
+        label: str,
+        *,
+        case_insensitive: bool = True,
+    ):
+        self._data = data
+        self._label = label
+        self._case_insensitive = case_insensitive
+
+    def __getitem__(self, index: Union[int, slice]) -> Any:
+        if isinstance(index, slice):
+            return _ShellSafeOnReadSequence(
+                self._data[index],
+                self._label,
+                case_insensitive=self._case_insensitive,
+            )
+        return _checked_shell_value(
+            self._data[index],
+            f"{self._label}[{index}]",
+            case_insensitive=self._case_insensitive,
+        )
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __repr__(self) -> str:
+        return repr(list(self))
+
+
+class _ShellSafeOnReadDict(Mapping[Any, Any]):
     """Check only values read by a template, including nested config values."""
 
-    def __init__(self, data: Mapping[str, Any], label: str):
-        self._data = {k.lower(): (k, v) for k, v in data.items()}
+    def __init__(
+        self,
+        data: Mapping[Any, Any],
+        label: str,
+        *,
+        case_insensitive: bool = True,
+    ):
+        self._case_insensitive = case_insensitive
+        self._data = {self._normalize_key(k): (k, v) for k, v in data.items()}
         self._label = label
 
-    def __getitem__(self, key: str) -> Any:
-        value = self._data[key.lower()][1]
-        return self._checked_value(value, f"{self._label} {key!r}")
+    def _normalize_key(self, key: Any) -> Any:
+        if self._case_insensitive and isinstance(key, str):
+            return key.lower()
+        return key
 
-    def _checked_value(self, value: Any, source: str) -> Any:
-        if isinstance(value, str):
-            return reject_shell_metacharacters(value, source)
-        if isinstance(value, Mapping) and not isinstance(value, _ShellSafeOnReadDict):
-            return _ShellSafeOnReadDict(value, source)
-        if isinstance(value, list):
-            return [self._checked_value(item, source) for item in value]
-        return value
+    def __getitem__(self, key: Any) -> Any:
+        value = self._data[self._normalize_key(key)][1]
+        return _checked_shell_value(
+            value,
+            f"{self._label} {key!r}",
+            case_insensitive=self._case_insensitive,
+        )
 
     def __contains__(self, key: object) -> bool:
-        return isinstance(key, str) and key.lower() in self._data
+        try:
+            return self._normalize_key(key) in self._data
+        except TypeError:
+            return False
 
-    def __iter__(self) -> Iterator[str]:
+    def __iter__(self) -> Iterator[Any]:
         return (k for k, _ in self._data.values())
 
     def __len__(self) -> int:
@@ -665,10 +725,13 @@ class YAMLTool(Tool, BaseModel):
         params = sanitize_params(params)
         context: Dict[str, Any] = {**params}
         context["env"] = os.environ
-        config = self._toolset.config if self._toolset is not None else None
-        context["config"] = _ShellSafeOnReadDict(
-            config if isinstance(config, Mapping) else {}, "config"
-        )
+        if "config" not in self.parameters:
+            config = self._toolset.config if self._toolset is not None else None
+            context["config"] = _ShellSafeOnReadDict(
+                config if isinstance(config, Mapping) else {},
+                "config",
+                case_insensitive=False,
+            )
         # request_context (propagated HTTP headers, user_id, ...) is attacker
         # controlled and reaches the same /bin/bash sink as tool params, but
         # unlike params it is never something the tool author designed for.

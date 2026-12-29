@@ -90,18 +90,52 @@ def test_only_read_config_values_are_checked():
     tool = YAMLTool(
         name="t",
         description="t",
-        command="echo {{ config.timeout }} {{ config.options.enabled }}",
+        command=(
+            "echo {{ config.timeout }} {{ config.options.enabled }} "
+            "{{ config.args[0] }}"
+        ),
     )
     toolset = YAMLToolset(
         name="ts",
         description="ts",
         tools=[tool],
-        config={"timeout": 1.5, "options": {"enabled": True, "secret": "a$b"}},
+        config={
+            "timeout": 1.5,
+            "options": {"enabled": True, "secret": "a$b"},
+            "args": [60, "a$b"],
+        },
     )
-    assert tool.invoke({}, create_mock_tool_invoke_context()).data == "1.5 True"
+    assert tool.invoke({}, create_mock_tool_invoke_context()).data == "1.5 True 60"
     with pytest.raises(ShellInjectionError):
         tool._build_context({})["config"]["options"]["secret"]
+    with pytest.raises(ShellInjectionError):
+        tool._build_context({})["config"]["args"][1]
     assert toolset.config["options"]["secret"] == "a$b"
+    assert toolset.config["args"][1] == "a$b"
+
+
+def test_config_preserves_case_sensitive_and_non_string_keys():
+    tool = YAMLTool(
+        name="t",
+        description="t",
+        command="echo {{ config.timeout }} {{ config.TIMEOUT }} {{ config[200] }}",
+    )
+    YAMLToolset(
+        name="ts",
+        description="ts",
+        tools=[tool],
+        config={"timeout": 60, "TIMEOUT": 90, 200: "ok", 500: "a$b"},
+    )
+    assert tool.invoke({}, create_mock_tool_invoke_context()).data == "60 90 ok"
+
+    unrelated_tool = YAMLTool(name="plain", description="plain", command="echo ok")
+    YAMLToolset(
+        name="ts_plain",
+        description="ts_plain",
+        tools=[unrelated_tool],
+        config={200: "a$b"},
+    )
+    assert unrelated_tool.invoke({}, create_mock_tool_invoke_context()).data == "ok"
 
 
 @pytest.mark.parametrize(
@@ -155,6 +189,11 @@ def test_explicit_config_parameter_is_preserved():
         command="echo {{ config }}",
         user_description="Inspect {{ namespace }} {{ config }}",
     )
+    YAMLToolset(name="ts", description="ts", tools=[tool], config={"timeout": 60})
     assert tool.parameters["config"].description == "Explicit parameter"
     display = tool.get_parameterized_one_liner({"namespace": "test", "config": "stale"})
     assert display.strip() == "Inspect test"
+    result = tool.invoke({"config": "production"}, create_mock_tool_invoke_context())
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.invocation == "echo production"
+    assert result.data == "production"
