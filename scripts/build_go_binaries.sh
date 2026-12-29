@@ -46,6 +46,8 @@
 #   go-jose/v4 -> v4.1.6 (CVE-2026-116587; v3.3.15 ships v4.1.4).
 #   go-openapi/swag/yamlutils -> v0.27.1 (CVE-2026-85280, High; v3.3.15 ships
 #   v0.25.1. Helm and kubectl already ship v0.27.1).
+#   grpc-gateway/v2 -> v2.29.0 (CVE-2026-37236, Critical; v3.3.15 ships
+#   v2.27.2, an indirect dep of the otel exporter).
 #   Revert to plain upstream binary when ArgoCD ships go-git >= 5.19.2 and
 #   go-billy >= 5.9.0 (blocked on go-git/go-git#1551 upstream).
 #
@@ -164,6 +166,7 @@ MONGO_DRIVER_PATCHED_VERSION=v1.17.7
 KLAUSPOST_COMPRESS_PATCHED_VERSION=v1.20.2
 SWAG_YAMLUTILS_PATCHED_VERSION=v0.27.1
 GO_JOSE_PATCHED_VERSION=v4.1.6
+GRPC_GATEWAY_V2_PATCHED_VERSION=v2.29.0
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 OUTDIR="$REPO_ROOT/bin/go-cve-rebuild"
@@ -193,6 +196,8 @@ go mod edit -replace="go.mongodb.org/mongo-driver=go.mongodb.org/mongo-driver@$M
 go mod edit -replace="github.com/klauspost/compress=github.com/klauspost/compress@$KLAUSPOST_COMPRESS_PATCHED_VERSION"
 # go-jose/v4 v4.1.4 has CVE-2026-116587; fixed in v4.1.6
 go mod edit -replace="github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@$GO_JOSE_PATCHED_VERSION"
+# grpc-gateway/v2 v2.27.2 has CVE-2026-37236 (Critical); fixed in v2.29.0
+go mod edit -replace="github.com/grpc-ecosystem/grpc-gateway/v2=github.com/grpc-ecosystem/grpc-gateway/v2@$GRPC_GATEWAY_V2_PATCHED_VERSION"
 # go-openapi/swag/yamlutils v0.25.1 has CVE-2026-85280 (High); fixed in v0.27.1
 go mod edit -replace="github.com/go-openapi/swag/yamlutils=github.com/go-openapi/swag/yamlutils@$SWAG_YAMLUTILS_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "github.com/go-git/go-git/v5" "$GO_GIT_PATCHED_VERSION"
@@ -205,6 +210,7 @@ GOFLAGS=-mod=mod assert_module_version "oras.land/oras-go/v2" "$ORAS_GO_PATCHED_
 GOFLAGS=-mod=mod assert_module_version "go.mongodb.org/mongo-driver" "$MONGO_DRIVER_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "github.com/klauspost/compress" "$KLAUSPOST_COMPRESS_PATCHED_VERSION"
 GOFLAGS=-mod=mod assert_module_version "github.com/go-openapi/swag/yamlutils" "$SWAG_YAMLUTILS_PATCHED_VERSION"
+GOFLAGS=-mod=mod assert_module_version "github.com/grpc-ecosystem/grpc-gateway/v2" "$GRPC_GATEWAY_V2_PATCHED_VERSION"
 
 ARGOCD_LDFLAGS="-X github.com/argoproj/argo-cd/v3/common.version=$ARGOCD_VERSION_NO_V"
 
