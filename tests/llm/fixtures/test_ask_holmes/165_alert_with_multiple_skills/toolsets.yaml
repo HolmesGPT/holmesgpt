@@ -1,0 +1,10 @@
+mcp_servers:
+  robusta_platform_mcp:
+    enabled: true
+    config:
+      mode: stdio
+      command: python
+      args:
+        - tests/llm/fixtures/shared/robusta_platform_mcp_mock.py
+        - tests/llm/fixtures/test_ask_holmes/165_alert_with_multiple_skills
+        - --cluster=test
