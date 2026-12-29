@@ -27,8 +27,8 @@ from typing import (
     Union,
 )
 
-from jinja2 import Template
-from jinja2.exceptions import SecurityError
+from jinja2 import Template, nodes
+from jinja2.exceptions import SecurityError, TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
 
 from holmes.core.json_schema_coerce import coerce_params
@@ -226,6 +226,69 @@ class _ShellSafeOnReadDict(Mapping[str, Any]):
 
 # Blocks `_`-prefixed attributes, so a template can't read `_data` unchecked.
 _TEMPLATE_SANDBOX = SandboxedEnvironment()
+
+
+# Narrow allowlist for the only toolset config value exposed to YAML tool
+# templates.  Other toolset config fields (credentials, tokens, ...) must
+# never be copied into the Jinja render context.
+def _template_reads_config_timeout(template: str) -> bool:
+    """Return True only when Jinja actually evaluates ``config.timeout``.
+
+    Plain command text, Jinja comments, and string literals do not count.
+    Malformed templates are left for the normal render path to report.
+    """
+    try:
+        parsed = _TEMPLATE_SANDBOX.parse(template)
+    except TemplateSyntaxError:
+        return False
+    return any(
+        isinstance(node, nodes.Getattr)
+        and node.attr == "timeout"
+        and isinstance(node.node, nodes.Name)
+        and node.node.name == "config"
+        for node in parsed.find_all(nodes.Getattr)
+    )
+
+
+def _template_references_config(template: str) -> bool:
+    """Return True only when Jinja actually references the ``config`` variable."""
+    try:
+        parsed = _TEMPLATE_SANDBOX.parse(template)
+    except TemplateSyntaxError:
+        return False
+    return any(
+        isinstance(node, nodes.Name) and node.name == "config"
+        for node in parsed.find_all(nodes.Name)
+    )
+
+
+def _extract_toolset_timeout(config: Any) -> Optional[int]:
+    """Return a validated timeout from a toolset config mapping, if present.
+
+    Only the integer ``timeout`` field is allowed through to YAML templates;
+    all other keys are deliberately ignored, and malformed timeout values are
+    rejected before they can reach a shell command. Zero is passed through
+    because GNU ``timeout 0`` disables the timeout; negative values are invalid.
+    """
+    if config is None:
+        return None
+    if not isinstance(config, Mapping):
+        raise ValueError(
+            "Toolset config must be a mapping when a YAML tool reads config.timeout"
+        )
+    if "timeout" not in config:
+        return None
+    value = config["timeout"]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(
+            "Toolset config 'timeout' must be an integer number of seconds"
+        )
+    if value < 0:
+        raise ValueError(
+            "Toolset config 'timeout' must be zero or a positive integer "
+            "number of seconds"
+        )
+    return value
 
 
 class PrerequisiteCacheMode(str, Enum):
@@ -617,9 +680,33 @@ class YAMLTool(Tool, BaseModel):
     command: Optional[str] = None
     script: Optional[str] = None
 
+    _toolset: Optional[Any] = PrivateAttr(default=None)
+
     def __init__(self, **data):
         super().__init__(**data)
         self.__infer_parameters()
+
+    def _uses_toolset_timeout(self) -> bool:
+        if "config" in self.parameters:
+            return False
+        for template in (self.command, self.script):
+            if template is None:
+                continue
+            # Full-line shell comments are not executed; ignore placeholders
+            # that only appear there.
+            executable = re.sub(r"^\s*#.*$", "", template, flags=re.MULTILINE)
+            if _template_reads_config_timeout(executable):
+                return True
+        return False
+
+    def bind_toolset(self, toolset: "Toolset") -> None:
+        """Bind this YAML tool to its owning toolset for live config reads."""
+        self._toolset = toolset
+
+    def _get_toolset_timeout(self) -> Optional[int]:
+        if self._toolset is None:
+            return None
+        return _extract_toolset_timeout(self._toolset.config)
 
     def __infer_parameters(self):
         # Find parameters that appear inside self.command or self.script but weren't declared in parameters
@@ -636,18 +723,29 @@ class YAMLTool(Tool, BaseModel):
         #    param = param_tuple[0]  # Extract the parameter name
         #    if param not in self.parameters:
         #        self.parameters[param] = ToolParameter()
+        runtime_config_timeout = self._uses_toolset_timeout()
         for param in inferred_params:
+            if (
+                runtime_config_timeout
+                and param == "config"
+                and param not in self.parameters
+            ):
+                continue
             if param not in self.parameters:
                 self.parameters[param] = ToolParameter()
 
     def get_parameterized_one_liner(self, params) -> str:
+        template_source = self.user_description or self.command or self.script
+        if not template_source:
+            return self.name
+        if self._uses_toolset_timeout() and _template_references_config(
+            template_source
+        ):
+            # Runtime toolset config is intentionally not rendered into logs;
+            # the tool name is a safe display label.
+            return self.name
         params = sanitize_params(params)
-        if self.user_description:
-            template = Template(self.user_description)
-        else:
-            cmd_or_script = self.command or self.script
-            template = Template(cmd_or_script)  # type: ignore
-        return template.render(params)
+        return Template(template_source).render(params)
 
     def _build_context(
         self, params: dict, request_context: Optional[Dict[str, Any]] = None
@@ -670,6 +768,12 @@ class YAMLTool(Tool, BaseModel):
         context["request_context"] = _ShellSafeOnReadDict(
             {**rest, "headers": headers}, "request_context"
         )
+        if self._uses_toolset_timeout():
+            timeout = self._get_toolset_timeout()
+            # Expose only the validated timeout field.  A missing timeout is
+            # represented by an empty mapping so the Jinja default(...) in the
+            # template can still provide its fallback value.
+            context["config"] = {"timeout": timeout} if timeout is not None else {}
         return context
 
     def _get_status(
@@ -927,6 +1031,15 @@ class Toolset(BaseModel):
     # accepted values. Toolsets that don't support variants ignore this field.
     subtype: Optional[str] = None
 
+    def _bind_yaml_tools(self) -> None:
+        """Attach live toolset config to YAML tools that explicitly use timeout."""
+        for tool in self.tools:
+            if isinstance(tool, YAMLTool) and tool._uses_toolset_timeout():
+                tool.bind_toolset(self)
+
+    def model_post_init(self, __context) -> None:
+        self._bind_yaml_tools()
+
     def override_with(self, override: "Toolset") -> None:
         """
         Overrides the current attributes with values from the Toolset loaded from custom config
@@ -944,6 +1057,9 @@ class Toolset(BaseModel):
             setattr(self, field, value)
             if field == "expose_remotely":
                 self._expose_remotely_explicit = True
+        # Keep bound YAML tools pointing at this toolset after config or tools
+        # are replaced by a user override.
+        self._bind_yaml_tools()
 
     @model_validator(mode="before")
     def warn_on_removed_restricted_tools(cls, values):
