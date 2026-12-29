@@ -117,7 +117,7 @@ depth. A part with `enabled: false` is skipped, since its Secret is not used.
 {{- range $key, $value := . -}}
 {{- if and (has $key (list "secretName" "existingSecret")) (kindIs "string" $value) -}}
 {{- $names = append $names $value -}}
-{{- else if and (has $key (list "secretKeyRef" "secretRef" "secret")) (kindIs "map" $value) (hasKey ($value | default dict) "name") -}}
+{{- else if and (has $key (list "secretKeyRef" "secretRef" "secret")) (kindIs "map" $value) (hasKey $value "name") -}}
 {{- $names = append $names $value.name -}}
 {{- else -}}
 {{- $names = concat $names (include "holmes.secretNames" $value | fromJsonArray) -}}
@@ -134,8 +134,9 @@ depth. A part with `enabled: false` is skipped, since its Secret is not used.
 {{/*
 Pod annotation that changes when a Secret the pod reads at startup changes, so
 `helm upgrade` replaces the pod. It hashes each Secret's resourceVersion, so
-that nothing derived from the data ends up on the pod. Empty when no such Secret is found, which is always the case under
-`helm template`/ArgoCD, where lookup returns nothing.
+that nothing derived from the data ends up on the pod. Empty when no such Secret
+is found, which is always the case under `helm template`/ArgoCD, where lookup
+returns nothing.
 Usage: include "holmes.secretsAnnotation" (dict "namespace" $ns "values" $values)
 */}}
 {{- define "holmes.secretsAnnotation" -}}

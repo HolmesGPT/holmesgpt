@@ -24,7 +24,7 @@ If `additionalEnvVars` already sets `HOLMES_API_KEY`, the chart keeps your key a
 
 **ArgoCD and other GitOps tools:** these render the chart with `helm template`, which cannot read the cluster, so `lookup` finds nothing and every sync would generate a new key. As with Grafana, PostgreSQL and RabbitMQ, set `apiAuth.apiKey` or `apiAuth.existingSecret`.
 
-**Changing the key:** change `apiAuth.apiKey` and upgrade; Holmes and the operator restart with the new value. After changing the key in your own `existingSecret`, run `helm upgrade`, which restarts both. If you edit the generated Secret directly, or deploy with ArgoCD, restart both yourself:
+**Changing the key:** change `apiAuth.apiKey` and upgrade; Holmes and the operator restart with the new value. After changing the key in your own `existingSecret`, run `helm upgrade`, which restarts both. If you edit the generated Secret directly, or change your own `existingSecret` under ArgoCD, restart both yourself:
 
 ```bash
 kubectl rollout restart deployment/<release>-holmes deployment/<release>-operator -n <namespace>

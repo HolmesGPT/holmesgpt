@@ -206,7 +206,7 @@ def secrets_read_at_startup(template: dict) -> Set[str]:
 
 
 @pytest.mark.parametrize("values", [VALUES, GITHUB_APP, KUBECONFIG], ids=["all", "github-app", "kubeconfig"])
-def test_changed_secret_replaces_the_pods_reading_it(values, tmp_path):
+def test_changed_secret_replaces_only_the_pods_reading_it(values, tmp_path):
     readers = defaultdict(set)
     for deployment, template in pod_templates(values).items():
         for name in secrets_read_at_startup(template):
@@ -224,11 +224,8 @@ def test_changed_secret_replaces_the_pods_reading_it(values, tmp_path):
     assert render() == before
     with ThreadPoolExecutor() as pool:
         renders = dict(zip(readers, pool.map(render, readers)))
-    not_replaced = {
-        secret: sorted(d for d in readers[secret] if after[d] == before[d])
-        for secret, after in renders.items()
-    }
-    assert {s: d for s, d in not_replaced.items() if d} == {}
+    replaced = {secret: {d for d in after if after[d] != before[d]} for secret, after in renders.items()}
+    assert replaced == readers
 
 
 def test_unused_secrets_are_not_looked_up(tmp_path):

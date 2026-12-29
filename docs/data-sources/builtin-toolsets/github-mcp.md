@@ -397,7 +397,7 @@ mcpAddons:
     Multi-org routing is not covered by the stable release. Leave `multiOrg` unset to keep the single-organization image, which is unchanged.
 
 !!! note "Restart after editing the secret"
-    The pod only re-reads the secret on start. After changing it, for example adding or removing `GITHUB_APP_INSTALLATION_ID`, run `helm upgrade`, which replaces the pod, or roll the pod yourself:
+    The pod only re-reads the secret on start. After changing it, for example adding or removing `GITHUB_APP_INSTALLATION_ID`, run `helm upgrade`, which replaces the pod. Under ArgoCD, or without an upgrade, roll the pod yourself:
 
     ```bash
     kubectl rollout restart deployment/<RELEASE>-github-mcp-server -n <NAMESPACE>
