@@ -297,11 +297,13 @@ def execute_check(
                 error=str(e),
             )
     finally:
-        status = (
-            result.status.value if result is not None else CheckStatus.ERROR.value
-        )
-        trace_span.log(metadata={"holmesgpt.health_check.status": status})
-        trace_span.end()
+        try:
+            status = (
+                result.status.value if result is not None else CheckStatus.ERROR.value
+            )
+            trace_span.log(metadata={"holmesgpt.health_check.status": status})
+        finally:
+            trace_span.end()
 
     if console:
         status_color = CHECK_STATUS_COLOR[result.status]

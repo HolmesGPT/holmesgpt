@@ -158,3 +158,28 @@ def test_execute_check_ends_span_on_keyboard_interrupt(in_memory_exporter, monke
     spans = in_memory_exporter.get_finished_spans()
     assert [s.name for s in spans] == ["holmesgpt.health_check"]
     assert spans[0].attributes["holmesgpt.health_check.status"] == "error"
+
+
+def test_execute_check_ends_span_when_status_log_interrupted(monkeypatch):
+    ended = []
+
+    class InterruptingSpan(DummySpan):
+        def log(self, *args, **kwargs):
+            metadata = kwargs.get("metadata") or {}
+            if "holmesgpt.health_check.status" in metadata:
+                raise KeyboardInterrupt()
+
+        def end(self):
+            ended.append(True)
+
+    class Tracer:
+        def start_trace(self, name, span_type=None):
+            return InterruptingSpan()
+
+    _use_tracer(monkeypatch, Tracer())
+    ai = _make_ai()
+
+    with pytest.raises(KeyboardInterrupt):
+        execute_check(_check(), ai)
+
+    assert ended == [True]
