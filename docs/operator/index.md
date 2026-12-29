@@ -41,7 +41,7 @@ Before installing Holmes Operator, ensure you have:
 
 !!! info "RBAC Permissions"
 
-    The Holmes Operator automatically creates a ServiceAccount with the necessary permissions to manage HealthCheck and ScheduledHealthCheck resources and access the Holmes API service.
+    The Holmes Operator automatically creates a ServiceAccount with the necessary permissions to manage HealthCheck, ScheduledHealthCheck, and TriggeredHealthCheck resources and access the Holmes API service.
 
 ## Installation
 
@@ -97,9 +97,12 @@ kubectl get crd | grep holmesgpt.dev
 
 If any of them is missing, install the CRDs from the Holmes chart. Helm installs CRDs only when a release is first installed, so `helm upgrade` does not add them to a Robusta release first installed without Holmes, or to a release first installed with an older chart that did not include them.
 
+<!-- Not `helm show crds | kubectl apply -f -`: Helm 3 prints the CRDs with no separator, so only the last one is created. -->
+
 ```bash
 helm pull robusta/holmes --untar --untardir holmes-chart
 kubectl apply -f holmes-chart/holmes/crds/
+rm -r holmes-chart
 ```
 
 The operator starts using the new CRDs within about a minute, with no restart.
@@ -146,6 +149,8 @@ kubectl get hc
 # View detailed results
 kubectl describe hc example-check
 ```
+
+If Kubernetes answers `no matches for kind "HealthCheck"`, [install the missing CRDs](#2-verify-installation).
 
 ## Next Steps
 

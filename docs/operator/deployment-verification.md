@@ -116,6 +116,8 @@ spec:
 kubectl apply -f app-deployment.yaml
 ```
 
+If Kubernetes answers `no matches for kind "HealthCheck"`, [install the missing CRDs](index.md#2-verify-installation).
+
 Then poll for the result to gate the pipeline:
 
 ```bash

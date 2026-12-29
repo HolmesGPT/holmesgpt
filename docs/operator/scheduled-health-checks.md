@@ -52,6 +52,8 @@ kubectl get shc
 kubectl describe shc hourly-pod-check
 ```
 
+If Kubernetes answers `no matches for kind "ScheduledHealthCheck"`, [install the missing CRDs](index.md#2-verify-installation).
+
 ## Scheduled Check with Alerts
 
 Send notifications when checks fail:
