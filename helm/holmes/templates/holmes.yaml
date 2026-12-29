@@ -50,9 +50,9 @@ spec:
         # Holmes reads the AWS profiles once per process.
         checksum/aws-mcp-config: {{ include (print $.Template.BasePath "/mcp-servers/aws/configmap.yaml") . | sha256sum }}
         {{- end }}
-        {{- with .Values.serviceAccount.annotations }}
+        {{- if and .Values.createServiceAccount .Values.serviceAccount.annotations }}
         # A cloud role set on the service account reaches a pod only when it is created.
-        checksum/service-account: {{ toYaml . | sha256sum }}
+        checksum/service-account: {{ toYaml .Values.serviceAccount.annotations | sha256sum }}
         {{- end }}
         {{- with (include "holmes.podSecretsAnnotation" .) }}
         {{- . | nindent 8 }}

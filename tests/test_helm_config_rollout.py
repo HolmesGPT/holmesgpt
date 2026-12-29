@@ -83,6 +83,7 @@ KUBECONFIG = {
         }
     },
 }
+TLS_CLIENT_CA = {"tls": {"enabled": True, "secretName": "holmes-tls", "caCertsSecretKey": "ca.crt"}}
 # The MCP token has an annotation of its own, and the robusta chart creates the other one.
 HANDLED_ELSEWHERE = {"mcp-token", "robusta-playbooks-config-secret"}
 
@@ -189,12 +190,13 @@ def pod_templates(values: dict, *args: str) -> Dict[Tuple[str, str], dict]:
 
 
 def secrets_read_at_startup(template: dict) -> Set[str]:
-    """Secrets a pod uses as env vars or files, except the TLS files the server reloads."""
+    """Secrets a pod uses as env vars or files, except the TLS certificate and key the server reloads."""
     spec = template["spec"]
     names = set()
     for volume in spec.get("volumes", []):
-        if volume["name"] != "holmes-tls":
-            names.add(volume.get("secret", {}).get("secretName"))
+        secret = volume.get("secret", {})
+        if volume["name"] != "holmes-tls" or {i["key"] for i in secret["items"]} != {"tls.crt", "tls.key"}:
+            names.add(secret.get("secretName"))
         for source in volume.get("projected", {}).get("sources", []):
             names.add(source.get("secret", {}).get("name"))
     for container in spec["containers"] + spec.get("initContainers", []):
@@ -205,7 +207,7 @@ def secrets_read_at_startup(template: dict) -> Set[str]:
     return names - {None}
 
 
-@pytest.mark.parametrize("values", [VALUES, GITHUB_APP, KUBECONFIG], ids=["all", "github-app", "kubeconfig"])
+@pytest.mark.parametrize("values", [VALUES, GITHUB_APP, KUBECONFIG, TLS_CLIENT_CA], ids=["all", "github-app", "kubeconfig", "tls-client-ca"])
 def test_changed_secret_replaces_only_the_pods_reading_it(values, tmp_path):
     readers = defaultdict(set)
     for deployment, template in pod_templates(values).items():
@@ -228,9 +230,10 @@ def test_changed_secret_replaces_only_the_pods_reading_it(values, tmp_path):
     assert replaced == readers
 
 
-def test_unused_secrets_are_not_looked_up(tmp_path):
+@pytest.mark.parametrize("tls", [None, {"enabled": True, "secretName": "unused"}], ids=["no-tls", "tls"])
+def test_other_secrets_leave_the_pods_alone(tls, tmp_path):
     values = {
-        "tls": None,
+        "tls": tls,
         "apiAuth": {"existingSecret": "unused"},
         "additionalEnvVars": [{"name": "HOLMES_API_KEY", "value": "mine"}],
         "operator": {"enabled": True},
@@ -261,8 +264,11 @@ def test_changed_aws_account_replaces_the_holmes_pod(field):
     assert pod_templates(values("one"))[HOLMES] != pod_templates(values("two"))[HOLMES]
 
 
-def test_changed_service_account_role_replaces_the_holmes_pod():
+@pytest.mark.parametrize("created", [True, False])
+def test_changed_role_replaces_the_holmes_pod_when_the_chart_creates_its_service_account(created):
     def values(role):
-        return {"serviceAccount": {"annotations": {"eks.amazonaws.com/role-arn": role}}}
+        annotations = {"eks.amazonaws.com/role-arn": role}
+        return {"createServiceAccount": created, "serviceAccount": {"annotations": annotations}}
 
-    assert pod_templates(values("one"))[HOLMES] != pod_templates(values("two"))[HOLMES]
+    replaced = pod_templates(values("one"))[HOLMES] != pod_templates(values("two"))[HOLMES]
+    assert replaced == created
