@@ -6,7 +6,7 @@ This guide covers local development workflow for building, modifying, and testin
 
 Before starting development, ensure you have:
 
-- **Python 3.11+** with Poetry installed
+- **Python 3.11+** with Poetry 2.4 or higher installed
 - **Docker** for building container images
 - **kubectl** configured to access a Kubernetes cluster
 - **Helm 3** installed
@@ -29,7 +29,7 @@ cd holmesgpt
 poetry install
 
 # Activate virtual environment
-poetry shell
+eval $(poetry env activate)
 
 # Install pre-commit hooks
 poetry run pre-commit install
@@ -232,7 +232,7 @@ curl http://localhost:8080/health
 
 ```bash
 # Activate virtual environment
-poetry shell
+eval $(poetry env activate)
 
 # Run operator directly
 python -m holmes_operator.operator

@@ -4,8 +4,8 @@ This file explains how to build and serve the HolmesGPT documentation locally.
 
 ## Prerequisites
 
-- Python 3.8+
-- Poetry
+- Python 3.10+
+- Poetry 2.4 or higher
 
 ## Installation
 

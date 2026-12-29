@@ -53,7 +53,7 @@ Run HolmesGPT from your terminal as a standalone CLI tool.
 
     For development or custom builds:
 
-    1. Install [Poetry](https://python-poetry.org/docs/#installation){:target="_blank"}
+    1. Install [Poetry](https://python-poetry.org/docs/#installation){:target="_blank"} 2.4 or higher
 
     2. Install HolmesGPT:
        ```bash
