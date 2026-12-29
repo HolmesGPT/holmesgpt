@@ -133,9 +133,48 @@ def test_config_preserves_case_sensitive_and_non_string_keys():
         name="ts_plain",
         description="ts_plain",
         tools=[unrelated_tool],
-        config={200: "a$b"},
+        config={200: "a$b", "$(id)": "ignored"},
     )
     assert unrelated_tool.invoke({}, create_mock_tool_invoke_context()).data == "ok"
+
+
+def test_sequence_equality_and_tojson_preserve_lazy_checks():
+    eq_tool = YAMLTool(
+        name="eq",
+        description="eq",
+        command=(
+            "echo {{ config.args == [60, 90] }} "
+            "{{ config.partial == [99, 90] }} "
+            "{{ config.partial == [60] }}"
+        ),
+    )
+    YAMLToolset(
+        name="ts_eq",
+        description="ts_eq",
+        tools=[eq_tool],
+        config={"args": [60, 90], "partial": [60, "a$b"]},
+    )
+    ctx = create_mock_tool_invoke_context()
+    assert eq_tool.invoke({}, ctx).data == "True False False"
+
+    json_tool = YAMLTool(
+        name="json",
+        description="json",
+        command=(
+            "echo '{{ request_context.roles | tojson }}' "
+            "'{{ config.options | tojson }}'"
+        ),
+    )
+    YAMLToolset(
+        name="ts_json",
+        description="ts_json",
+        tools=[json_tool],
+        config={"options": {"ports": [80, 443], 200: "ok"}, "unused": ["a$b"]},
+    )
+    ctx.request_context = {"roles": ["reader"]}
+    result = json_tool.invoke({}, ctx)
+    assert result.status == StructuredToolResultStatus.SUCCESS
+    assert result.data == '["reader"] {"200": "ok", "ports": [80, 443]}'
 
 
 @pytest.mark.parametrize(
@@ -144,6 +183,9 @@ def test_config_preserves_case_sensitive_and_non_string_keys():
         ("echo {{ config.timeout }}", {"timeout": "60; whoami"}),
         ("echo {{ config.options.timeout }}", {"options": {"timeout": "$(id)"}}),
         ("echo {{ config.args[0] }}", {"args": ["60; whoami"]}),
+        ("echo {% for k in config %}{{ k }}{% endfor %}", {"$(id)": "ok"}),
+        ("echo '{{ config.args | tojson }}'", {"args": ["$(id)"]}),
+        ("echo {{ config.args == [60, '$(id)'] }}", {"args": [60, "$(id)"]}),
     ],
 )
 def test_unsafe_config_is_rejected_before_execution(command, config):

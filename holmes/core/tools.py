@@ -214,6 +214,14 @@ def _checked_shell_value(
     return value
 
 
+def _sequence_kind(seq: Sequence[Any]) -> type:
+    if isinstance(seq, list):
+        return list
+    if isinstance(seq, tuple):
+        return tuple
+    return type(seq)
+
+
 class _ShellSafeOnReadSequence(Sequence[Any]):
     """Check only sequence elements read by a template."""
 
@@ -243,6 +251,23 @@ class _ShellSafeOnReadSequence(Sequence[Any]):
 
     def __len__(self) -> int:
         return len(self._data)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _ShellSafeOnReadSequence):
+            if _sequence_kind(self._data) is not _sequence_kind(other._data):
+                return False
+            other_seq: Sequence[Any] = other
+        elif (
+            isinstance(other, Sequence)
+            and not isinstance(other, (str, bytes, bytearray))
+            and _sequence_kind(self._data) is _sequence_kind(other)
+        ):
+            other_seq = other
+        else:
+            return NotImplemented
+        if len(self) != len(other_seq):
+            return False
+        return all(a == b for a, b in zip(self, other_seq))
 
     def __repr__(self) -> str:
         return repr(list(self))
@@ -282,7 +307,9 @@ class _ShellSafeOnReadDict(Mapping[Any, Any]):
             return False
 
     def __iter__(self) -> Iterator[Any]:
-        return (k for k, _ in self._data.values())
+        for k, _ in self._data.values():
+            reject_shell_metacharacters(str(k), f"{self._label} key {k!r}")
+            yield k
 
     def __len__(self) -> int:
         return len(self._data)
@@ -291,8 +318,22 @@ class _ShellSafeOnReadDict(Mapping[Any, Any]):
         return repr(dict(self.items()))
 
 
+def _shell_safe_json_default(value: Any) -> Any:
+    if isinstance(value, _ShellSafeOnReadSequence):
+        return list(value)
+    if isinstance(value, _ShellSafeOnReadDict):
+        return {str(k): v for k, v in value.items()}
+    raise TypeError(
+        f"Object of type {type(value).__name__} is not JSON serializable"
+    )
+
+
 # Blocks `_`-prefixed attributes, so a template can't read `_data` unchecked.
 _TEMPLATE_SANDBOX = SandboxedEnvironment()
+_TEMPLATE_SANDBOX.policies["json.dumps_kwargs"] = {
+    **_TEMPLATE_SANDBOX.policies.get("json.dumps_kwargs", {}),
+    "default": _shell_safe_json_default,
+}
 _YAML_RUNTIME_VARIABLES = frozenset({"env", "request_context", "config"})
 
 
