@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from uuid import uuid4
 
 from postgrest.types import ReturnMethod
 
@@ -197,13 +198,15 @@ class TableStore:
             "id", _run_id
         ).eq("account_id", self.dal.account_id).execute()
 
-    def holmes_create_session_token_v1(self, _token: str) -> None:
+    def holmes_create_session_token_v1(self) -> str:
+        token = str(uuid4())
         self.dal.client.table(SESSION_TOKENS_TABLE).insert(
             {
                 "account_id": self.dal.account_id,
                 "user_id": self.dal.user_id,
-                "token": _token,
+                "token": token,
                 "type": "HOLMES",
             },
             returning=ReturnMethod.minimal,  # the user cannot read this table
         ).execute()
+        return token

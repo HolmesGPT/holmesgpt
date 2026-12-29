@@ -14,7 +14,6 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 from urllib.request import getproxies, proxy_bypass
-from uuid import uuid4
 
 import httpx
 import yaml  # type: ignore
@@ -1090,9 +1089,7 @@ class SupabaseDal:
         return None
 
     def create_session_token(self) -> str:
-        token = str(uuid4())
-        self._call_store("holmes_create_session_token_v1", _token=token)
-        return token
+        return self._call_store("holmes_create_session_token_v1")
 
     @property
     def api_endpoint(self) -> str:
