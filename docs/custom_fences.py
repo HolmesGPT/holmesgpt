@@ -85,7 +85,7 @@ Above a yaml-helm-values fence, which has no CLI tab, it reads "Reuses the ...".
 Fields, declared in `Fields` and `ToolsetConfigFields`. Each is optional, and a field
 that is written has a value.
 
-- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret.
+- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret. A value is wholly single- or double-quoted, or a plain token of letters, digits and `_./$-`.
   One for a derived key sets the value the page shows; one for a key the values never reference as
   `{{ env.X }}` (a variable the tool reads from the environment) adds it, after the derived keys.
 - `named-secrets`: secrets the values name themselves, which are not listed in
@@ -289,9 +289,15 @@ CLI_INCLUDE_INDENT = "  "
 SNIPPETS_BASE = Path(__file__).resolve().parent
 # The line of a deployment fence body that ends the values and starts its fields.
 FIELDS_SEPARATOR = "---"
-# A key of a secret, as one argument of `kubectl create secret generic`.
+# A key of a secret, as one argument of `kubectl create secret generic`. A value is wholly quoted,
+# or a plain token of letters, digits and `_./$-`, since a shell reads any other character outside
+# quotes (a space, `<`, `>`, `;`, `|`, `&`, a quote) as syntax. A double-quoted
+# value may hold a `$(...)` whose own quotes nest.
 SECRET_ARGUMENT_RE = re.compile(
-    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)=(?P<value>\S.*)"
+    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)="
+    r"(?P<value>'[^']*'"
+    r'|"(?:[^"\\$]|\\.|\$(?!\()|\$\((?:[^()"]|"[^"]*")*\))*"'
+    r"|[A-Za-z0-9_./$-]+)"
 )
 # The chart values that are also Holmes config, which a derived CLI tab shows.
 CLI_CONFIG_KEYS = frozenset({"toolsets", "mcp_servers"})
@@ -325,8 +331,8 @@ SECRET_CAPTION = "Create a Kubernetes secret in the namespace Holmes runs in:"
 SECRETS_CAPTION = "Create the Kubernetes secrets in the namespace Holmes runs in:"
 APPLY_CAPTION = "Apply the configuration:"
 TEST_CAPTION = "To test, run:"
-HOLMES_UPGRADE_COMMAND = "helm upgrade holmes robusta/holmes -f values.yaml"
-ROBUSTA_UPGRADE_COMMAND = "helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME>"
+HOLMES_UPGRADE_COMMAND = "helm upgrade holmes robusta/holmes -f values.yaml -n <namespace>"
+ROBUSTA_UPGRADE_COMMAND = "helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME> -n <namespace>"
 MULTI_INSTANCE_LEAD = "List each one under `instances:` with a unique `name`."
 REFRESH_WARNING_INCLUDE = '--8<-- "snippets/toolset_refresh_warning.md"'
 
