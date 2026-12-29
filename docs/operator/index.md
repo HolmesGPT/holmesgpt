@@ -100,6 +100,7 @@ If any of them is missing, install the CRDs from the Holmes chart. Helm installs
 <!-- Not `helm show crds | kubectl apply -f -`: Helm 3 prints the CRDs with no separator, so only the last one is created. -->
 
 ```bash
+helm repo update
 helm pull robusta/holmes --untar --untardir holmes-chart
 kubectl apply -f holmes-chart/holmes/crds/
 rm -r holmes-chart
