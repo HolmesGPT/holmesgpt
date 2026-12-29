@@ -143,7 +143,7 @@ def _execute_ai_check_two_phase(
         **{k: getattr(investigation, k) for k in RequestStats.model_fields}
     )
     try:
-        with trace_span.start_span("gen_ai.chat"):
+        with trace_span.start_span(name="gen_ai.chat"):
             coerce_response = ai.llm.completion(
                 messages=coerce_messages,
                 tools=None,
@@ -236,67 +236,69 @@ def execute_check(
         }
     )
 
-    start_time = time.time()
     try:
-        response = _execute_ai_check(check, ai, trace_span=trace_span)
-        trace_span.log(
-            metrics={
-                name: value
-                for name, value in (
-                    ("prompt_tokens", response.prompt_tokens),
-                    ("completion_tokens", response.completion_tokens),
-                    ("total_tokens", response.total_tokens),
-                    ("total_cost", response.total_cost),
+        start_time = time.time()
+        try:
+            response = _execute_ai_check(check, ai, trace_span=trace_span)
+            trace_span.log(
+                metrics={
+                    name: value
+                    for name, value in (
+                        ("prompt_tokens", response.prompt_tokens),
+                        ("completion_tokens", response.completion_tokens),
+                        ("total_tokens", response.total_tokens),
+                        ("total_cost", response.total_cost),
+                    )
+                    if value is not None
+                }
+            )
+            if recorder_state is not None:
+                # Fire the usage recorder. response IS-A LLMResult (RequestStats
+                # subclass) so cost/token fields come straight off it.
+                record_from_llm_result(recorder_state, response)
+            check_response = _parse_check_response(response)
+            if verbose and console:
+                status_str = "PASS" if check_response.passed else "FAIL"
+                console.print(f"    Result: {status_str}")
+                console.print(f"    Rationale: {check_response.rationale}")
+
+            duration = time.time() - start_time
+
+            if check_response.passed:
+                result = CheckResult(
+                    check_name=check.name,
+                    status=CheckStatus.PASS,
+                    message=f"Check passed. {check_response.rationale}",
+                    query=check.query,
+                    duration=duration,
+                    rationale=check_response.rationale,
                 )
-                if value is not None
-            }
-        )
-        if recorder_state is not None:
-            # Fire the usage recorder. response IS-A LLMResult (RequestStats
-            # subclass) so cost/token fields come straight off it.
-            record_from_llm_result(recorder_state, response)
-        check_response = _parse_check_response(response)
-        if verbose and console:
-            status_str = "PASS" if check_response.passed else "FAIL"
-            console.print(f"    Result: {status_str}")
-            console.print(f"    Rationale: {check_response.rationale}")
+            else:
+                result = CheckResult(
+                    check_name=check.name,
+                    status=CheckStatus.FAIL,
+                    message=f"Check failed. {check_response.rationale}",
+                    query=check.query,
+                    duration=duration,
+                    rationale=check_response.rationale,
+                )
 
-        duration = time.time() - start_time
-
-        if check_response.passed:
+        except Exception as e:
+            if recorder_state is not None:
+                record_error(recorder_state, e)
+            duration = time.time() - start_time
             result = CheckResult(
                 check_name=check.name,
-                status=CheckStatus.PASS,
-                message=f"Check passed. {check_response.rationale}",
+                status=CheckStatus.ERROR,
+                message=f"Check errored: {str(e)}",
                 query=check.query,
                 duration=duration,
-                rationale=check_response.rationale,
-            )
-        else:
-            result = CheckResult(
-                check_name=check.name,
-                status=CheckStatus.FAIL,
-                message=f"Check failed. {check_response.rationale}",
-                query=check.query,
-                duration=duration,
-                rationale=check_response.rationale,
+                error=str(e),
             )
 
-    except Exception as e:
-        if recorder_state is not None:
-            record_error(recorder_state, e)
-        duration = time.time() - start_time
-        result = CheckResult(
-            check_name=check.name,
-            status=CheckStatus.ERROR,
-            message=f"Check errored: {str(e)}",
-            query=check.query,
-            duration=duration,
-            error=str(e),
-        )
-
-    trace_span.log(metadata={"holmesgpt.health_check.status": result.status.value})
-    trace_span.end()
+        trace_span.log(metadata={"holmesgpt.health_check.status": result.status.value})
+    finally:
+        trace_span.end()
 
     if console:
         status_color = CHECK_STATUS_COLOR[result.status]

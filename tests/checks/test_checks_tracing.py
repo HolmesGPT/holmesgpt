@@ -145,3 +145,15 @@ def test_two_phase_check_traces_both_phases_under_root(in_memory_exporter, monke
     assert received_spans[0]._span.get_span_context().span_id == root.context.span_id
     assert chat.parent.span_id == root.context.span_id
     assert completion_span_ids == [chat.context.span_id]
+
+
+def test_execute_check_ends_span_on_keyboard_interrupt(in_memory_exporter, monkeypatch):
+    _use_tracer(monkeypatch, FakeOTelTracer())
+    ai = _make_ai()
+    ai.call.side_effect = KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        execute_check(_check(), ai)
+
+    spans = in_memory_exporter.get_finished_spans()
+    assert [s.name for s in spans] == ["holmesgpt.health_check"]

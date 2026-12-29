@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from holmes.main import app
 from holmes.core.tool_calling_llm import LLMResult
+from holmes.core.tracing import DummyTracer, TracingFactory
 
 
 runner = CliRunner()
@@ -111,3 +112,39 @@ def test_checks_cli_inline_check(mock_create_toolcalling_llm):
 
     # Verify LLM was called
     mock_ai.call.assert_called_once()
+
+
+@patch("holmes.config.Config.create_toolcalling_llm")
+def test_checks_cli_initializes_tracer(mock_create_toolcalling_llm, monkeypatch):
+    """The checks CLI initializes the configured tracer before running checks."""
+    mock_ai = MagicMock()
+    mock_ai.llm.model = "gpt-4"
+    mock_ai.call.return_value = LLMResult(
+        result=json.dumps({"passed": True, "rationale": "All pods are healthy."}),
+        tool_calls=[],
+    )
+    mock_create_toolcalling_llm.return_value = mock_ai
+
+    monkeypatch.delenv("HOLMES_TRACE_BACKEND", raising=False)
+    created = {}
+
+    def fake_create_tracer(trace_type=None, project=None):
+        created["trace_type"] = trace_type
+        created["project"] = project
+        return DummyTracer()
+
+    monkeypatch.setattr(TracingFactory, "create_tracer", fake_create_tracer)
+    result = runner.invoke(
+        app,
+        [
+            "checks",
+            "run",
+            "-c",
+            "Are all pods healthy in the cluster?",
+            "--mode",
+            "monitor",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert created == {"trace_type": None, "project": "HolmesGPT-CLI"}

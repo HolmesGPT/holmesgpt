@@ -518,6 +518,22 @@ class TestTracingFactoryOTel:
             assert isinstance(tracer, DummyTracer)
 
 
+class TestTracingFactoryBraintrust:
+    """TracingFactory Braintrust registration."""
+
+    def test_factory_registers_braintrust_as_active_tracer(self, monkeypatch):
+        pytest.importorskip("braintrust")
+        from holmes.core.tracing import BraintrustTracer
+
+        monkeypatch.setenv("BRAINTRUST_API_KEY", "test-key")
+        monkeypatch.setattr(TracingFactory, "_active_tracer", None)
+
+        tracer = TracingFactory.create_tracer("braintrust")
+
+        assert isinstance(tracer, BraintrustTracer)
+        assert TracingFactory.get_active_tracer() is tracer
+
+
 class TestOTLPProtocolSelection:
     
     def test_grpc_exporters_by_default(self):
