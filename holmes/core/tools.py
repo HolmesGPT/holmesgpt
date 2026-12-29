@@ -28,7 +28,7 @@ from typing import (
 )
 
 from jinja2 import Template
-from jinja2.exceptions import SecurityError
+from jinja2.exceptions import SecurityError, UndefinedError
 from jinja2.sandbox import SandboxedEnvironment
 
 from holmes.core.json_schema_coerce import coerce_params
@@ -199,7 +199,7 @@ def reject_shell_metacharacters(value: str, source: str) -> str:
 
 
 class _ShellSafeOnReadDict(Mapping[str, Any]):
-    """Checks values only when read, so unused headers (`Accept: */*`) pass."""
+    """Check only values read by a template, including nested config values."""
 
     def __init__(self, data: Mapping[str, Any], label: str):
         self._data = {k.lower(): (k, v) for k, v in data.items()}
@@ -207,8 +207,15 @@ class _ShellSafeOnReadDict(Mapping[str, Any]):
 
     def __getitem__(self, key: str) -> Any:
         value = self._data[key.lower()][1]
+        return self._checked_value(value, f"{self._label} {key!r}")
+
+    def _checked_value(self, value: Any, source: str) -> Any:
         if isinstance(value, str):
-            reject_shell_metacharacters(value, f"{self._label} {key!r}")
+            return reject_shell_metacharacters(value, source)
+        if isinstance(value, Mapping) and not isinstance(value, _ShellSafeOnReadDict):
+            return _ShellSafeOnReadDict(value, source)
+        if isinstance(value, list):
+            return [self._checked_value(item, source) for item in value]
         return value
 
     def __contains__(self, key: object) -> bool:
@@ -226,6 +233,7 @@ class _ShellSafeOnReadDict(Mapping[str, Any]):
 
 # Blocks `_`-prefixed attributes, so a template can't read `_data` unchecked.
 _TEMPLATE_SANDBOX = SandboxedEnvironment()
+_YAML_RUNTIME_VARIABLES = frozenset({"env", "request_context", "config"})
 
 
 class PrerequisiteCacheMode(str, Enum):
@@ -616,6 +624,7 @@ class Tool(ABC, BaseModel):
 class YAMLTool(Tool, BaseModel):
     command: Optional[str] = None
     script: Optional[str] = None
+    _toolset: Optional["Toolset"] = PrivateAttr(default=None)
 
     def __init__(self, **data):
         super().__init__(**data)
@@ -637,17 +646,18 @@ class YAMLTool(Tool, BaseModel):
         #    if param not in self.parameters:
         #        self.parameters[param] = ToolParameter()
         for param in inferred_params:
-            if param not in self.parameters:
+            if param not in _YAML_RUNTIME_VARIABLES and param not in self.parameters:
                 self.parameters[param] = ToolParameter()
 
     def get_parameterized_one_liner(self, params) -> str:
-        params = sanitize_params(params)
-        if self.user_description:
-            template = Template(self.user_description)
-        else:
-            cmd_or_script = self.command or self.script
-            template = Template(cmd_or_script)  # type: ignore
-        return template.render(params)
+        # Display only model arguments, never runtime credentials or stale values.
+        params = {k: v for k, v in params.items() if k not in _YAML_RUNTIME_VARIABLES}
+        template = Template(self.user_description or self.command or self.script or "")
+        try:
+            return template.render(sanitize_params(params))
+        except UndefinedError:
+            # Nested lookups on omitted runtime variables cannot be rendered.
+            return self.name
 
     def _build_context(
         self, params: dict, request_context: Optional[Dict[str, Any]] = None
@@ -655,6 +665,10 @@ class YAMLTool(Tool, BaseModel):
         params = sanitize_params(params)
         context: Dict[str, Any] = {**params}
         context["env"] = os.environ
+        config = self._toolset.config if self._toolset is not None else None
+        context["config"] = _ShellSafeOnReadDict(
+            config if isinstance(config, Mapping) else {}, "config"
+        )
         # request_context (propagated HTTP headers, user_id, ...) is attacker
         # controlled and reaches the same /bin/bash sink as tool params, but
         # unlike params it is never something the tool author designed for.
@@ -927,6 +941,20 @@ class Toolset(BaseModel):
     # accepted values. Toolsets that don't support variants ignore this field.
     subtype: Optional[str] = None
 
+    def model_post_init(self, __context: Any) -> None:
+        self._bind_yaml_tools()
+
+    def _bind_yaml_tools(self) -> None:
+        # Read config from the owner at invocation time, including after overrides.
+        for index, tool in enumerate(self.tools or []):
+            if not isinstance(tool, YAMLTool):
+                continue
+            if tool._toolset is not None and tool._toolset is not self:
+                # A tool reused by another toolset must keep its original config.
+                tool = tool.model_copy()
+                self.tools[index] = tool
+            tool._toolset = self
+
     def override_with(self, override: "Toolset") -> None:
         """
         Overrides the current attributes with values from the Toolset loaded from custom config
@@ -940,6 +968,10 @@ class Toolset(BaseModel):
                 continue
             value = getattr(override, field)
             if value in (None, [], {}, ""):
+                continue
+            if field == "tools":
+                self.tools = list(value)
+                self._bind_yaml_tools()
                 continue
             setattr(self, field, value)
             if field == "expose_remotely":
