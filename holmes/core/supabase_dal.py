@@ -696,6 +696,7 @@ class SupabaseDal:
         subject_name: Optional[str] = None,
         runbook_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        enabled_only: bool = False,
     ) -> List[Dict]:
         return self._call_store(
             "holmes_runbooks_v1",
@@ -703,6 +704,7 @@ class SupabaseDal:
             _subject_name=subject_name,
             _runbook_id=runbook_id,
             _user_id=user_id,
+            _enabled_only=enabled_only,
         ) or []
 
     def get_issue_data(self, issue_id: Optional[str]) -> Optional[Dict]:
@@ -759,7 +761,7 @@ class SupabaseDal:
             return None
 
         try:
-            rows = [row for row in self._runbooks("RunbookCatalog") if row.get("enabled")]
+            rows = self._runbooks("RunbookCatalog", enabled_only=True)
             if not rows:
                 return None
 
@@ -804,11 +806,7 @@ class SupabaseDal:
         # Both catalog reads already skip disabled skills, so one was never offered to
         # the model -- but its body stayed fetchable by id. NULL counts as disabled,
         # matching what both catalogs do today.
-        rows = [
-            row
-            for row in self._runbooks("RunbookCatalog", runbook_id=skill_id)
-            if row.get("enabled")
-        ]
+        rows = self._runbooks("RunbookCatalog", runbook_id=skill_id, enabled_only=True)
         if len(rows) != 1:
             return None
 
@@ -948,13 +946,12 @@ class SupabaseDal:
             return None
 
         try:
-            rows = [
-                row
-                for row in self._runbooks(
-                    PERSONAL_RUNBOOK_CATALOG, runbook_id=skill_id, user_id=user_id
-                )
-                if row.get("enabled")
-            ]
+            rows = self._runbooks(
+                PERSONAL_RUNBOOK_CATALOG,
+                runbook_id=skill_id,
+                user_id=user_id,
+                enabled_only=True,
+            )
             if not rows:
                 return None
 

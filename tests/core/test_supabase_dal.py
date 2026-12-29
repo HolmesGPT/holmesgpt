@@ -425,7 +425,18 @@ class TestPersonalSkills:
 
         skills_dal.get_personal_skill_catalog("end-user-1")
 
-        assert skills_dal.client.table.return_value.select.call_args[0][0] == "*"
+        selected = {
+            col.strip()
+            for col in skills_dal.client.table.return_value.select.call_args[0][0].split(",")
+        }
+        assert {
+            "runbook_id",
+            "subject_name",
+            "symptoms",
+            "alerts",
+            "clusters",
+            "enabled",
+        } <= selected
 
     def test_alert_only_skill_survives_the_catalog_read(self, skills_dal):
         """Scoped by `alerts` INSTEAD of symptoms -- the UI validates "either"."""
@@ -617,6 +628,7 @@ class TestPersonalSkills:
             "user_id": "end-user-1",
             "runbook_id": "uuid-1",
             "subject_type": "PersonalRunbookCatalog",
+            "enabled": True,
         }
 
     def test_content_normalizes_instructions_list(self, skills_dal):
@@ -653,10 +665,20 @@ class TestPersonalSkills:
         but the body stayed retrievable for anyone holding the id, which matters more now
         that the tool description no longer constrains what ids the model may pass.
 
+        Asserted on the FILTER, not the response: the stub returns whatever row it is given
+        regardless of the query, so a missing filter is invisible in the returned data.
         """
-        _stub_personal_query(skills_dal, data=[self._row(enabled=False)])
+        q = _stub_personal_query(skills_dal, data=[self._row()])
 
-        assert skills_dal.get_personal_skill_content("uuid-1", "end-user-1") is None
+        skills_dal.get_personal_skill_content("uuid-1", "end-user-1")
+
+        assert _eq_filters(q) == {
+            "account_id": "acct-1",
+            "user_id": "end-user-1",
+            "runbook_id": "uuid-1",
+            "subject_type": "PersonalRunbookCatalog",
+            "enabled": True,
+        }
 
     def test_content_missing_returns_none(self, skills_dal):
         _stub_personal_query(skills_dal, data=[])
@@ -929,9 +951,11 @@ class TestGlobalSkillCatalog:
     def test_content_read_excludes_disabled_skills(self, skills_dal):
         """Same hole as the personal content read, and this one did not even select
         `enabled`. NULL counts as disabled here, matching both catalog reads."""
-        self._rows(skills_dal, [self._row(enabled=None)])
+        q = self._rows(skills_dal, [self._row()])
 
-        assert skills_dal.get_skill_content("uuid-1") is None
+        skills_dal.get_skill_content("uuid-1")
+
+        assert _eq_filters(q)["enabled"] is True
 
 
 class TestGetHolmesStatusMetadata:

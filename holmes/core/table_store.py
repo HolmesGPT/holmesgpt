@@ -66,14 +66,16 @@ class TableStore:
         _subject_name: Optional[str],
         _runbook_id: Optional[str],
         _user_id: Optional[str],
+        _enabled_only: bool,
     ) -> List[Dict]:
         return self._rows(
             RUNBOOKS_TABLE,
-            "*",
+            "runbook_id, subject_name, symptoms, alerts, clusters, enabled, runbook",
             subject_type=_subject_type,
             subject_name=_subject_name,
             runbook_id=_runbook_id,
             user_id=_user_id,
+            enabled=_enabled_only or None,
         )
 
     def holmes_account_settings_v1(self) -> Dict:
