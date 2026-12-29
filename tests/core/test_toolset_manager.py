@@ -567,6 +567,29 @@ def test_cached_start_defers_checks_of_toolsets_with_tools(tmp_path):
     check.assert_not_called()
 
 
+def test_cached_start_defers_checks_of_yaml_toolsets_without_tools(tmp_path):
+    """A YAML toolset has no tools to build, so its check stays deferred."""
+    status_path = tmp_path / "toolsets_status.json"
+    check = MagicMock(return_value=(True, ""))
+
+    def load() -> set:
+        toolset = YAMLToolset(
+            name="empty",
+            description="empty",
+            enabled=True,
+            tags=[ToolsetTag.CORE],
+            tools=[],
+            prerequisites=[CallablePrerequisite(callable=check)],
+        )
+        return _load_console_tools({}, status_path, [toolset])
+
+    assert load() == set()
+    assert check.called
+    check.reset_mock()
+    assert load() == set()
+    check.assert_not_called()
+
+
 # ---- Tests for Toolset.override_with ----------------------------------------
 
 
