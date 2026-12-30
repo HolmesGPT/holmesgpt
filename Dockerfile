@@ -11,7 +11,6 @@ ARG SETUPTOOLS_MIN_VERSION=80.0.0
 
 # Build stage
 FROM python:3.11-alpine AS builder
-ENV PATH="/root/.local/bin/:$PATH"
 
 # build-base/*-dev: source builds for deps without musllinux wheels (confluent-kafka, etc.).
 # librdkafka-dev from edge: confluent-kafka 2.14.0 needs librdkafka >= 2.14.0; Alpine 3.23 ships 2.12.1.
