@@ -20,9 +20,9 @@ check-wait:
 	left = tomllib.loads(re.sub(os.environ["EXCEPTION_LINE"], "", s))["tool"]["uv"].get("exclude-newer-package"); \
 	assert not left and all(v <= latest for v in uv.get("exclude-newer-package", {}).values()), "write each exception on its own line as \"<package>\" = \"YYYY-MM-DDT00:00:00Z\", dated no later than tomorrow"'
 
-# First deletes each exception dated 7 days ago or earlier.
+# First deletes each exception the wait has passed.
 update-deps:
-	$(PYTHON_311) -c 'import os, re, datetime as d; p = "pyproject.toml"; old = str(d.datetime.now(d.timezone.utc).date() - d.timedelta(7)); s = open(p, encoding="utf-8").read(); open(p, "w", encoding="utf-8").write(re.sub(os.environ["EXCEPTION_LINE"], lambda m: "" if m[1] <= old else m[0], s))'
+	$(PYTHON_311) -c 'import os, re, tomllib, datetime as d; p = "pyproject.toml"; s = open(p, encoding="utf-8").read(); days = int(tomllib.loads(s)["tool"]["uv"]["exclude-newer"].removesuffix(" days")); old = str(d.datetime.now(d.timezone.utc).date() - d.timedelta(days)); open(p, "w", encoding="utf-8").write(re.sub(os.environ["EXCEPTION_LINE"], lambda m: "" if m[1] <= old else m[0], s))'
 	$(PINNED_UV) lock --upgrade
 
 test-llm-ask-holmes:
