@@ -13,12 +13,16 @@ check:
 # its date, and CI's check-wait accepts no other form.
 export EXCEPTION_LINE := (?m)^"[\w.-]+" *= *"(\d{4}-\d\d-\d\d)T00:00:00Z".*\n
 
-# Fails on a wait under 7 days, or on an exception that is not such a line dated no later than tomorrow.
+# Fails on a wait under 7 days, on an exception that is not such a line dated no later than tomorrow, or on either
+# setting anywhere else, since uv also reads them from [tool.uv.pip] and index entries, over the ones in [tool.uv].
 check-wait:
-	$(PYTHON_311) -c 'import os, re, tomllib, datetime as d; s = open("pyproject.toml", encoding="utf-8").read(); uv = tomllib.loads(s)["tool"]["uv"]; latest = f"{d.datetime.now(d.timezone.utc).date() + d.timedelta(1)}T00:00:00Z"; \
+	$(PYTHON_311) -c 'import os, re, tomllib, datetime as d; s = open("pyproject.toml", encoding="utf-8").read(); doc = tomllib.loads(s); uv = doc["tool"]["uv"]; latest = f"{d.datetime.now(d.timezone.utc).date() + d.timedelta(1)}T00:00:00Z"; \
 	assert int(uv["exclude-newer"].removesuffix(" days")) >= 7, "set exclude-newer to 7 days or more"; \
 	left = tomllib.loads(re.sub(os.environ["EXCEPTION_LINE"], "", s))["tool"]["uv"].get("exclude-newer-package"); \
-	assert not left and all(v <= latest for v in uv.get("exclude-newer-package", {}).values()), "write each exception on its own line as \"<package>\" = \"YYYY-MM-DDT00:00:00Z\", dated no later than tomorrow"'
+	assert not left and all(v <= latest for v in uv.get("exclude-newer-package", {}).values()), "write each exception on its own line as \"<package>\" = \"YYYY-MM-DDT00:00:00Z\", dated no later than tomorrow"; \
+	find = lambda v, at: [p for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()) for p in ([f"{at}{k}"] if k in ("exclude-newer", "exclude-newer-package") else find(x, f"{at}{k}."))]; \
+	extra = [p for p in find(doc, "") if p not in ("tool.uv.exclude-newer", "tool.uv.exclude-newer-package")]; \
+	assert not extra, "set exclude-newer and exclude-newer-package only directly under [tool.uv], not at " + ", ".join(extra)'
 
 # First deletes each exception the wait has passed.
 update-deps:
