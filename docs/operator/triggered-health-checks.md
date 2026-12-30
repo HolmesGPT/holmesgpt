@@ -94,7 +94,7 @@ You can also reference the same facts inline in your `query` with these tokens:
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `enabled` | `true` | Whether the trigger is active |
+| `enabled` | `true` | Whether the trigger is active. Disabling pauses queued checks. Re-enabling resumes the queue, including overdue checks. |
 | `deploymentRollout.selector.matchLabels` | `{}` | Deployment labels that must all match. **Empty matches every Deployment in the namespace.** |
 | `delaySeconds` | `300` | How long to wait after a rollout before running the check. Default 5 minutes; `0` checks immediately; `86400` checks a day later (max 7 days). See [How long to wait](#how-long-to-wait). |
 | `cooldownSeconds` | `0` | Suppress re-firing for the same Deployment within this window. `0` disables. |

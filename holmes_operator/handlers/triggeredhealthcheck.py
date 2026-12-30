@@ -225,6 +225,9 @@ async def on_triggeredhealthcheck_timer(
         logger.warning(f"Skipping timer for invalid {namespace}/{name}: {e}")
         return
 
+    if not parsed.enabled:
+        return
+
     # Claim the due entries first so a slow spawn can't be double-processed.
     await trigger_executor.remove_pending(context.k8s_api, name, namespace, due)
 
