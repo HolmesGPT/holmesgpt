@@ -12,14 +12,17 @@ jobs:
           # Linux AMD64 - build on older Ubuntu for forward compatibility
           # See https://pyinstaller.org/en/stable/usage.html?highlight=glibc#making-gnu-linux-apps-forward-compatible
           - os: ubuntu-22.04
+            uv-checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
             platform: linux
             arch: amd64
           # macOS ARM64 (Apple Silicon) - macos-14+ runs on M1/M2
           - os: macos-15
+            uv-checksum: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
             platform: darwin
             arch: arm64
           # Windows AMD64
           - os: windows-latest
+            uv-checksum: 4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f
             platform: windows
             arch: amd64
 
@@ -40,6 +43,8 @@ jobs:
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         version: "0.14.0"
+        # SHA-256 of the uv download for this runner, set in the matrix; update with the version
+        checksum: ${{ matrix.uv-checksum }}
         python-version: '3.11'
 
     - name: Install dependencies

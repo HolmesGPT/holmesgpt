@@ -172,7 +172,8 @@ exclude-newer = "7 days"
 
 [tool.uv.exclude-newer-package]
 # To take a CVE fix sooner, add a line here for it and for every dependency that is also too new, and run
-# uv lock --upgrade-package <package>. make update-deps deletes each line once the wait above has passed its date.
+# uv lock --upgrade-package <package>. Once the wait above passes a line's date, the line holds the package to
+# versions published before that date until make update-deps deletes it.
 # <package> = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
 
 [tool.uv.build-backend]

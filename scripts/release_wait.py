@@ -1,8 +1,9 @@
 """Check the wait on new package versions in a uv config file (pyproject.toml or
 uv.toml): it is at least MIN_DAYS and set only at the top level, which every uv
-command reads, and each early exception under [exclude-newer-package] is a date no
-later than tomorrow, so it lapses. prune also deletes each exception whose date the
-wait has passed, which would otherwise hold its package at that date."""
+command reads. Each early exception under [exclude-newer-package] is a date no later
+than tomorrow. Once the wait passes that date, the line holds its package back at it
+until prune deletes the line.
+Kept identical in every repository that uses it: change all copies together."""
 
 import re
 import sys
@@ -27,19 +28,25 @@ def uv_settings(path: Path, text: str) -> dict:
         fail(path, str(error))
     if path.name == "uv.toml":
         return settings
+    if (path.parent / "uv.toml").exists():
+        fail(path, "uv reads the uv.toml beside it in place of [tool.uv]")
     return settings.get("tool", {}).get("uv", {})
 
 
 def nested_wait_key(table: dict, where: str = "") -> str | None:
-    """A wait setting in a nested table such as [pip], which uv applies to some
-    commands in place of the top-level one."""
+    """A wait setting in a nested table such as [pip], or in an array of tables such
+    as [[index]], which uv applies in place of the top-level one."""
     for key, value in table.items():
         if where and key in WAIT_KEYS:
             return where + key
-        if isinstance(value, dict) and (where or key != "exclude-newer-package"):
-            found = nested_wait_key(value, f"{where}{key}.")
-            if found:
-                return found
+        # The top-level exception table's keys are package names, not settings.
+        if not where and key == "exclude-newer-package":
+            continue
+        for nested in value if isinstance(value, list) else [value]:
+            if isinstance(nested, dict):
+                found = nested_wait_key(nested, f"{where}{key}.")
+                if found:
+                    return found
     return None
 
 
@@ -87,7 +94,7 @@ def main() -> None:
             if date > now + timedelta(days=1):
                 fail(path, f"{name}: use a date no later than tomorrow, so it lapses")
             listed.add(name)
-            if command == "prune" and date <= cutoff:
+            if date <= cutoff:
                 continue
         kept.append(line)
     if listed != set(settings.get("exclude-newer-package", {})):

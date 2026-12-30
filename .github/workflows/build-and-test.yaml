@@ -117,6 +117,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
 
       - name: Check the wait on new package versions
         run: python3 scripts/release_wait.py check pyproject.toml
@@ -147,6 +149,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
@@ -216,6 +220,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
           python-version: "3.11"
 
       - name: Install dependencies
@@ -248,6 +254,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
           python-version: "3.11"
 
       - name: Install dependencies and build
