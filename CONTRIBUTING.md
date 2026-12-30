@@ -8,11 +8,7 @@ Please make sure to read and observe our [Governance](./GOVERNANCE.md) docs.
 
 ### Prerequisites
 
-- Python `3.11` to `3.13` (Python 3.14+ is not yet supported due to a dependency limitation in prometrix)
-  - **If using Python 3.14**, you can disable the Prometheus toolset to work around the issue:
-    ```bash
-    export DISABLE_PROMETHEUS_TOOLSET=true
-    ```
+- Python `3.11` to `3.14`
 - Poetry `1.8.4` or higher
 - Git
 - An LLM API key (required to use and test HolmesGPT)
