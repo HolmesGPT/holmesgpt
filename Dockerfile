@@ -30,10 +30,9 @@ RUN apk add --no-cache \
 
 WORKDIR /
 
-# The venv, filled from uv.lock below, holds no pip, setuptools or wheel of its own.
+# "uv sync" below creates the venv, which holds no pip, setuptools or wheel of its own.
 ENV VIRTUAL_ENV=/venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
-RUN python -m venv --without-pip /venv
 
 ARG TARGETARCH
 
@@ -56,18 +55,12 @@ RUN cd /tmp && sha256sum -c helm.gz.sha256 \
     && gunzip /tmp/helm.gz && mv /tmp/helm /helm && chmod +x /helm \
     && rm -f /tmp/helm.gz.sha256
 
-# uv installs exactly what uv.lock pins. The locked versions are exported and installed by hash
-# because "uv sync" downloads from the URLs in uv.lock, which would skip PRIVATE_PACKAGE_REGISTRY.
+# uv installs exactly what uv.lock pins.
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
-ARG PRIVATE_PACKAGE_REGISTRY="none"
 ARG UV_HTTP_TIMEOUT
 # pyproject.toml: its wait also covers what is needed to build packages that have no wheel.
 COPY pyproject.toml uv.lock /
-RUN if [ "${PRIVATE_PACKAGE_REGISTRY}" != "none" ]; then \
-    export UV_DEFAULT_INDEX="${PRIVATE_PACKAGE_REGISTRY}"; \
-    fi \
-    && uv export --locked --no-dev --group otel --no-emit-project -o /tmp/requirements.txt \
-    && uv pip install --python /venv/bin/python --require-hashes --no-deps -r /tmp/requirements.txt
+RUN UV_PROJECT_ENVIRONMENT=/venv uv sync --locked --no-dev --group otel --no-install-project
 
 
 # Final stage
