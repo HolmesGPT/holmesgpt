@@ -13,7 +13,7 @@ Please make sure to read and observe our [Governance](./GOVERNANCE.md) docs.
     ```bash
     export DISABLE_PROMETHEUS_TOOLSET=true
     ```
-- Poetry `1.8.4` or higher
+- Poetry `2.4` or higher
 - Git
 - An LLM API key (required to use and test HolmesGPT)
   - HolmesGPT supports multiple providers: OpenAI, Anthropic, Azure, Google Vertex AI, and more

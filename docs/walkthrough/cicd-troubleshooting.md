@@ -17,7 +17,7 @@ Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot dep
     cd /tmp/holmesgpt
 
     # Install Poetry
-    curl -sSL https://install.python-poetry.org | python3 - --version 1.4.0
+    curl -sSL https://install.python-poetry.org | python3 - --version 2.5.3
     export PATH="$HOME/.local/bin:$PATH"
 
     # Install dependencies using Poetry
@@ -104,7 +104,7 @@ Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot dep
             cd /tmp/holmesgpt
 
             # Install Poetry
-            curl -sSL https://install.python-poetry.org | python3 - --version 1.4.0
+            curl -sSL https://install.python-poetry.org | python3 - --version 2.5.3
             export PATH="$HOME/.local/bin:$PATH"
 
             # Install dependencies using Poetry
