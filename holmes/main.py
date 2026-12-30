@@ -127,7 +127,7 @@ opt_destination: Optional[DestinationType] = typer.Option(
 opt_slack_token: Optional[str] = typer.Option(
     None,
     "--slack-token",
-    help="Slack bot token (starts with xoxb-) if --destination=slack (experimental)",
+    help="Slack bot token (xoxb-...) with the chat:write, chat:write.public and files:write scopes, if --destination=slack (experimental)",
 )
 opt_slack_channel: Optional[str] = typer.Option(
     None,
