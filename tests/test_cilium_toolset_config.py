@@ -167,16 +167,22 @@ def test_openai_schema_hides_config_and_preserves_declared_args(case):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.tool)
-def test_tool_invoke_uses_configured_timeout(case):
+@pytest.mark.parametrize(
+    ("timeout", "seconds"),
+    [(60, 60), ("60", 60), ("0060", 60), ("0", 0)],
+    ids=["integer", "quoted", "leading-zeros", "quoted-zero"],
+)
+def test_tool_invoke_uses_configured_timeout(case, timeout, seconds):
     secret = "secret-config-value"
-    toolset, tool = _load_tool(case, {"timeout": 60, "api_token": secret})
-    assert toolset.config == {"timeout": 60, "api_token": secret}
+    toolset, tool = _load_tool(case, {"timeout": timeout, "api_token": secret})
+    assert tool._build_context(dict(case.params))["config"] == {"timeout": seconds}
+    assert toolset.config == {"timeout": timeout, "api_token": secret}
 
     result, mock_run = _invoke(tool, case)
 
     assert result.status == StructuredToolResultStatus.SUCCESS
     assert result.return_code == 0
-    assert result.invocation == _expected_command(case, 60)
+    assert result.invocation == _expected_command(case, seconds)
     mock_run.assert_called_once()
     rendered_command = mock_run.call_args.args[0]
     assert secret not in rendered_command
@@ -261,16 +267,24 @@ def test_parameterized_one_liner_is_safe(case):
 
 @pytest.mark.parametrize(
     "bad_timeout",
-    ["60", True, False, -1, 1.5, None, [], {}],
-    ids=[
-        "string",
-        "true",
-        "false",
-        "negative",
-        "float",
-        "none",
-        "list",
-        "dict",
+    [
+        pytest.param(True, id="true"),
+        pytest.param(False, id="false"),
+        pytest.param(-1, id="negative"),
+        pytest.param(1.5, id="float"),
+        pytest.param(None, id="none"),
+        pytest.param([], id="list"),
+        pytest.param({}, id="dict"),
+        pytest.param("", id="empty"),
+        pytest.param("-1", id="quoted-negative"),
+        pytest.param("+60", id="plus-sign"),
+        pytest.param(" 60", id="leading-space"),
+        pytest.param("60 ", id="trailing-space"),
+        pytest.param("60\n", id="trailing-newline"),
+        pytest.param("60.0", id="quoted-float"),
+        pytest.param("6_0", id="underscore"),
+        pytest.param("\uff16\uff10", id="non-ascii-digits"),
+        pytest.param("60; echo unsafe", id="shell-command"),
     ],
 )
 def test_invalid_timeout_is_rejected_before_subprocess(bad_timeout):
@@ -391,8 +405,18 @@ def test_literal_config_timeout_text_through_yaml_keeps_ordinary_config_paramete
             "echo config.timeout user-value",
         ),
         ("# config.timeout\necho {{ config }}", "# config.timeout\necho user-value"),
+        (
+            "#} {{ config.timeout | default(30) }}\necho {{ config }}",
+            "#} 30\necho user-value",
+        ),
     ],
-    ids=["literal-text", "jinja-comment", "jinja-string", "shell-comment"],
+    ids=[
+        "literal-text",
+        "jinja-comment",
+        "jinja-string",
+        "shell-comment",
+        "shell-comment-with-literal-closer",
+    ],
 )
 def test_config_timeout_in_non_expression_context_does_not_bind_runtime_config(
     command, expected_invocation
@@ -700,12 +724,23 @@ def test_override_without_timeout_replaces_config_and_uses_template_fallback(cas
             "{# note\n#}timeout {{ config.timeout | default(30) }} echo ok",
             "timeout 60 echo ok",
         ),
+        (
+            "{# note\n# x #}timeout {{ config.timeout | default(30) }} echo ok",
+            "timeout 60 echo ok",
+        ),
+        (
+            "\x0b# note\ntimeout {{ config.timeout | default(30) }} echo ok",
+            "# note\ntimeout 60 echo ok",
+        ),
     ],
-    ids=["closer-on-own-line", "expression-after-closer"],
+    ids=[
+        "closer-on-own-line",
+        "expression-after-closer",
+        "comment-text-before-closer",
+        "vertical-tab-is-not-a-jinja-newline",
+    ],
 )
-def test_multiline_jinja_comment_preserves_runtime_timeout(
-    tmp_path, command, expected_invocation
-):
+def test_comments_preserve_runtime_timeout(tmp_path, command, expected_invocation):
     toolset = _load_custom_toolset(
         tmp_path,
         "custom/multiline-jinja-comment",
@@ -735,3 +770,17 @@ def test_multiline_jinja_comment_preserves_runtime_timeout(
     assert result.status == StructuredToolResultStatus.SUCCESS
     assert result.invocation.strip() == expected_invocation
     mock_run.assert_called_once()
+
+
+def test_parameter_inference_keeps_arguments_after_jinja_comment():
+    tool = YAMLTool(
+        name="commented_tool",
+        description="uses a parameter after a multiline Jinja comment",
+        command=(
+            "{# {{ ignored }}\n"
+            "# x #}timeout {{ config.timeout | default(30) }} echo {{ target }}\n"
+            "# {{ also_ignored }}"
+        ),
+    )
+
+    assert set(tool.parameters) == {"target"}

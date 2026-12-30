@@ -228,6 +228,28 @@ class _ShellSafeOnReadDict(Mapping[str, Any]):
 _TEMPLATE_SANDBOX = SandboxedEnvironment()
 
 
+def _executable_template_lines(template: str) -> list[str]:
+    """Hide comments for static analysis while retaining Jinja's line numbers."""
+    # str.splitlines() counts extra characters, such as vertical tabs, as newlines.
+    lines = re.split(r"\r\n?|\n", template)
+    if "{#" in template:
+        # A leading '#' can belong to a multiline Jinja comment whose closing
+        # line also contains a command. Only the lexer knows the actual spans.
+        visible = [""] * len(lines)
+        try:
+            for lineno, kind, value in _TEMPLATE_SANDBOX.lex(template):
+                if kind in {"comment_begin", "comment", "comment_end"}:
+                    continue
+                for index, part in enumerate(value.split("\n"), lineno - 1):
+                    visible[index] += part
+        except TemplateSyntaxError:
+            # Leave syntax errors for the normal render path.
+            pass
+        else:
+            lines = visible
+    return ["" if line.lstrip().startswith("#") else line for line in lines]
+
+
 # Narrow allowlist for the only toolset config value exposed to YAML tool
 # templates.  Other toolset config fields (credentials, tokens, ...) must
 # never be copied into the Jinja render context.
@@ -242,18 +264,14 @@ def _template_reads_config_timeout(template: str) -> bool:
         parsed = _TEMPLATE_SANDBOX.parse(template)
     except TemplateSyntaxError:
         return False
-    lines = template.splitlines()
-
-    def is_shell_comment_line(lineno: int) -> bool:
-        stripped = lines[lineno - 1].lstrip()
-        return stripped.startswith("#") and not stripped.startswith("#}")
+    lines = _executable_template_lines(template)
 
     return any(
         isinstance(node, nodes.Getattr)
         and node.attr == "timeout"
         and isinstance(node.node, nodes.Name)
         and node.node.name == "config"
-        and not is_shell_comment_line(node.lineno)
+        and bool(lines[node.lineno - 1])
         for node in parsed.find_all(nodes.Getattr)
     )
 
@@ -273,10 +291,9 @@ def _template_references_config(template: str) -> bool:
 def _extract_toolset_timeout(config: Any) -> Optional[int]:
     """Return a validated timeout from a toolset config mapping, if present.
 
-    Only the integer ``timeout`` field is allowed through to YAML templates;
-    all other keys are deliberately ignored, and malformed timeout values are
-    rejected before they can reach a shell command. Zero is passed through
-    because GNU ``timeout 0`` disables the timeout; negative values are invalid.
+    Accept non-negative integers and strings of ASCII digits. Only the
+    normalized integer is exposed to templates. Zero is passed through
+    because GNU ``timeout 0`` disables the timeout.
     """
     if config is None:
         return None
@@ -287,9 +304,12 @@ def _extract_toolset_timeout(config: Any) -> Optional[int]:
     if "timeout" not in config:
         return None
     value = config["timeout"]
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+", value):
+        value = int(value, 10)
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(
-            "Toolset config 'timeout' must be an integer number of seconds"
+            "Toolset config 'timeout' must be an integer number of seconds "
+            "or a string of ASCII digits"
         )
     if value < 0:
         raise ValueError(
@@ -720,8 +740,9 @@ class YAMLTool(Tool, BaseModel):
     def __infer_parameters(self):
         # Find parameters that appear inside self.command or self.script but weren't declared in parameters
         template = self._get_executable_template()
-        # Shell comments may mention {{ placeholders }} in prose; those are not parameters
-        executable_template = re.sub(r"^\s*#.*$", "", template, flags=re.MULTILINE)
+        if not template:
+            return
+        executable_template = "\n".join(_executable_template_lines(template))
         inferred_params = re.findall(
             r"\{\{\s*([\w]+)[\.\|]?.*?\s*\}\}", executable_template
         )
