@@ -170,10 +170,10 @@ binary = [
 # Resolve only versions released at least 7 days ago.
 exclude-newer = "7 days"
 
+[tool.uv.exclude-newer-package]
 # To take a CVE fix sooner, add a line here for it and for every dependency that is also too new, and run
 # uv lock --upgrade-package <package>. make update-deps deletes each line once the wait above has passed its date.
 # <package> = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
-[tool.uv.exclude-newer-package]
 
 [tool.uv.build-backend]
 module-name = ["holmes"]

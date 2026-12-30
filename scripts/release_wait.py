@@ -1,20 +1,22 @@
 """Check the wait on new package versions in a uv config file (pyproject.toml or
-uv.toml): it is at least MIN_DAYS, and each early exception under
-[exclude-newer-package] is a date no later than tomorrow, so it lapses. prune also
-deletes each exception whose date the wait has passed, which would otherwise hold its
-package at that date."""
+uv.toml): it is at least MIN_DAYS and set only at the top level, which every uv
+command reads, and each early exception under [exclude-newer-package] is a date no
+later than tomorrow, so it lapses. prune also deletes each exception whose date the
+wait has passed, which would otherwise hold its package at that date."""
 
 import re
 import sys
 import tomllib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NoReturn
 
 MIN_DAYS = 7
+WAIT_KEYS = ("exclude-newer", "exclude-newer-package")
 USAGE = "usage: release_wait.py check|prune pyproject.toml|uv.toml"
 
 
-def fail(path: Path, message: str) -> None:
+def fail(path: Path, message: str) -> NoReturn:
     raise SystemExit(f"{path}: {message}")
 
 
@@ -28,6 +30,19 @@ def uv_settings(path: Path, text: str) -> dict:
     return settings.get("tool", {}).get("uv", {})
 
 
+def nested_wait_key(table: dict, where: str = "") -> str | None:
+    """A wait setting in a nested table such as [pip], which uv applies to some
+    commands in place of the top-level one."""
+    for key, value in table.items():
+        if where and key in WAIT_KEYS:
+            return where + key
+        if isinstance(value, dict) and (where or key != "exclude-newer-package"):
+            found = nested_wait_key(value, f"{where}{key}.")
+            if found:
+                return found
+    return None
+
+
 def exception(line: str) -> tuple[str, datetime | None]:
     try:
         [(name, value)] = tomllib.loads(line).items()
@@ -38,6 +53,9 @@ def exception(line: str) -> tuple[str, datetime | None]:
 
 
 def wait_days(path: Path, settings: dict, prefix: str) -> int:
+    nested = nested_wait_key(settings)
+    if nested:
+        fail(path, f"set {prefix}{nested} at the top level, which every command reads")
     wait = re.fullmatch(r"(\d+) days?", str(settings.get("exclude-newer")))
     if wait is None or int(wait[1]) < MIN_DAYS:
         fail(path, f'set {prefix}exclude-newer to "<N> days", N >= {MIN_DAYS}')
@@ -61,13 +79,13 @@ def main() -> None:
     for line in text.splitlines(keepends=True):
         stripped = line.strip()
         if stripped.startswith("["):
-            in_table = stripped == table
+            in_table = stripped.split("#", 1)[0].strip() == table
         elif in_table and stripped and not stripped.startswith("#"):
             name, date = exception(stripped)
             if date is None:
                 fail(path, form)
             if date > now + timedelta(days=1):
-                fail(path, f"{name}: date it no later than tomorrow, so it lapses")
+                fail(path, f"{name}: use a date no later than tomorrow, so it lapses")
             listed.add(name)
             if command == "prune" and date <= cutoff:
                 continue
