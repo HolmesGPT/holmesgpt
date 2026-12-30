@@ -1,21 +1,16 @@
-.PHONY: docs update-deps upgrade-package
+.PHONY: docs update-deps
 
 # Targets run this uv release through uvx, whatever uv is installed: uv before 0.9.17 cannot read a wait given in days.
 UV_VERSION := 0.14.0
 PINNED_UV := uvx uv@$(UV_VERSION)
-PRUNE_EXCEPTIONS = $(PINNED_UV) run --no-project --python '>=3.11' scripts/release_wait.py prune pyproject.toml
 
 check:
 	$(PINNED_UV) run pre-commit run -a
 
+# First deletes each exception under [tool.uv.exclude-newer-package] dated 7 days ago or earlier.
 update-deps:
-	$(PRUNE_EXCEPTIONS)
+	python3 -c 'import re, datetime as d; p = "pyproject.toml"; old = str(d.datetime.now(d.timezone.utc).date() - d.timedelta(7)); s = open(p, encoding="utf-8").read(); open(p, "w", encoding="utf-8").write(re.sub(r"(?m)^\"?[\w.-]+\"? *= *\"(\d{4}-\d\d-\d\d)T00:00:00Z\".*\n", lambda m: "" if m[1] <= old else m[0], s))'
 	$(PINNED_UV) lock --upgrade
-
-# Upgrades one package in uv.lock, such as to take a CVE fix sooner.
-upgrade-package:
-	$(PRUNE_EXCEPTIONS)
-	$(PINNED_UV) lock --upgrade-package $(PACKAGE)
 
 test-llm-ask-holmes:
 	$(PINNED_UV) run pytest tests/llm/test_ask_holmes.py -n 6 -vv

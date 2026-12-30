@@ -171,10 +171,11 @@ binary = [
 exclude-newer = "7 days"
 
 [tool.uv.exclude-newer-package]
-# To take a CVE fix sooner, add a line here for it and for every dependency that is also too new, and run
-# make upgrade-package PACKAGE=<package>. That target and make update-deps first delete each line whose date the
-# wait above has passed, which would otherwise hold its package back at that date.
-# "<package>" = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
+# To take a CVE fix before the wait is over, add a line below for the package, and for each dependency of it that
+# is also too new, dated no later than tomorrow at 00:00 UTC, with the CVE in a comment on the same line:
+# "<package>" = "<YYYY-MM-DD>T00:00:00Z"  # CVE-<year>-<number>
+# Then run: uvx uv@0.14.0 lock --upgrade-package <package>
+# make update-deps deletes each line the wait has passed, which would otherwise hold its package back at that date.
 
 [tool.uv.build-backend]
 module-name = ["holmes"]
@@ -194,8 +195,6 @@ exclude = [
     "dist/.*",
     "site/.*",
     "experimental/.*",
-    # Runs only on Python 3.11 or newer; requires-python also allows 3.10.
-    "scripts/release_wait\\.py",
 ]
 
 [tool.pytest.ini_options]
