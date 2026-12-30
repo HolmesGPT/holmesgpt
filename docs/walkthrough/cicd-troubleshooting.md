@@ -1,6 +1,6 @@
 # CI/CD Pipeline Troubleshooting
 
-HolmesGPT can be integrated into CI/CD pipelines to automatically troubleshoot deployment failures, providing instant insights when deployments fail. Optionally, you can get the AI investigation results sent directly to your Slack channel.
+HolmesGPT can be integrated into CI/CD pipelines to automatically troubleshoot deployment failures, providing instant insights when deployments fail. Optionally, you can get the AI investigation results sent directly to your Slack channel, with a Slack bot token (`xoxb-...`) that has the `chat:write`, `chat:write.public` and `files:write` scopes.
 
 ![CI/CD Failure Example](../assets/cicd-failure-example.png)
 
