@@ -64,7 +64,7 @@ apt-get update && apt-cache policy <package>
 
 ### For Python dependencies
 
-Check if a newer version fixes the CVE:
+Check if a newer version fixes the CVE (the comment under `[tool.uv.exclude-newer-package]` in `pyproject.toml` says how to take a fix before the wait is over):
 ```bash
 pip index versions <package>
 ```
@@ -116,21 +116,6 @@ For apt packages:
 ```dockerfile
 RUN apt-get install -y <package>=<fixed-version>
 ```
-
-### Strategy E: Raise a Python dependency
-
-The images install the versions `uv.lock` pins.
-
-1. In `pyproject.toml`, raise the package's minimum to the fixed version, with a comment naming the CVE. For a transitive dependency, add a `>=` line to `[project].dependencies`, or to the `dev` group when only that pulls it in. If the fixed version needs a newer Python than `requires-python` allows at the low end, split the line with `python_full_version` markers, as the `filelock` entries do.
-2. Update the lockfile:
-   ```bash
-   uvx uv@0.14.0 lock --upgrade-package <package>
-   ```
-3. If uv says the fixed version was filtered by `exclude-newer`, follow the comment under `[tool.uv.exclude-newer-package]` in `pyproject.toml`.
-4. Verify:
-   ```bash
-   uvx uv@0.14.0 lock --check
-   ```
 
 ## Step 4: Build the Docker Image
 
