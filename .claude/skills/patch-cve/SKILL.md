@@ -124,14 +124,14 @@ The images install the versions `uv.lock` pins (uv 0.9.17 or higher to update it
 1. In `pyproject.toml`, raise the package's minimum to the fixed version, with a comment naming the CVE. For a transitive dependency, add a `>=` line to `[project].dependencies`, or to the `dev` group when only that pulls it in. If the fixed version needs a newer Python than `requires-python` allows at the low end, split the line with `python_full_version` markers, as the `filelock` entries do.
 2. Update the lockfile:
    ```bash
-   uv lock --upgrade-package <package>
+   make upgrade-package PACKAGE=<package>
    ```
 3. uv resolves only versions released at least 7 days ago. If the fixed version is newer than that, uv says it was filtered by `exclude-newer`. Add a line for it, and for every dependency of it that is also too new, under `[tool.uv.exclude-newer-package]`, then run the command again:
    ```toml
    [tool.uv.exclude-newer-package]
    <package> = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
    ```
-   `make update-deps` deletes each line once the wait has passed its date.
+   `make upgrade-package` and `make update-deps` first delete each line whose date the wait has passed.
 4. Verify:
    ```bash
    uv lock --check

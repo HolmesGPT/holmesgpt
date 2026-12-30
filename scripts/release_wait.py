@@ -1,9 +1,9 @@
 """Check the wait on new package versions in a uv config file (pyproject.toml or
 uv.toml): it is at least MIN_DAYS and set only at the top level, which every uv
-command reads. Each early exception under [exclude-newer-package] is a date no later
-than tomorrow. Once the wait passes that date, the line holds its package back at it
-until prune deletes the line.
-Kept identical in every repository that uses it: change all copies together."""
+command reads, and each early exception under [exclude-newer-package] is dated no
+later than tomorrow. prune deletes each exception the wait has passed, which would
+otherwise hold its package back at its date. Kept identical in every repository that
+uses it: change all copies together."""
 
 import re
 import sys
@@ -92,7 +92,7 @@ def main() -> None:
             if date is None:
                 fail(path, form)
             if date > now + timedelta(days=1):
-                fail(path, f"{name}: use a date no later than tomorrow, so it lapses")
+                fail(path, f"{name}: use a date no later than tomorrow")
             listed.add(name)
             if date <= cutoff:
                 continue
