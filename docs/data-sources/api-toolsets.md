@@ -18,7 +18,7 @@ HTTP connectors are configured using `type: http` in your toolsets configuration
 
 ### Basic Structure
 
-```yaml
+```yaml-toolset-config
 toolsets:
   confluence-api:
     type: http
@@ -28,7 +28,7 @@ toolsets:
         - hosts:
             - "*.atlassian.net"
           paths: ["*"]
-          methods: ["GET", "PUT", "POST", "DELETE"]
+          methods: ["GET"]
           auth:
             type: basic
             username: "{{ env.CONFLUENCE_USER }}"
@@ -45,6 +45,11 @@ toolsets:
 
       To get parent page information, use the expand parameter: `?expand=ancestors`
       The ancestors array will contain the parent page details.
+---
+secret:
+  - --from-literal=CONFLUENCE_USER="your-email@example.com"
+  - --from-literal=CONFLUENCE_API_KEY="your-api-token"
+  - --from-literal=CONFLUENCE_BASE_URL="https://yourcompany.atlassian.net"
 ```
 
 ## Key Features
@@ -124,7 +129,9 @@ password: "{{ env.CONFLUENCE_API_KEY }}"
 
 This example shows how to use an HTTP connector with Atlassian Confluence to search pages and retrieve content.
 
-```yaml-toolset-config
+In Kubernetes, this reuses the `holmes-api-toolsets` secret created in the [Basic Structure](#basic-structure) section above.
+
+```yaml-toolset-config {reuse}
 toolsets:
   confluence-api:
     type: http
@@ -134,7 +141,7 @@ toolsets:
         - hosts:
             - "*.atlassian.net"
           paths: ["*"]
-          methods: ["GET", "PUT", "POST", "DELETE"]
+          methods: ["GET"]
           auth:
             type: basic
             username: "{{ env.CONFLUENCE_USER }}"
@@ -152,10 +159,6 @@ toolsets:
       To get parent page information, use the expand parameter: `?expand=ancestors`
       The ancestors array will contain the parent page details.
 ---
-secret:
-  - --from-literal=CONFLUENCE_USER="your-email@example.com"
-  - --from-literal=CONFLUENCE_API_KEY="your-api-token"
-  - --from-literal=CONFLUENCE_BASE_URL="https://yourcompany.atlassian.net"
 cli: |
   **Create toolsets.yaml:**
 
@@ -169,7 +172,7 @@ cli: |
           - hosts:
               - "*.atlassian.net"
             paths: ["*"]
-            methods: ["GET", "PUT", "POST", "DELETE"]
+            methods: ["GET"]
             auth:
               type: basic
               username: "{{ env.CONFLUENCE_USER }}"
@@ -215,7 +218,7 @@ For example:
 
 You can configure multiple instances of the same API with different credentials or endpoints:
 
-```yaml
+```yaml-toolset-config
 toolsets:
   confluence_prod:
     type: http
@@ -370,8 +373,8 @@ llm_instructions: |
 **Problem**: SSL verification failures
 
 **Solutions**:
-- Set `verify_ssl: false` for internal APIs with self-signed certificates
-- Add your CA certificate to the container's trust store
+- Trust the API's self-signed certificate or private CA with the chart's `certificate` value, or the `CERTIFICATE` environment variable in the CLI (see [`CERTIFICATE`](../reference/environment-variables.md#certificate)), which keeps verification on
+- As a last resort, set `verify_ssl: false`. Holmes then sends credentials without checking the server's identity, so a man-in-the-middle can read them. Use it only over a network you trust
 
 ### Request Timeouts
 

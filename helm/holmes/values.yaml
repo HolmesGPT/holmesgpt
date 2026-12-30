@@ -68,7 +68,7 @@ autoscaling:
   behavior: {}
 
 image: holmes:0.0.0
-registry: robustadev
+registry: us-central1-docker.pkg.dev/genuine-flight-317411/holmes
 
 sentryDSN: ""
 
@@ -387,15 +387,13 @@ mcpAddons:
   # Google Cloud Platform MCP addon - provides access to GCP services
   # Docker images and deployment scripts: https://github.com/robusta-dev/holmes-mcp-integrations/tree/master/servers/gcp
   #
-  # AUTHENTICATION:
-  # The recommended method is using a service account key file:
-  # 1. Create a service account key:
-  #    gcloud iam service-accounts keys create key.json \
-  #      --iam-account=YOUR_SA@PROJECT.iam.gserviceaccount.com
-  # 2. Create a Kubernetes secret:
-  #    kubectl create secret generic gcp-sa-key \
-  #      --from-file=key.json=key.json -n YOUR_NAMESPACE
-  # 3. Set serviceAccountKey.secretName below to "gcp-sa-key"
+  # AUTHENTICATION (all three servers use the same credentials):
+  # - On GKE, Workload Identity: bind the Kubernetes service account below to a GCP service
+  #   account and set its iam.gke.io/gcp-service-account annotation. With no key secret set,
+  #   the servers get their credentials from the GKE metadata server.
+  # - On any cluster, a service account key: a Kubernetes secret holding key.json, named in
+  #   serviceAccountKey.secretName below.
+  # Setup steps for both: https://holmesgpt.dev/latest/data-sources/builtin-toolsets/gcp/
   #
   # MULTI-PROJECT SUPPORT:
   # The gcloud MCP can query multiple GCP projects. To enable:
@@ -406,32 +404,34 @@ mcpAddons:
   gcp:
     enabled: false
 
-    # Service account key authentication (recommended)
+    # Service account key authentication (works on any cluster)
     serviceAccountKey:
       secretName: ""  # Name of K8s secret containing the service account key (e.g., "gcp-sa-key")
                      # Secret must have a key named "key.json" with the service account JSON key
 
-    # Kubernetes service account (for Workload Identity - currently not working with gcloud CLI)
+    # Kubernetes service account the MCP servers run as
     serviceAccount:
       create: true
       name: "gcp-mcp-sa"
-      annotations: {}  # Add GKE Workload Identity annotations if needed
+      annotations: {}  # For GKE Workload Identity: iam.gke.io/gcp-service-account: "GSA_NAME@PROJECT_ID.iam.gserviceaccount.com"
+
+    # With no key secret set, the network policy allows the GKE metadata server when the annotation
+    # above is set. On GKE, set this to true for Workload Identity without that annotation: IAM roles
+    # granted directly to the Kubernetes service account, or an annotated service account that this
+    # chart does not create.
+    workloadIdentity:
+      enabled: false
 
     # Container registry for GCP MCP images
     # Build images from: https://github.com/robusta-dev/holmes-mcp-integrations/tree/master/servers/gcp
     registry: "us-central1-docker.pkg.dev/genuine-flight-317411/mcp"
     imagePullPolicy: "IfNotPresent"
 
-    # Workload Identity configuration (works for observability/storage MCPs, not gcloud)
-    workloadIdentity:
-      enabled: false  # Set to true for observability/storage MCPs
-
     networkPolicy:
       enabled: true
 
     config:
       project: ""            # Optional: Holmes uses this if not asked about a specific project
-      projectNumber: ""      # GCP project number (only needed if using Workload Identity)
       region: "us-central1"  # Optional: Holmes uses this if not asked about a specific region
       namespace: ""          # MCP server installation namespace (defaults to release namespace if empty)
 
@@ -478,6 +478,10 @@ mcpAddons:
       gcloud: ""
       observability: ""
       storage: ""
+
+    nodeSelector: {}  # On GKE Standard with Workload Identity: iam.gke.io/gke-metadata-server-enabled: "true"
+    tolerations: []
+    affinity: {}
 
   # Azure MCP Server Configuration
   azure:
@@ -535,7 +539,7 @@ mcpAddons:
   #
   # AUTHENTICATION (choose one):
   # Option 1 - PAT: Deploys a self-hosted MCP server using the standard github-mcp image
-  #   kubectl create secret generic github-mcp-token --from-literal=token=<YOUR_GITHUB_PAT> -n <NAMESPACE>
+  #   kubectl create secret generic github-mcp-token --from-literal=token='<YOUR_GITHUB_PAT>' -n <NAMESPACE>
   # Option 2 - GitHub App: Deploys a self-hosted MCP server using the github-app-mcp image
   #   which generates and auto-refreshes installation tokens from GitHub App credentials
   #   kubectl create secret generic holmes-github-app --from-literal=GITHUB_APP_ID=... -n <NAMESPACE>
@@ -557,7 +561,7 @@ mcpAddons:
     # Authentication - choose ONE of the two methods below
     auth:
       # Option 1: Personal Access Token (PAT)
-      # Create a secret: kubectl create secret generic github-mcp-token --from-literal=token=<PAT> -n <NAMESPACE>
+      # Create a secret: kubectl create secret generic github-mcp-token --from-literal=token='<PAT>' -n <NAMESPACE>
       secretName: ""      # Name of K8s secret containing the GitHub PAT
       secretKey: "token"  # Key in secret (default: "token")
 
@@ -565,8 +569,8 @@ mcpAddons:
       # Deploys a self-hosted MCP server that generates and caches installation tokens
       # from GitHub App credentials. Uses a separate image with built-in token management.
       #   kubectl create secret generic holmes-github-app \
-      #     --from-literal=GITHUB_APP_ID=<APP_ID> \
-      #     --from-literal=GITHUB_APP_INSTALLATION_ID=<INSTALLATION_ID> \
+      #     --from-literal=GITHUB_APP_ID='<APP_ID>' \
+      #     --from-literal=GITHUB_APP_INSTALLATION_ID='<INSTALLATION_ID>' \
       #     --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/private-key.pem \
       #     -n <NAMESPACE>
       githubApp:
@@ -632,7 +636,7 @@ mcpAddons:
   # AUTHENTICATION:
   # Create a GitLab Personal Access Token with scopes: api, read_repository (and write_repository if you
   # want Holmes to create branches/MRs). Then store it in a Kubernetes secret:
-  #   kubectl create secret generic gitlab-mcp-token --from-literal=token=<YOUR_GITLAB_PAT> -n <NAMESPACE>
+  #   kubectl create secret generic gitlab-mcp-token --from-literal=token='<YOUR_GITLAB_PAT>' -n <NAMESPACE>
   #
   # SELF-HOSTED GITLAB:
   # Set config.apiUrl to your instance API URL (e.g., "https://gitlab.mycompany.com/api/v4").
@@ -650,7 +654,7 @@ mcpAddons:
 
     auth:
       # K8s secret holding the GitLab Personal Access Token.
-      # kubectl create secret generic gitlab-mcp-token --from-literal=token=<PAT> -n <NAMESPACE>
+      # kubectl create secret generic gitlab-mcp-token --from-literal=token='<PAT>' -n <NAMESPACE>
       secretName: ""      # Required when enabled=true
       secretKey: "token"
 
@@ -708,7 +712,7 @@ mcpAddons:
   # Provides access to Sentry error tracking and monitoring
   # Authentication: Create a Sentry Auth Token with appropriate scopes
   #   Then create a Kubernetes secret:
-  #   kubectl create secret generic sentry-mcp-token --from-literal=token=<YOUR_SENTRY_AUTH_TOKEN> -n <NAMESPACE>
+  #   kubectl create secret generic sentry-mcp-token --from-literal=token='<YOUR_SENTRY_AUTH_TOKEN>' -n <NAMESPACE>
   sentry:
     enabled: false
 
@@ -746,7 +750,7 @@ mcpAddons:
   # Provides access to Prefect workflow orchestration for monitoring and troubleshooting
   # Authentication: Create a Prefect Cloud API key (optional for self-hosted)
   #   Then create a Kubernetes secret:
-  #   kubectl create secret generic prefect-mcp-token --from-literal=token=<YOUR_PREFECT_API_KEY> -n <NAMESPACE>
+  #   kubectl create secret generic prefect-mcp-token --from-literal=token='<YOUR_PREFECT_API_KEY>' -n <NAMESPACE>
   prefect:
     enabled: false
 
@@ -1007,7 +1011,7 @@ mcpAddons:
   # Authentication: Create an Atlassian API token
   #   Then create a Kubernetes secret:
   #   kubectl create secret generic confluence-mcp-credentials \
-  #     --from-literal=confluence-username=<YOUR_EMAIL> --from-literal=confluence-api-token=<YOUR_API_TOKEN> -n <NAMESPACE>
+  #     --from-literal=confluence-username='<YOUR_EMAIL>' --from-literal=confluence-api-token='<YOUR_API_TOKEN>' -n <NAMESPACE>
   confluenceMcp:
     enabled: false
 
@@ -1063,7 +1067,7 @@ operator:
 
   # Container image
   image: holmes-operator:0.0.0
-  registry: robustadev
+  registry: us-central1-docker.pkg.dev/genuine-flight-317411/holmes
   imagePullPolicy: IfNotPresent
 
   # Holmes API connection

@@ -18,9 +18,9 @@ holmes ask "Why is my pod crashing?"
 
 ### Helm / Kubernetes
 
-Add the following to your Helm `values.yaml`:
+Add the following to your Helm values:
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "http://otel-collector.monitoring.svc:4317"
@@ -157,7 +157,7 @@ rate(gen_ai_client_operation_duration_sum[5m]) / rate(gen_ai_client_operation_du
 
 ### Dynatrace (direct OTLP)
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "https://YOUR_ENV.live.dynatrace.com/api/v2/otlp"
@@ -171,7 +171,7 @@ additionalEnvVars:
 
 ### OTel Collector (self-hosted)
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "http://otel-collector.monitoring.svc:4317"
@@ -183,7 +183,7 @@ additionalEnvVars:
 
 ### Grafana Cloud
 
-```yaml
+```yaml-helm-values
 additionalEnvVars:
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "https://otlp-gateway-prod-us-east-0.grafana.net/otlp"
@@ -210,37 +210,34 @@ Generate the Basic-auth value:
 echo -n "pk-lf-xxxx:sk-lf-xxxx" | base64 | tr -d '\n'
 ```
 
-=== "Holmes CLI"
+In Kubernetes, store the Basic-auth value in a secret named `holmes-langfuse-otlp`, then configure Holmes as below; with the CLI, export the variables:
 
-    ```bash
-    export OTEL_EXPORTER_OTLP_ENDPOINT="https://cloud.langfuse.com/api/public/otel"
-    export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-    export OTEL_SERVICE_NAME="holmesgpt"
-    export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64(public:secret)>"
-    export HOLMES_LANGFUSE_ATTRIBUTES="true"
-    holmes ask "Why is my pod crashing?"
-    ```
-
-=== "Helm / Kubernetes"
-
-    Store the Basic-auth value in a secret, then:
-
-    ```yaml
-    additionalEnvVars:
-      - name: OTEL_EXPORTER_OTLP_ENDPOINT
-        value: "https://cloud.langfuse.com/api/public/otel"  # or your EU / self-hosted host
-      - name: OTEL_EXPORTER_OTLP_PROTOCOL
-        value: "http/protobuf"
-      - name: OTEL_SERVICE_NAME
-        value: "holmesgpt"
-      - name: HOLMES_LANGFUSE_ATTRIBUTES
-        value: "true"
-      - name: OTEL_EXPORTER_OTLP_HEADERS
-        valueFrom:
-          secretKeyRef:
-            name: holmes-langfuse-otlp
-            key: OTEL_EXPORTER_OTLP_HEADERS   # value: "Authorization=Basic <base64(public:secret)>"
-    ```
+```yaml-toolset-config
+additionalEnvVars:
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: "https://cloud.langfuse.com/api/public/otel"  # or your EU / self-hosted host
+  - name: OTEL_EXPORTER_OTLP_PROTOCOL
+    value: "http/protobuf"
+  - name: OTEL_SERVICE_NAME
+    value: "holmesgpt"
+  - name: HOLMES_LANGFUSE_ATTRIBUTES
+    value: "true"
+  - name: OTEL_EXPORTER_OTLP_HEADERS
+    valueFrom:
+      secretKeyRef:
+        name: holmes-langfuse-otlp
+        key: OTEL_EXPORTER_OTLP_HEADERS   # value: "Authorization=Basic <base64(public:secret)>"
+---
+cli: |
+  ```bash
+  export OTEL_EXPORTER_OTLP_ENDPOINT="https://cloud.langfuse.com/api/public/otel"
+  export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+  export OTEL_SERVICE_NAME="holmesgpt"
+  export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64(public:secret)>"
+  export HOLMES_LANGFUSE_ATTRIBUTES="true"
+  holmes ask "Why is my pod crashing?"
+  ```
+```
 
 **What `HOLMES_LANGFUSE_ATTRIBUTES=true` adds** (all under the `langfuse.*` namespace):
 

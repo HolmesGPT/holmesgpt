@@ -111,7 +111,7 @@ config: |
 
 ### SSL Verification
 
-For self-signed certificates, you can disable SSL verification:
+Holmes verifies Loki's TLS certificate by default (`verify_ssl: true`). For a Loki with a self-signed certificate or a private CA, first trust that certificate or CA with the chart's `certificate` value, or the `CERTIFICATE` environment variable in the CLI (see [`CERTIFICATE`](../../reference/environment-variables.md#certificate)), which keeps verification on. `verify_ssl: false` is the last-resort opt-out. It gives up the check that the server is the one you meant to reach, so credentials and queries can be read by a man-in-the-middle. Use it only over a network you trust.
 
 ```yaml-toolset-config
 toolsets:
@@ -119,7 +119,7 @@ toolsets:
     enabled: true
     config:
       api_url: https://loki.internal
-      verify_ssl: false  # Disable SSL verification (default: true)
+      verify_ssl: true  # default
 ```
 
 ### External URL
