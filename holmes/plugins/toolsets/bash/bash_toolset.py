@@ -416,7 +416,7 @@ class BashExecutorToolset(Toolset):
             enabled=True,
             expose_remotely=True,
             description="Execute bash commands validated against prefix-based allow/deny lists, with user approval for unknown commands.",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/bash/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/bash/",
             icon_url="https://raw.githubusercontent.com/Templarian/MaterialDesign/master/svg/console.svg",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[RunBashCommand(self), ReadImageFile(self)],

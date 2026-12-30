@@ -149,7 +149,7 @@ class VictoriaLogsToolset(Toolset):
                 "Query logs from VictoriaLogs using LogsQL. "
                 "Provides search, log stream discovery, and field/value enumeration."
             ),
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/victorialogs/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/victorialogs/",
             icon_url="https://avatars.githubusercontent.com/u/43783956?s=200&v=4",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[],

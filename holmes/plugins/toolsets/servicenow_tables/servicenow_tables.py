@@ -117,7 +117,7 @@ class ServiceNowTablesToolset(Toolset):
             name="servicenow/tables",
             description="Tools for retrieving records from ServiceNow tables",
             icon_url="https://upload.wikimedia.org/wikipedia/commons/5/57/ServiceNow_logo.svg",
-            docs_url="https://holmesgpt.dev/data-sources/builtin-toolsets/servicenow/",
+            docs_url="https://holmesgpt.dev/latest/data-sources/builtin-toolsets/servicenow/",
             prerequisites=[CallablePrerequisite(callable=self.prerequisites_callable)],
             tools=[
                 GetRecords(self),

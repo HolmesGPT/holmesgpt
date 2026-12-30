@@ -40,7 +40,7 @@ rabbitmq/core:
 
 ### SSL Verification
 
-For self-signed certificates, you can disable SSL verification:
+Holmes verifies the server's TLS certificate by default (`verify_ssl: true`). For a self-signed certificate or a private CA, trust that certificate or CA with the chart's `certificate` value, or the `CERTIFICATE` environment variable in the CLI (see [`CERTIFICATE`](../../reference/environment-variables.md#certificate)), which keeps verification on. `verify_ssl: false` is the last-resort opt-out: Holmes then sends the username and password without checking the server's identity, so a man-in-the-middle can read them. Use it only over a network you trust.
 
 ```yaml-toolset-config
 toolsets:
@@ -52,16 +52,5 @@ toolsets:
           api_url: https://rabbitmq.internal:15672
           username: <user>
           password: <password>
-          verify_ssl: false  # Disable SSL verification (default: true)
+          verify_ssl: true  # default
 ```
-
-## Capabilities
-
-| Tool Name | Description |
-|-----------|-------------|
-| get_rabbitmq_cluster_status | Get cluster status and partition information |
-| get_rabbitmq_node_info | Get detailed information about RabbitMQ nodes |
-| get_rabbitmq_queue_info | Get information about queues |
-| get_rabbitmq_exchange_info | Get information about exchanges |
-| get_rabbitmq_memory_usage | Get memory usage statistics |
-| get_rabbitmq_disk_usage | Get disk usage statistics |

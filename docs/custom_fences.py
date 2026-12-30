@@ -82,19 +82,19 @@ written by hand above the fence:
 
 Above a yaml-helm-values fence, which has no CLI tab, it reads "Reuses the ...".
 
-Fields, declared in `ToolsetConfigFields` and `HelmValuesFields`. Each is optional, and a field
+Fields, declared in `Fields` and `ToolsetConfigFields`. Each is optional, and a field
 that is written has a value.
 
-- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret.
+- `secret`: `--from-literal=X=<value>` and `--from-file=X=<path>` arguments of the group's secret. A value is wholly single- or double-quoted, or a plain token of letters, digits and `_./$-`.
   One for a derived key sets the value the page shows; one for a key the values never reference as
   `{{ env.X }}` (a variable the tool reads from the environment) adds it, after the derived keys.
 - `named-secrets`: secrets the values name themselves, which are not listed in
   `extraEnvVarsSecrets`: a file mounted through `additionalVolumes`, or a secret an addon reads by
   `secretName`. A list of `name` and `keys`, `keys` being arguments as in `secret`. Their commands
   follow the group's secret in the same secret step.
-- `deployment-values` (yaml-helm-values only): `[service-account]`, or
-  `[service-account, holmes-deployment]`. Each Helm tab opens with the line that states the
-  chart's names for them, for the placeholders the page's steps use.
+- `deployment-values`: `[service-account]`, or `[service-account, holmes-deployment]`. Each Helm tab
+  opens with the line that states the chart's names for them, for the placeholders the page's
+  steps use.
 - `cli` (yaml-toolset-config only): the Holmes CLI tab's markdown, for a CLI setup that is a
   different procedure. Without it the CLI tab is derived: the exports, the values' Holmes config
   keys for ~/.holmes/config.yaml, and the refresh warning. A fence with `cli` and no values has the
@@ -289,9 +289,15 @@ CLI_INCLUDE_INDENT = "  "
 SNIPPETS_BASE = Path(__file__).resolve().parent
 # The line of a deployment fence body that ends the values and starts its fields.
 FIELDS_SEPARATOR = "---"
-# A key of a secret, as one argument of `kubectl create secret generic`.
+# A key of a secret, as one argument of `kubectl create secret generic`. A value is wholly quoted,
+# or a plain token of letters, digits and `_./$-`, since a shell reads any other character outside
+# quotes (a space, `<`, `>`, `;`, `|`, `&`, a quote) as syntax. A double-quoted
+# value may hold a `$(...)` whose own quotes nest.
 SECRET_ARGUMENT_RE = re.compile(
-    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)=(?P<value>\S.*)"
+    r"--from-(?P<kind>literal|file)=(?P<key>[A-Za-z0-9_.-]+)="
+    r"(?P<value>'[^']*'"
+    r'|"(?:[^"\\$]|\\.|\$(?!\()|\$\((?:[^()"]|"[^"]*")*\))*"'
+    r"|[A-Za-z0-9_./$-]+)"
 )
 # The chart values that are also Holmes config, which a derived CLI tab shows.
 CLI_CONFIG_KEYS = frozenset({"toolsets", "mcp_servers"})
@@ -299,14 +305,21 @@ CLI_CONFIG_KEYS = frozenset({"toolsets", "mcp_servers"})
 DEPLOYMENT_VALUES = {
     ("service-account",): ". Use it as `<service-account>` on this page.",
     ("service-account", "holmes-deployment"): (
-        " in the deployment `{release}-holmes`. Use them as `<service-account>` and "
+        " in the deployment `{release}-holmes`, also named for the release. Use them as `<service-account>` and "
         "`<holmes-deployment>` on this page."
     ),
 }
 SERVICE_ACCOUNT_LINE = (
     "Holmes runs as the service account `{release}-holmes-service-account` (the chart's "
-    "default; if you set `customServiceAccountName`, it runs as that name, and with "
-    "`createServiceAccount: false`, as the namespace's `default` service account)"
+    "default, which starts with the release name, here `{release}`; if you set "
+    "`customServiceAccountName`, it runs as that name)"
+)
+SERVICE_ACCOUNT_NOTE = (
+    "With `createServiceAccount: false` the chart creates and annotates no account, so "
+    "`serviceAccount.annotations` does nothing: Holmes runs as `customServiceAccountName`, or "
+    "as the namespace's `default` service account when none is set. Annotating `default` lets "
+    "every pod that runs as `default` use the identity the annotation names; set "
+    "`customServiceAccountName` to an existing service account that already carries the annotation instead."
 )
 
 # A key set twice in one values file keeps only its last copy, and a list in the
@@ -318,8 +331,8 @@ SECRET_CAPTION = "Create a Kubernetes secret in the namespace Holmes runs in:"
 SECRETS_CAPTION = "Create the Kubernetes secrets in the namespace Holmes runs in:"
 APPLY_CAPTION = "Apply the configuration:"
 TEST_CAPTION = "To test, run:"
-HOLMES_UPGRADE_COMMAND = "helm upgrade holmes robusta/holmes -f values.yaml"
-ROBUSTA_UPGRADE_COMMAND = "helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME>"
+HOLMES_UPGRADE_COMMAND = "helm upgrade holmes robusta/holmes -f values.yaml -n <namespace>"
+ROBUSTA_UPGRADE_COMMAND = "helm upgrade robusta robusta/robusta -f generated_values.yaml --set clusterName=<YOUR_CLUSTER_NAME> -n <namespace>"
 MULTI_INSTANCE_LEAD = "List each one under `instances:` with a unique `name`."
 REFRESH_WARNING_INCLUDE = '--8<-- "snippets/toolset_refresh_warning.md"'
 
@@ -479,6 +492,14 @@ class Fields(Form):
     named_secrets: Optional[Annotated[List[NamedSecret], Field(min_length=1)]] = Field(
         default=None, alias="named-secrets"
     )
+    deployment_values: Optional[Tuple[str, ...]] = Field(default=None, alias="deployment-values")
+
+    @field_validator("deployment_values", mode="before")
+    @classmethod
+    def deployment_values_are_known(cls, value):
+        if not isinstance(value, list) or tuple(value) not in DEPLOYMENT_VALUES:
+            raise ValueError(f"one of {[list(names) for names in DEPLOYMENT_VALUES]}")
+        return tuple(value)
 
 
 class ToolsetConfigFields(Fields):
@@ -490,17 +511,6 @@ class ToolsetConfigFields(Fields):
         if self.cli is not None and self.test is not None:
             raise ValueError("`test` ends a derived CLI tab, and `cli` writes the tab")
         return self
-
-
-class HelmValuesFields(Fields):
-    deployment_values: Optional[Tuple[str, ...]] = Field(default=None, alias="deployment-values")
-
-    @field_validator("deployment_values", mode="before")
-    @classmethod
-    def deployment_values_are_known(cls, value):
-        if not isinstance(value, list) or tuple(value) not in DEPLOYMENT_VALUES:
-            raise ValueError(f"one of {[list(names) for names in DEPLOYMENT_VALUES]}")
-        return tuple(value)
 
 
 def _secret_command(name: str, keys: dict) -> str:
@@ -590,7 +600,7 @@ def _deployment_body(opening, body: str, page: str) -> Optional[DeploymentBody]:
         return None
     toolset_config = opening["deployment"] == TOOLSET_CONFIG_FENCE
     try:
-        fields = (ToolsetConfigFields if toolset_config else HelmValuesFields).model_validate(fields_data)
+        fields = (ToolsetConfigFields if toolset_config else Fields).model_validate(fields_data)
     except ValidationError:
         return None
     if opening["option"] == "reuse" and fields.model_fields_set - {"cli"}:
@@ -635,7 +645,7 @@ def _deployment_section(opening, body: str, page: str):
 
     commands = [_secret_command(secret, keys)] if keys and opening["option"] != "reuse" else []
     commands += [_secret_command(entry.name, entry.keys) for entry in fields.named_secrets or []]
-    deployment_values = fields.deployment_values if isinstance(fields, HelmValuesFields) else None
+    deployment_values = fields.deployment_values
 
     values_text = parsed.chart_values_text
     tabs = []
@@ -669,7 +679,7 @@ def _deployment_section(opening, body: str, page: str):
     ):
         elements = []
         if deployment_values is not None:
-            line = SERVICE_ACCOUNT_LINE + DEPLOYMENT_VALUES[deployment_values]
+            line = SERVICE_ACCOUNT_LINE + DEPLOYMENT_VALUES[deployment_values] + " " + SERVICE_ACCOUNT_NOTE
             elements.append(line.format(release=release))
         if commands:
             elements += [

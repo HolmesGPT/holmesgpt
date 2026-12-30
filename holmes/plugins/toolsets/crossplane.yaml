@@ -1,7 +1,7 @@
 toolsets:
   crossplane/core:
     description: "Tools for troubleshooting Crossplane managed resources, compositions, providers, and claims"
-    docs_url: "https://holmesgpt.dev/data-sources/builtin-toolsets/crossplane/"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/crossplane/"
     icon_url: "https://raw.githubusercontent.com/crossplane/crossplane/master/docs/media/logo.svg"
     llm_instructions: |
       You have tools to debug Crossplane-managed infrastructure-as-code resources.

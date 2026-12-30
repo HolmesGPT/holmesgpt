@@ -1,7 +1,7 @@
 toolsets:
   kubevela/core:
     description: "Set of tools to inspect KubeVela applications, components, and workflows"
-    docs_url: "https://holmesgpt.dev/data-sources/builtin-toolsets/kubevela/"
+    docs_url: "https://holmesgpt.dev/latest/data-sources/builtin-toolsets/kubevela/"
     icon_url: "https://kubevela.io/img/logo.svg"
     llm_instructions: |
       You have access to a set of KubeVela tools for debugging cloud-native application deployments.

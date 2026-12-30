@@ -113,3 +113,13 @@ def test_prose_in_a_fences_cli_field_is_checked_and_its_code_blocks_are_not():
         "page.md:7: `mcpAddons.bogusInCliProse`: `mcpAddons.bogusInCliProse` is not a key path of the chart's values.yaml",
         "page.md:13: `mcpAddons.bogusAfter`: `mcpAddons.bogusAfter` is not a key path of the chart's values.yaml",
     ]
+
+
+def test_resources_keys_the_templates_read_are_known_and_typos_are_not():
+    assert list(unresolved_key_paths({"resources": {"limits": {"cpu": "1", "memory": "2Gi"}}}, DEFAULTS)) == []
+    assert list(unresolved_key_paths({"resources": {"limtis": {"memory": "2Gi"}}}, DEFAULTS)) == [("resources", "limtis")]
+
+
+def test_preapproved_exec_allowlist_takes_binaries_of_the_readers_own():
+    values = {"mcpAddons": {"kubernetesRemediation": {"config": {"preapprovedExecArgvAllowlists": {"mytool": "( --flag)*"}}}}}
+    assert list(unresolved_key_paths(values, DEFAULTS)) == []
