@@ -22,9 +22,6 @@ data:
   GCP_PROJECT: {{ .Values.mcpAddons.gcp.config.project | quote }}
   GOOGLE_CLOUD_PROJECT: {{ .Values.mcpAddons.gcp.config.project | quote }}
   {{- end }}
-  {{- if .Values.mcpAddons.gcp.config.projectNumber }}
-  PROJECT_NUMBER: {{ .Values.mcpAddons.gcp.config.projectNumber | quote }}
-  {{- end }}
   {{- if .Values.mcpAddons.gcp.config.region }}
   GCLOUD_REGION: {{ .Values.mcpAddons.gcp.config.region | quote }}
   {{- end }}
@@ -127,15 +124,6 @@ spec:
           secretName: {{ .Values.mcpAddons.gcp.serviceAccountKey.secretName }}
           optional: true
       {{- end }}
-      {{- if .Values.mcpAddons.gcp.workloadIdentity.enabled }}
-      - name: workload-identity-token
-        projected:
-          sources:
-          - serviceAccountToken:
-              audience: https://iam.googleapis.com/
-              path: token
-              expirationSeconds: 3600
-      {{- end }}
 
       containers:
       {{- if .Values.mcpAddons.gcp.gcloud.enabled }}
@@ -162,13 +150,6 @@ spec:
               name: {{ .Release.Name }}-gcp-mcp-config
               key: GOOGLE_CLOUD_PROJECT
         {{- end }}
-        {{- if .Values.mcpAddons.gcp.config.projectNumber }}
-        - name: PROJECT_NUMBER
-          valueFrom:
-            configMapKeyRef:
-              name: {{ .Release.Name }}-gcp-mcp-config
-              key: PROJECT_NUMBER
-        {{- end }}
         {{- if .Values.mcpAddons.gcp.config.region }}
         - name: GCLOUD_REGION
           valueFrom:
@@ -193,21 +174,10 @@ spec:
         - name: CLOUDSDK_METRICS_ENVIRONMENT
           value: "kubernetes"
         {{- end }}
-        {{- if .Values.mcpAddons.gcp.workloadIdentity.enabled }}
-        {{- with index .Values.mcpAddons.gcp.serviceAccount.annotations "iam.gke.io/gcp-service-account" }}
-        - name: GCP_SERVICE_ACCOUNT
-          value: {{ . }}
-        {{- end }}
-        {{- end }}
         volumeMounts:
         {{- if .Values.mcpAddons.gcp.serviceAccountKey.secretName }}
         - name: gcp-sa-key
           mountPath: /var/secrets/gcp
-          readOnly: true
-        {{- end }}
-        {{- if .Values.mcpAddons.gcp.workloadIdentity.enabled }}
-        - name: workload-identity-token
-          mountPath: /var/run/secrets/workload-identity
           readOnly: true
         {{- end }}
         resources:
@@ -263,21 +233,10 @@ spec:
               name: {{ .Release.Name }}-gcp-mcp-config
               key: GCLOUD_REGION
         {{- end }}
-        {{- if .Values.mcpAddons.gcp.workloadIdentity.enabled }}
-        {{- with index .Values.mcpAddons.gcp.serviceAccount.annotations "iam.gke.io/gcp-service-account" }}
-        - name: GCP_SERVICE_ACCOUNT
-          value: {{ . }}
-        {{- end }}
-        {{- end }}
         volumeMounts:
         {{- if .Values.mcpAddons.gcp.serviceAccountKey.secretName }}
         - name: gcp-sa-key
           mountPath: /var/secrets/gcp
-          readOnly: true
-        {{- end }}
-        {{- if .Values.mcpAddons.gcp.workloadIdentity.enabled }}
-        - name: workload-identity-token
-          mountPath: /var/run/secrets/workload-identity
           readOnly: true
         {{- end }}
         resources:
@@ -333,21 +292,10 @@ spec:
               name: {{ .Release.Name }}-gcp-mcp-config
               key: GCLOUD_REGION
         {{- end }}
-        {{- if .Values.mcpAddons.gcp.workloadIdentity.enabled }}
-        {{- with index .Values.mcpAddons.gcp.serviceAccount.annotations "iam.gke.io/gcp-service-account" }}
-        - name: GCP_SERVICE_ACCOUNT
-          value: {{ . }}
-        {{- end }}
-        {{- end }}
         volumeMounts:
         {{- if .Values.mcpAddons.gcp.serviceAccountKey.secretName }}
         - name: gcp-sa-key
           mountPath: /var/secrets/gcp
-          readOnly: true
-        {{- end }}
-        {{- if .Values.mcpAddons.gcp.workloadIdentity.enabled }}
-        - name: workload-identity-token
-          mountPath: /var/run/secrets/workload-identity
           readOnly: true
         {{- end }}
         resources:
