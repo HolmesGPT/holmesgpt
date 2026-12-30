@@ -124,10 +124,13 @@ jobs:
         shell: python
         run: |
           import datetime as d, re, tomllib
-          uv = tomllib.load(open("pyproject.toml", "rb"))["tool"]["uv"]
+          text = open("pyproject.toml", encoding="utf-8").read()
+          uv = tomllib.loads(text)["tool"]["uv"]
           latest = f"{d.datetime.now(d.timezone.utc).date() + d.timedelta(1)}T00:00:00Z"
           assert int(uv["exclude-newer"].removesuffix(" days")) >= 7, "set exclude-newer to 7 days or more"
-          assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT00:00:00Z", v) and v <= latest for v in uv.get("exclude-newer-package", {}).values()), "date each exception YYYY-MM-DDT00:00:00Z, no later than tomorrow"
+          # Without the lines make update-deps can delete (same pattern as in the Makefile), no exception may remain.
+          left = tomllib.loads(re.sub(r"(?m)^\"?[\w.-]+\"? *= *\"\d{4}-\d\d-\d\dT00:00:00Z\".*\n", "", text))["tool"]["uv"].get("exclude-newer-package")
+          assert not left and all(v <= latest for v in uv.get("exclude-newer-package", {}).values()), 'write each exception on its own line as "<package>" = "YYYY-MM-DDT00:00:00Z", dated no later than tomorrow'
 
       - name: Check that uv.lock matches pyproject.toml
         run: uv lock --check
