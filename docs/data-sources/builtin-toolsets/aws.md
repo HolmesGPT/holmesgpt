@@ -4,7 +4,7 @@ Holmes connects to the hosted [AWS MCP Server](https://docs.aws.amazon.com/agent
 
 ## Overview
 
-- **Helm users**: Holmes authenticates with IRSA (IAM Roles for Service Accounts) on its own service account
+- **Helm users**: Holmes authenticates on its own service account with IRSA (IAM Roles for Service Accounts) or EKS Pod Identity (see the note under Step 2)
 - **CLI users**: Holmes uses your local AWS credentials (`~/.aws`, environment variables or a named profile)
 
 !!! warning "Migrating from the AWS API MCP server pod"
@@ -29,14 +29,22 @@ Holmes needs an IAM role with read-only permissions that its Kubernetes service 
     chmod +x enable-oidc-provider.sh setup-irsa.sh
 
     # 1. Enable OIDC provider for your EKS cluster (if not already enabled)
-    ./enable-oidc-provider.sh --cluster-name <cluster-name> --region <region>
+    # This script takes no flags: it reads the CLUSTER_NAME and AWS_REGION environment variables
+    CLUSTER_NAME=<cluster-name> AWS_REGION=<region> ./enable-oidc-provider.sh
 
     # 2. Create the IAM policy and role, trusting the Holmes service account
+    # --cluster-name is the EKS cluster Holmes runs in
     # --namespace must match the namespace where Holmes is deployed
     ./setup-irsa.sh --cluster-name <cluster-name> --region <region> --namespace <namespace> --service-account <service-account>
     ```
 
-    The script outputs the role ARN at the end. Save it for Step 2:
+    Both scripts need the AWS CLI and [eksctl](https://eksctl.io/installation/) (the latter only to create the cluster's IAM OIDC provider). `enable-oidc-provider.sh` checks that the cluster exists, then creates and associates the cluster's IAM OIDC provider with `eksctl utils associate-iam-oidc-provider`. `setup-irsa.sh` creates the same provider if it is still missing, and then:
+
+    - creates the IAM policy `holmes-aws-mcp-policy` from `aws-mcp-iam-policy.json` (the file must sit next to the script), or reuses it if it already exists
+    - creates the IAM role `holmes-aws-mcp-role-<cluster-name>`, adding a numeric suffix (`-1`, `-2`, ...) if that name is taken, with a trust policy that lets only `<namespace>/<service-account>` assume it
+    - attaches the policy to the role
+
+    It does not annotate the service account; you do that in Step 2. The script outputs the role ARN at the end. Save it for Step 2:
     ```
     Role ARN: arn:aws:iam::123456789012:role/holmes-aws-mcp-role-<cluster-name>
     ```
@@ -113,7 +121,7 @@ mcpAddons:
     hosted:
       enabled: true
     config:
-      region: "us-east-1"  # Change to your AWS region
+      region: "us-east-1"  # Default region for AWS queries. Set your region, or the closest one with an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
 ---
 deployment-values: [service-account, holmes-deployment]
 cli: |
@@ -129,7 +137,7 @@ cli: |
       description: "AWS MCP Server - query any AWS API for investigating infrastructure issues"
       config:
         mode: aws
-        region: "us-east-1"   # Change to your region
+        region: "us-east-1"   # Default region for AWS queries. Set your region, or the closest one with an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
         # profile: "your-profile"  # Optional: AWS profile from ~/.aws/config
       llm_instructions: |
         IMPORTANT: When investigating issues related to AWS resources or Kubernetes workloads running on AWS, you MUST actively use this MCP server to gather data rather than providing manual instructions to the user.
@@ -173,6 +181,18 @@ cli: |
   ```
 ```
 
+!!! note "EKS Pod Identity instead of IRSA"
+    EKS Pod Identity works in place of IRSA. Holmes signs requests with the AWS SDK's default credential chain, which includes the container credential provider that EKS Pod Identity uses; the SDK version Holmes ships is above the minimum that supports it ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html)).
+
+    To use it, skip the `eks.amazonaws.com/role-arn` annotation and the OIDC provider. Instead:
+
+    1. Install the [EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) add-on (built into EKS Auto Mode).
+    2. Create the IAM role with a [trust policy](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html) for the `pods.eks.amazonaws.com` service principal (actions `sts:AssumeRole` and `sts:TagSession`) and attach the read-only policy from Step 1.
+    3. Associate the role with the Holmes service account ([AWS docs](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)). Every pod that runs as that account gets the role, so it must be an account that only Holmes uses: `aws eks create-pod-identity-association --cluster-name <cluster-name> --role-arn <role-arn> --namespace <namespace> --service-account <service-account>`
+    4. Restart the Holmes pod so EKS injects the Pod Identity environment variables.
+
+    The helper scripts only set up IRSA, so do not run them with Pod Identity: `setup-multi-account-iam.sh` replaces the trust policy of a target role that already exists.
+
 **Step 3: Verify the deployment**
 
 In Kubernetes, Holmes logs the IAM identity it authenticated with:
@@ -185,6 +205,8 @@ kubectl logs -l app=holmes | grep "aws_api"
 
 If you have a single Holmes agent that needs to query AWS resources across multiple accounts (e.g., a staging account and a production account), use this setup instead of the single account setup above.
 
+Steps 1 to 3 below set up IRSA, not EKS Pod Identity.
+
 !!! note "Alternative: One agent per account"
     You can also deploy a separate Holmes agent in each AWS account. If you use [Robusta](https://home.robusta.dev/), you can manage a fleet of agents across environments from a single pane of glass. The multi-account setup below is for when you want **one agent** to reach into **multiple accounts**.
 
@@ -192,32 +214,40 @@ If you have a single Holmes agent that needs to query AWS resources across multi
     When multi-account mode is enabled:
 
     1. Holmes gets one AWS toolset (`aws_api`) for all accounts; every tool call names an account, and Holmes signs it with that account's AWS profile
-    2. The chart renders an AWS config file where every profile assumes the account's IAM role with the pod's projected service account token (`AssumeRoleWithWebIdentity`); the AWS SDK refreshes the credentials itself
-    3. The IAM roles in the target accounts trust the Holmes service account of your cluster
+    2. The chart renders an AWS config file where, by default, every profile assumes the account's IAM role with the pod's projected service account token (`AssumeRoleWithWebIdentity`); the AWS SDK refreshes the credentials itself. With EKS Pod Identity, profiles use `credential_source: EcsContainer` instead
+    3. By default, the IAM roles in the target accounts trust the Holmes service account of your cluster; with Pod Identity they trust the Pod Identity role
 
 ### Step 1: Download the Setup Script
 
 ```bash
 # Download the setup script
-curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws/scripts/setup-multi-account-iam.sh
+curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws-multi-account/scripts/setup-multi-account-iam.sh
 chmod +x setup-multi-account-iam.sh
 
 # Download example configuration file and the read-only policy
-curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws/scripts/multi-cluster-config-example.yaml
+curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws-multi-account/scripts/multi-cluster-config-example.yaml
 curl -O https://raw.githubusercontent.com/robusta-dev/holmes-mcp-integrations/master/servers/aws/aws-mcp-iam-policy.json
 ```
 
 ??? info "What the Script Does"
+    The script requires `aws`, `jq` and [mikefarah's `yq`](https://github.com/mikefarah/yq) (the Python package also named `yq` does not work with it), and runs every AWS call with the `--profile` set for that account in the configuration file (`target_accounts[].profile`), so you need a local AWS CLI profile for each target account.
+
     For each target account, the script:
 
     1. **Creates OIDC Providers**: Sets up OIDC providers for each cluster in the target account
     2. **Creates IAM Role**: Creates a role with trust policy allowing `assume_role_with_web_identity` from all configured clusters
-    3. **Attaches Permissions**: Applies the read-only permissions policy to the role
-    4. **Generates `holmes_config.yaml`**: The Helm values for Step 4
+    3. **Attaches Permissions**: Applies the read-only permissions policy to the role as an inline policy; if the role already exists, its trust policy is overwritten
+    4. **Generates `holmes_config.yaml`**: After `setup` succeeds for every account, writes the Helm values for Step 4, with a profile per target account
 
 ### Step 2: Create Configuration File
 
-Edit `multi-cluster-config-example.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that [Step 2](#step-2-deploy-aws-mcp) of Single Account Setup names for your chart.
+Copy `multi-cluster-config-example.yaml` to `multi-cluster-config.yaml`, the file the script reads by default:
+
+```bash
+cp multi-cluster-config-example.yaml multi-cluster-config.yaml
+```
+
+Edit `multi-cluster-config.yaml` with your cluster and account details. `kubernetes.service_account` must be the Holmes service account that [Step 2](#step-2-deploy-aws-mcp) of Single Account Setup names for your chart.
 
 ??? example "Example Configuration"
     ```yaml
@@ -273,39 +303,44 @@ aws eks describe-cluster --name <cluster-name> --query "cluster.identity.oidc.is
 # With custom permissions file
 ./setup-multi-account-iam.sh setup my-config.yaml ./aws-mcp-iam-policy.json
 
-# Verify the setup
-./setup-multi-account-iam.sh verify my-config.yaml
+# For verify and teardown, add your config file's name if it is not the default
 
-# Teardown (removes all created resources)
-./setup-multi-account-iam.sh teardown my-config.yaml
+# Verify the setup
+./setup-multi-account-iam.sh verify
+
+# Teardown: removes the role from each target account. The OIDC providers, which
+# other roles may use, are removed only with TEARDOWN_OIDC=true
+./setup-multi-account-iam.sh teardown
 ```
 
 ### Step 4: Configure Helm Chart
 
-Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script writes this block to `holmes_config.yaml` for you. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`.
+Once the IAM roles are set up, configure the Helm chart to enable multi-account mode. The setup script writes the values for this to `holmes_config.yaml`, which works with both the Holmes and the Robusta chart: add `-f holmes_config.yaml` after your own values file when you upgrade. The script sets every profile's `region` to the first cluster's region. Change it for accounts whose resources are in another region, and again after each `setup` run, which rewrites the file. The block below shows the same values with the optional settings. CLI users instead add one `mode: aws` server to `~/.holmes/config.yaml` with an `accounts` map keyed by profile names from `~/.aws/config`, each entry with its `account_id` and `description`.
 
 ```yaml-helm-values
-# No IRSA annotation needed: each role is assumed with the pod's projected token
+# No IRSA annotation needed: by default each role is assumed with the pod's projected token
 mcpAddons:
   aws:
     enabled: true
     hosted:
       enabled: true
     config:
-      region: "us-east-1"  # Default region for all accounts
+      region: "us-east-1"  # Default region for all accounts; it must have an AWS MCP endpoint: https://docs.aws.amazon.com/general/latest/gr/aws-mcp.html
 
     multiAccount:
       enabled: true
       profiles:
         dev:
+          account_id: "111111111111"
           role_arn: "arn:aws:iam::111111111111:role/EKSMultiAccountMCPRole"
           description: "Development account"   # shown to the LLM when it picks an account
           region: "us-east-1"                  # optional, defaults to config.region
         prod:
+          account_id: "222222222222"
           role_arn: "arn:aws:iam::222222222222:role/EKSMultiAccountMCPRole"
           description: "Production account"
           # Instead of the pod token, assume this role from another profile's credentials
-          # (or set credential_source, e.g. EcsContainer for EKS Pod Identity):
+          # (or set credential_source: EcsContainer to use EKS Pod Identity credentials):
           # source_profile: dev
       llm_account_descriptions: |
         dev is the development account and contains the development resources.
