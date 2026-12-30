@@ -3,7 +3,7 @@
 # Targets run this uv release through uvx, whatever uv is installed: uv before 0.9.17 cannot read a wait given in days.
 UV_VERSION := 0.14.0
 PINNED_UV := uvx uv@$(UV_VERSION)
-# The two targets below read pyproject.toml with tomllib, which needs Python 3.11; the project also supports 3.10.
+# check-wait imports tomllib, which needs Python 3.11, and the project also supports 3.10; update-deps uses the same interpreter.
 PYTHON_311 := $(PINNED_UV) run --no-project --python '>=3.11' python
 
 check:
