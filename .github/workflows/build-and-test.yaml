@@ -113,27 +113,8 @@ jobs:
 
           echo "should_test=$SHOULD_TEST" >> $GITHUB_OUTPUT
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.14.0"
-          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
-          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
-
       - name: Check the wait on new package versions
-        shell: python
-        run: |
-          import datetime as d, re, tomllib
-          text = open("pyproject.toml", encoding="utf-8").read()
-          uv = tomllib.loads(text)["tool"]["uv"]
-          latest = f"{d.datetime.now(d.timezone.utc).date() + d.timedelta(1)}T00:00:00Z"
-          assert int(uv["exclude-newer"].removesuffix(" days")) >= 7, "set exclude-newer to 7 days or more"
-          # Without the lines make update-deps can delete (same pattern as in the Makefile), no exception may remain.
-          left = tomllib.loads(re.sub(r"(?m)^\"?[\w.-]+\"? *= *\"\d{4}-\d\d-\d\dT00:00:00Z\".*\n", "", text))["tool"]["uv"].get("exclude-newer-package")
-          assert not left and all(v <= latest for v in uv.get("exclude-newer-package", {}).values()), 'write each exception on its own line as "<package>" = "YYYY-MM-DDT00:00:00Z", dated no later than tomorrow'
-
-      - name: Check that uv.lock matches pyproject.toml
-        run: uv lock --check
+        run: make check-wait
 
   test:
     needs: check-changes

@@ -1,4 +1,4 @@
-.PHONY: docs update-deps
+.PHONY: docs update-deps check-wait
 
 # Targets run this uv release through uvx, whatever uv is installed: uv before 0.9.17 cannot read a wait given in days.
 UV_VERSION := 0.14.0
@@ -7,9 +7,20 @@ PINNED_UV := uvx uv@$(UV_VERSION)
 check:
 	$(PINNED_UV) run pre-commit run -a
 
-# First deletes each exception under [tool.uv.exclude-newer-package] dated 7 days ago or earlier.
+# An exception line under [tool.uv.exclude-newer-package]. update-deps deletes such a line once the wait has passed
+# its date, and CI's check-wait accepts no other form.
+export EXCEPTION_LINE := (?m)^"?[\w.-]+"? *= *"(\d{4}-\d\d-\d\d)T00:00:00Z".*\n
+
+# Fails on a wait under 7 days, or on an exception that is not such a line dated no later than tomorrow.
+check-wait:
+	python3 -c 'import os, re, tomllib, datetime as d; s = open("pyproject.toml", encoding="utf-8").read(); uv = tomllib.loads(s)["tool"]["uv"]; latest = f"{d.datetime.now(d.timezone.utc).date() + d.timedelta(1)}T00:00:00Z"; \
+	assert int(uv["exclude-newer"].removesuffix(" days")) >= 7, "set exclude-newer to 7 days or more"; \
+	left = tomllib.loads(re.sub(os.environ["EXCEPTION_LINE"], "", s))["tool"]["uv"].get("exclude-newer-package"); \
+	assert not left and all(v <= latest for v in uv.get("exclude-newer-package", {}).values()), "write each exception on its own line as \"<package>\" = \"YYYY-MM-DDT00:00:00Z\", dated no later than tomorrow"'
+
+# First deletes each exception dated 7 days ago or earlier.
 update-deps:
-	python3 -c 'import re, datetime as d; p = "pyproject.toml"; old = str(d.datetime.now(d.timezone.utc).date() - d.timedelta(7)); s = open(p, encoding="utf-8").read(); open(p, "w", encoding="utf-8").write(re.sub(r"(?m)^\"?[\w.-]+\"? *= *\"(\d{4}-\d\d-\d\d)T00:00:00Z\".*\n", lambda m: "" if m[1] <= old else m[0], s))'
+	python3 -c 'import os, re, datetime as d; p = "pyproject.toml"; old = str(d.datetime.now(d.timezone.utc).date() - d.timedelta(7)); s = open(p, encoding="utf-8").read(); open(p, "w", encoding="utf-8").write(re.sub(os.environ["EXCEPTION_LINE"], lambda m: "" if m[1] <= old else m[0], s))'
 	$(PINNED_UV) lock --upgrade
 
 test-llm-ask-holmes:

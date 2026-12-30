@@ -14,7 +14,7 @@ HolmesGPT is an AI-powered troubleshooting agent that connects to observability 
 uv sync
 ```
 
-**Update `uv.lock` with uv 0.9.17 or higher.** `uv lock` changes only what your `pyproject.toml` edit needs, and `make update-deps` upgrades every package. `[tool.uv]` in `pyproject.toml` sets how old a new version must be and says how to take a fix sooner.
+**Update `uv.lock` with uv 0.9.17 or higher.** `uv lock` changes only what your `pyproject.toml` edit needs, and `make update-deps` upgrades every package. `[tool.uv]` in `pyproject.toml` sets how old a new version must be, and the comment under `[tool.uv.exclude-newer-package]` says how to take a fix sooner.
 
 ```bash
 uv lock
