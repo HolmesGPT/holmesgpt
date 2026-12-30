@@ -49,7 +49,7 @@ export CLASSIFIER_MODEL=gpt-4.1  # Use gpt-4.1 for consistent evaluation
 Run a quick test:
 
 ```bash
-poetry run pytest --no-cov tests/llm/test_ask_holmes.py -s -m 'easy' -k '01_how_many_pods'
+uv run pytest --no-cov tests/llm/test_ask_holmes.py -s -m 'easy' -k '01_how_many_pods'
 ```
 
 ## Step 3: Known Issues and Troubleshooting

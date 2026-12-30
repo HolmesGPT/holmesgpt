@@ -171,7 +171,7 @@ class PagerDutySource(SourcePlugin):
 
 
 # Run with:
-# poetry run python3 -m holmes.plugins.sources.pagerduty <api-key> <user-email>
+# uv run python3 -m holmes.plugins.sources.pagerduty <api-key> <user-email>
 if __name__ == "__main__":
     import sys
 

@@ -27,7 +27,7 @@
 #   export RUN_LIVE=true OPENAI_API_KEY=dummy
 #   export MODEL=openrouter/openai/gpt-4.1-mini
 #   export CLASSIFIER_MODEL=openrouter/openai/gpt-4.1
-#   poetry run pytest tests/llm/test_ask_holmes.py \
+#   uv run pytest tests/llm/test_ask_holmes.py \
 #     -m "llm and regression and not network" \
 #     --no-cov -n 4 -p no:cacheprovider
 #
@@ -209,6 +209,6 @@ echo "  unset BRAINTRUST_API_KEY BRAINTRUST_SERVICE_TOKEN"
 echo "  export RUN_LIVE=true OPENAI_API_KEY=dummy"
 echo "  export MODEL=openrouter/openai/gpt-4.1-mini"
 echo "  export CLASSIFIER_MODEL=openrouter/openai/gpt-4.1"
-echo "  poetry run pytest tests/llm/test_ask_holmes.py \\"
+echo "  uv run pytest tests/llm/test_ask_holmes.py \\"
 echo "    -m 'llm and regression and not network' \\"
 echo "    --no-cov -n 4 -p no:cacheprovider"

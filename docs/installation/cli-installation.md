@@ -49,22 +49,22 @@ Run HolmesGPT from your terminal as a standalone CLI tool.
        holmes ask --help
        ```
 
-=== "From Source (Poetry)"
+=== "From Source (uv)"
 
     For development or custom builds:
 
-    1. Install [Poetry](https://python-poetry.org/docs/#installation){:target="_blank"} 2.4 or higher
+    1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/){:target="_blank"} 0.9.17 or higher
 
     2. Install HolmesGPT:
        ```bash
        git clone https://github.com/HolmesGPT/holmesgpt.git
        cd holmesgpt
-       poetry install --no-root
+       uv sync --no-dev
        ```
 
     3. Verify installation:
        ```bash
-       poetry run holmes ask --help
+       uv run --no-dev holmes ask --help
        ```
 
 === "Docker Container"

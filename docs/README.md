@@ -5,14 +5,14 @@ This file explains how to build and serve the HolmesGPT documentation locally.
 ## Prerequisites
 
 - Python 3.10+
-- Poetry 2.4 or higher
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or higher
 
 ## Installation
 
-Install MkDocs and required dependencies using poetry:
+Install MkDocs and required dependencies using uv:
 
 ```bash
-poetry install --with=dev
+uv sync
 ```
 
 ## Building Documentation
@@ -23,10 +23,10 @@ To serve the documentation locally with live reload:
 
 ```bash
 # From the repository root (serves on http://127.0.0.1:7000)
-poetry run mkdocs serve --dev-addr=127.0.0.1:7000
+uv run mkdocs serve --dev-addr=127.0.0.1:7000
 
 # Or specify a different port
-poetry run mkdocs serve --dev-addr=127.0.0.1:8001
+uv run mkdocs serve --dev-addr=127.0.0.1:8001
 ```
 
 The documentation will be available at `http://127.0.0.1:7000` (or the port you specified).
@@ -36,7 +36,7 @@ The documentation will be available at `http://127.0.0.1:7000` (or the port you 
 To build the static documentation site:
 
 ```bash
-poetry run mkdocs build
+uv run mkdocs build
 ```
 
 This creates a `site/` directory with the built documentation.
@@ -46,7 +46,7 @@ This creates a `site/` directory with the built documentation.
 To check for warnings and broken links:
 
 ```bash
-poetry run mkdocs serve --strict
+uv run mkdocs serve --strict
 ```
 
 This will stop the build if there are any warnings.
@@ -110,7 +110,7 @@ Which files under `docs/` are published, and how to keep one out of the site, is
 ## Common Issues
 
 ### Broken Links
-- Run `poetry run mkdocs serve --strict` to identify broken links
+- Run `uv run mkdocs serve --strict` to identify broken links
 - Ensure all relative links use `.md` extension
 - Check that linked files exist
 

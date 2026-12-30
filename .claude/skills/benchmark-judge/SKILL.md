@@ -15,7 +15,7 @@ Pick the latest benchmark with the most iterations from `docs/development/evalua
 ```bash
 # Judges are model_list names, e.g. the CI secret MODEL_LIST_YAML
 export MODEL_LIST_FILE_LOCATION=/path/to/model_list.yaml
-poetry run python .claude/skills/benchmark-judge/benchmark_judge.py <run_id> \
+uv run python .claude/skills/benchmark-judge/benchmark_judge.py <run_id> \
   --judges haiku-5.5-medium,gpt-6.1-sol-medium,deepseek-v4-pro,opus-5.5-medium
 ```
 
@@ -33,7 +33,7 @@ Write every verdict to a labels file, `{"<case id>": "A" | "B"}`, with the case 
 ## Step 3: Report
 
 ```bash
-poetry run python .claude/skills/benchmark-judge/benchmark_judge.py <run_id> --labels labels.json
+uv run python .claude/skills/benchmark-judge/benchmark_judge.py <run_id> --labels labels.json
 ```
 
 Present the accuracy, cost and latency tables (same shape as the benchmark reports) and recommend a judge: lowest FP + FN first (a false pass hides a real regression, so weigh FP above FN), then p95 latency and total cost. Quote one disputed case each judge got wrong to show the failure mode.

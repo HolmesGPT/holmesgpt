@@ -6,8 +6,8 @@ happens in <10s. If it falls back to poll, claim takes ~120s.
 
 Run:
     ENABLE_CONVERSATION_WORKER=true CONVERSATION_WORKER_USE_REALTIME_BROADCAST=true \
-        poetry run python server.py &
-    poetry run python tests/core/conversations_worker/integration/broadcast_health_check.py
+        uv run python server.py &
+    uv run python tests/core/conversations_worker/integration/broadcast_health_check.py
 
 Requires: ROBUSTA_UI_TOKEN, CLUSTER_NAME
 """

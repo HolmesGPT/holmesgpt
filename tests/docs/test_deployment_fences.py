@@ -484,7 +484,7 @@ def test_the_fence_checks_without_kubernetes_validate_fail_saying_what_to_instal
     hidden = "import sys; sys.modules['kubernetes_validate'] = None; import docs.fence_checks"
     result = subprocess.run([sys.executable, "-c", hidden], cwd=REPO, capture_output=True, text=True)
     assert result.returncode != 0
-    assert "the chart checks need kubernetes-validate, a dev dependency: run `poetry install --with dev`" in result.stderr
+    assert "the chart checks need kubernetes-validate, a dev dependency: run `uv sync`" in result.stderr
 
 
 def test_the_keys_a_derived_cli_tab_shows_are_holmes_config_keys():

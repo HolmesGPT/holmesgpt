@@ -32,16 +32,16 @@ All results are stored in [History](./history/index.md). Fast benchmark results 
 
 ```bash
 # Prerequisites
-poetry install --with=dev
+uv sync
 
 # Run regression tests (should always pass)
-RUN_LIVE=true poetry run pytest -m 'llm and easy' --no-cov
+RUN_LIVE=true uv run pytest -m 'llm and easy' --no-cov
 
 # Run specific test
-RUN_LIVE=true poetry run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
+RUN_LIVE=true uv run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
 
 # Run with multiple iterations for reliable results
-RUN_LIVE=true ITERATIONS=10 poetry run pytest -m 'llm and easy'
+RUN_LIVE=true ITERATIONS=10 uv run pytest -m 'llm and easy'
 ```
 
 **[→ Complete guide to running evaluations](./running-evals.md)**
@@ -67,7 +67,7 @@ Track and debug evaluation results with Braintrust:
 
 ```bash
 export BRAINTRUST_API_KEY=your-key
-RUN_LIVE=true poetry run pytest -m 'llm and easy'
+RUN_LIVE=true uv run pytest -m 'llm and easy'
 ```
 
 **[→ Reporting and analysis guide](./reporting.md)**
@@ -90,7 +90,7 @@ Compare different LLMs to find the best for your use case:
 # Test multiple models in one run
 RUN_LIVE=true MODEL=gpt-4o,anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4o \
-  poetry run pytest -m 'llm and easy'
+  uv run pytest -m 'llm and easy'
 ```
 
 See the [latest results](./latest-results.md) for current model performance comparisons.

@@ -6,7 +6,7 @@ Requires a running Holmes server with ENABLE_CONVERSATION_WORKER=true and:
     CLUSTER_NAME       - target cluster
 
 Run:
-    poetry run pytest tests/core/conversations_worker/integration/ \
+    uv run pytest tests/core/conversations_worker/integration/ \
         -m conversation_worker --no-cov -v
 
 Each test creates real Conversation rows in Supabase, waits for Holmes to

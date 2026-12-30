@@ -1177,7 +1177,7 @@ class TestLiveAtlassianOAuthDiscovery:
     These tests hit real Atlassian endpoints to verify our discovery logic
     matches what the MCP SDK does. No authentication is needed — only discovery.
 
-    Run manually: poetry run pytest tests/test_mcp_oauth.py -k "LiveAtlassian" -m manual -v --no-cov
+    Run manually: uv run pytest tests/test_mcp_oauth.py -k "LiveAtlassian" -m manual -v --no-cov
     """
 
     ATLASSIAN_MCP_URL = "https://mcp.atlassian.com/v1/mcp"
@@ -1276,7 +1276,7 @@ class TestLiveAtlassianOAuthDiscovery:
     def test_full_oauth_flow_with_browser(self):
         """End-to-end: discover endpoints, register client, open browser for user login.
 
-        Run with: poetry run pytest tests/test_mcp_oauth.py -k "test_full_oauth_flow_with_browser" -v --no-cov -s
+        Run with: uv run pytest tests/test_mcp_oauth.py -k "test_full_oauth_flow_with_browser" -v --no-cov -s
         """
         # Step 1: Discover OAuth endpoints
         toolset = RemoteMCPToolset(name="atlassian-live", enabled=True)
