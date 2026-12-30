@@ -172,9 +172,9 @@ exclude-newer = "7 days"
 
 [tool.uv.exclude-newer-package]
 # To take a CVE fix sooner, add a line here for it and for every dependency that is also too new, and run
-# make upgrade-package PACKAGE=<package>. It and make update-deps first delete each line whose date the wait above
-# has passed, which would otherwise hold its package back at that date.
-# <package> = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
+# make upgrade-package PACKAGE=<package>. That target and make update-deps first delete each line whose date the
+# wait above has passed, which would otherwise hold its package back at that date.
+# "<package>" = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
 
 [tool.uv.build-backend]
 module-name = ["holmes"]

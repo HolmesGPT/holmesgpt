@@ -77,7 +77,9 @@ def main() -> None:
     settings = uv_settings(path, text)
     prefix = "" if path.name == "uv.toml" else "tool.uv."
     table = f"[{prefix}exclude-newer-package]"
-    form = f'write each exception under {table} as <package> = "<YYYY-MM-DD>T00:00:00Z"'
+    form = (
+        f'write each exception under {table} as "<package>" = "<YYYY-MM-DD>T00:00:00Z"'
+    )
 
     now = datetime.now(UTC)
     cutoff = now - timedelta(days=wait_days(path, settings, prefix))

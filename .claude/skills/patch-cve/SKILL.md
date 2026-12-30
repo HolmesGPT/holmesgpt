@@ -129,7 +129,7 @@ The images install the versions `uv.lock` pins (uv 0.9.17 or higher to update it
 3. uv resolves only versions released at least 7 days ago. If the fixed version is newer than that, uv says it was filtered by `exclude-newer`. Add a line for it, and for every dependency of it that is also too new, under `[tool.uv.exclude-newer-package]`, then run the command again:
    ```toml
    [tool.uv.exclude-newer-package]
-   <package> = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
+   "<package>" = "<tomorrow in UTC, YYYY-MM-DD>T00:00:00Z"
    ```
    `make upgrade-package` and `make update-deps` first delete each line whose date the wait has passed.
 4. Verify:
