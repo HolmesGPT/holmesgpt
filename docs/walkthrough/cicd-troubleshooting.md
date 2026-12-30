@@ -1,12 +1,12 @@
 # CI/CD Pipeline Troubleshooting
 
-HolmesGPT can be integrated into CI/CD pipelines to automatically troubleshoot deployment failures, providing instant insights when deployments fail. Optionally, you can get the AI investigation results sent directly to your Slack channel, with a Slack bot token (`xoxb-...`) that has the `chat:write`, `chat:write.public` and `files:write` scopes.
+HolmesGPT can be integrated into CI/CD pipelines to automatically troubleshoot deployment failures, providing instant insights when deployments fail. Optionally, you can get the AI investigation results sent directly to your Slack channel.
 
 ![CI/CD Failure Example](../assets/cicd-failure-example.png)
 
 ## Automated Deployment Troubleshooting
 
-Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot deployment failures and send results to Slack:
+Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot deployment failures and send results to Slack. `SLACK_TOKEN` holds a Slack bot token (`xoxb-...`) with the scopes listed under [Slack Destination](../operator/destinations.md#slack-destination):
 
 ```yaml
 # .github/workflows/deploy.yml or gitlab-ci.yml
