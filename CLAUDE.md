@@ -789,7 +789,7 @@ When asked about content from the HolmesGPT documentation website (https://holme
 
 ## MkDocs Navigation
 
-The docs site uses the `awesome-nav` plugin. Navigation is controlled by `.nav.yml` files in each `docs/` subdirectory, **not** by the `nav:` section in `mkdocs.yml`. When adding a new docs page, you must add it to the `.nav.yml` file in the corresponding directory (e.g., `docs/reference/.nav.yml` for reference pages).
+The docs site uses the `awesome-nav` plugin. Navigation is controlled by `.nav.yml` files in each `docs/` subdirectory. When adding a new docs page, you must add it to the `.nav.yml` file in the corresponding directory (e.g., `docs/reference/.nav.yml` for reference pages).
 
 Every file under `docs/` is published unless MkDocs skips it (dotfiles such as `.nav.yml`, and a top-level `templates/` directory) or a pattern in `exclude_docs` in `mkdocs.yml` matches it. A `.nav.yml` decides only the navigation, not what is published. The `*.py` pattern covers the Python modules (the fence and hook modules such as `docs/custom_fences.py`); any other build-only file needs its own pattern.
 
