@@ -16,13 +16,11 @@ jobs:
       with:
         python-version: '3.11'
 
-    - name: Install Poetry
-      run: |
-        python -m venv "$RUNNER_TEMP/poetry"
-        "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r .github/poetry-requirements.txt
-        mkdir -p "$HOME/.local/bin"
-        ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
-        poetry config virtualenvs.create false
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.14.0"
+        python-version: '3.11'
 
     - name: Update package version
       env:
@@ -31,14 +29,13 @@ jobs:
         sed -i "s/__version__ = .*/__version__ = \"$TAG\"/g" holmes/__init__.py
         sed -i "s/version = \"0.0.0\"/version = \"$TAG\"/g" pyproject.toml
 
-    - name: Install dependencies
-      run: poetry install --no-root
-
     - name: Build package
-      run: poetry build
+      run: uv build
 
     - name: Check package files
       run: python3 scripts/check_package_files.py dist/*
 
     - name: Publish to PyPI
-      run: poetry publish -u __token__ -p ${{ secrets.PYPI_TOKEN }}
+      env:
+        UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+      run: uv publish

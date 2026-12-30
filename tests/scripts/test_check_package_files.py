@@ -247,7 +247,7 @@ def test_sdist_generated_files_accepted(tmp_path):
             "pkg-1.0/README.md",
             "pkg-1.0/pkg/__init__.py",
             "pkg-1.0/PKG-INFO",
-            "pkg-1.0/setup.py",
+            "pkg-1.0/pyproject.toml.orig",
         ],
     )
     r = run("--root", str(repo), sdist)
@@ -256,11 +256,11 @@ def test_sdist_generated_files_accepted(tmp_path):
 
 def test_chart_with_sdist_file_names_fails(tmp_path, chart):
     tgz = make_tar(
-        tmp_path / "c.tgz", ["chart/Chart.yaml", "chart/PKG-INFO", "chart/setup.py"]
+        tmp_path / "c.tgz", ["chart/Chart.yaml", "chart/PKG-INFO", "chart/pyproject.toml.orig"]
     )
     r = run("--root", str(chart / "chart"), tgz)
     assert r.returncode == 1
-    assert "chart/PKG-INFO" in r.stderr and "chart/setup.py" in r.stderr
+    assert "chart/PKG-INFO" in r.stderr and "chart/pyproject.toml.orig" in r.stderr
 
 
 def test_sdist_pkg_info_in_subfolder_is_not_generated(tmp_path):

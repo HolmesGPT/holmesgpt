@@ -3,7 +3,7 @@
 # Titles and aliases are kept: mike preserves them when a version is redeployed without them.
 # Pushing is left to the caller (git push origin gh-pages).
 #
-# Usage: scripts/rebuild-published-docs.sh   (run with mike on PATH, e.g. under poetry run)
+# Usage: scripts/rebuild-published-docs.sh   (run with mike on PATH, e.g. under uv run)
 set -euo pipefail
 
 repo=$(git rev-parse --show-toplevel)

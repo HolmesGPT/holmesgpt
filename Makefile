@@ -1,20 +1,27 @@
-.PHONY: docs
+.PHONY: docs update-deps
+
+# uv older than 0.9.17 ignores a wait in days, so run this release whichever uv is first on PATH.
+UV_VERSION := 0.14.0
+PINNED_UV := uvx uv@$(UV_VERSION)
 
 check:
-	poetry run pre-commit run -a
+	$(PINNED_UV) run pre-commit run -a
 
+update-deps:
+	$(PINNED_UV) run --no-project --python '>=3.11' scripts/release_wait.py prune pyproject.toml
+	$(PINNED_UV) lock --upgrade
 
 test-llm-ask-holmes:
-	poetry run pytest tests/llm/test_ask_holmes.py -n 6 -vv
+	$(PINNED_UV) run pytest tests/llm/test_ask_holmes.py -n 6 -vv
 
 test-without-llm:
-	poetry run pytest tests -m "not llm"
+	$(PINNED_UV) run pytest tests -m "not llm"
 
 docs:
-	poetry run mkdocs serve --dev-addr=127.0.0.1:7000
+	$(PINNED_UV) run mkdocs serve --dev-addr=127.0.0.1:7000
 
 docs-build:
-	poetry run mkdocs build
+	$(PINNED_UV) run mkdocs build
 
 docs-strict:
-	poetry run mkdocs serve --dev-addr=127.0.0.1:7000 --strict
+	$(PINNED_UV) run mkdocs serve --dev-addr=127.0.0.1:7000 --strict

@@ -23,10 +23,10 @@ if [ -z "$PYPI_TOKEN" ]; then
     exit 1
 fi
 
-# Check if Poetry is installed
-if ! command -v poetry &> /dev/null; then
-    echo "Error: Poetry is not installed"
-    echo "Please install Poetry first: https://python-poetry.org/docs/#installation"
+# Check if uv is installed
+if ! command -v uv &> /dev/null; then
+    echo "Error: uv is not installed"
+    echo "Please install uv first: https://docs.astral.sh/uv/getting-started/installation/"
     exit 1
 fi
 
@@ -60,16 +60,12 @@ echo "Updating package version to $VERSION..."
 sed 's/__version__ = .*/__version__ = "'$VERSION'"/g' "$backup/__init__.py" > holmes/__init__.py
 sed 's/version = "0.0.0"/version = "'$VERSION'"/g' "$backup/pyproject.toml" > pyproject.toml
 
-# Install dependencies (Poetry will use its own virtualenv)
-echo "Installing dependencies..."
-poetry install --no-root
-
 echo "Building..."
 rm -rf dist
-poetry build
+uv build
 python3 scripts/check_package_files.py dist/*
 
 echo "Publishing to PyPI..."
-poetry publish -u __token__ -p $PYPI_TOKEN
+UV_PUBLISH_TOKEN="$PYPI_TOKEN" uv publish
 
 echo "Successfully published HolmesGPT $VERSION to PyPI!"

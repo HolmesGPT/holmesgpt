@@ -1,11 +1,10 @@
 # Alpine-based image (switched from Debian bookworm to drop unfixable perl
 # CVEs; Alpine git has no perl dependency).
 
-# Build-tooling version floors, shared across both build stages (re-declared
-# with a bare `ARG` inside each stage that uses them). CVE fixes:
+# Build-tooling version floors for the final stage's system Python. CVE fixes:
 #   wheel >= 0.46.2     CVE-2026-24049
 #   pip >= 26.1         CVE-2026-3219/6357, CVE-2025-8869
-#   setuptools >= 80.0  CVE-2026-1703 (final-stage system Python only)
+#   setuptools >= 80.0  CVE-2026-1703
 ARG PIP_MIN_VERSION=26.1
 ARG WHEEL_MIN_VERSION=0.46.2
 ARG SETUPTOOLS_MIN_VERSION=80.0.0
@@ -31,16 +30,10 @@ RUN apk add --no-cache \
 
 WORKDIR /
 
-# Create venv; upgrade wheel + pip (CVE floors pinned via the ARGs at the top).
-# The venv is selected via VIRTUAL_ENV/PATH below (sourcing activate in a RUN has
-# no effect — the shell exits when the layer finishes).
-ARG PIP_MIN_VERSION
-ARG WHEEL_MIN_VERSION
-RUN python -m venv /venv --upgrade-deps && \
-    /venv/bin/pip install --upgrade "wheel>=${WHEEL_MIN_VERSION}" "pip>=${PIP_MIN_VERSION}"
-
+# The venv, filled from uv.lock below, holds no pip, setuptools or wheel of its own.
 ENV VIRTUAL_ENV=/venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+RUN python -m venv --without-pip /venv
 
 ARG TARGETARCH
 
@@ -63,21 +56,18 @@ RUN cd /tmp && sha256sum -c helm.gz.sha256 \
     && gunzip /tmp/helm.gz && mv /tmp/helm /helm && chmod +x /helm \
     && rm -f /tmp/helm.gz.sha256
 
-# Set up poetry
-COPY .github/poetry-requirements.txt /tmp/poetry-requirements.txt
+# uv installs exactly what uv.lock pins. The locked versions are exported and installed by hash
+# because "uv sync" downloads from the URLs in uv.lock, which would skip PRIVATE_PACKAGE_REGISTRY.
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 ARG PRIVATE_PACKAGE_REGISTRY="none"
+ARG UV_HTTP_TIMEOUT
+# pyproject.toml: its wait also covers what is needed to build packages that have no wheel.
+COPY pyproject.toml uv.lock /
 RUN if [ "${PRIVATE_PACKAGE_REGISTRY}" != "none" ]; then \
-    pip config set global.index-url "${PRIVATE_PACKAGE_REGISTRY}"; \
+    export UV_DEFAULT_INDEX="${PRIVATE_PACKAGE_REGISTRY}"; \
     fi \
-    && pip install --require-hashes --only-binary :all: -r /tmp/poetry-requirements.txt
-ARG POETRY_REQUESTS_TIMEOUT
-RUN poetry config virtualenvs.create false
-# poetry.toml: its wait also covers what is needed to build packages that have no wheel.
-COPY pyproject.toml poetry.toml poetry.lock /
-RUN if [ "${PRIVATE_PACKAGE_REGISTRY}" != "none" ]; then \
-    poetry source add --priority=primary artifactory "${PRIVATE_PACKAGE_REGISTRY}"; \
-    fi \
-    && poetry install --no-interaction --no-ansi --no-root --with otel
+    && uv export --locked --no-dev --group otel --no-emit-project -o /tmp/requirements.txt \
+    && uv pip install --python /venv/bin/python --require-hashes --no-deps -r /tmp/requirements.txt
 
 
 # Final stage
@@ -148,8 +138,8 @@ ARG AWS_REGION
 RUN git config --global core.symlinks false
 
 # Upgrade base-image system Python's wheel/setuptools (CVE floors pinned via
-# the ARGs at the top of this file), then remove pip from BOTH the system
-# Python and the venv. The runtime never installs packages (the venv is fully
+# the ARGs at the top of this file), then remove pip from the system Python
+# (the venv has none). The runtime never installs packages (the venv is fully
 # populated at build time, holmes never shells out to pip, and pip is not in
 # the bash toolset allowlist), while pip's own vendored dependencies
 # (pip/_vendor/vendor.txt) ship msgpack 1.1.2 (GHSA-6v7p-g79w-8964, High) and
@@ -161,7 +151,6 @@ ARG WHEEL_MIN_VERSION
 ARG SETUPTOOLS_MIN_VERSION
 RUN /usr/local/bin/pip install --upgrade --no-cache-dir \
     "wheel>=${WHEEL_MIN_VERSION}" "setuptools>=${SETUPTOOLS_MIN_VERSION}" "pip>=${PIP_MIN_VERSION}" \
-    && /venv/bin/python -m pip uninstall -y pip \
     && /usr/local/bin/python -m pip uninstall -y pip
 
 COPY ./experimental/ag-ui/server-agui.py /app/experimental/ag-ui/server-agui.py
