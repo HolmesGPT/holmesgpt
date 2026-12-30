@@ -9,7 +9,7 @@ check:
 
 # An exception line under [tool.uv.exclude-newer-package]. update-deps deletes such a line once the wait has passed
 # its date, and CI's check-wait accepts no other form.
-export EXCEPTION_LINE := (?m)^"?[\w.-]+"? *= *"(\d{4}-\d\d-\d\d)T00:00:00Z".*\n
+export EXCEPTION_LINE := (?m)^"[\w.-]+" *= *"(\d{4}-\d\d-\d\d)T00:00:00Z".*\n
 
 # Fails on a wait under 7 days, or on an exception that is not such a line dated no later than tomorrow.
 check-wait:
