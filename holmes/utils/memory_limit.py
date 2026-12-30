@@ -18,11 +18,14 @@ def get_ulimit_prefix() -> str:
     """
     Get the ulimit command prefix for memory protection.
 
-    Returns a shell command prefix that sets virtual memory limit.
+    Returns a shell command prefix that limits how much memory a command can allocate.
     The '|| true' ensures we continue even if ulimit is not supported.
+
+    Uses -d (allocated memory), not -v (address space): Go binaries such as kubectl
+    and helm reserve far more address space than they use, so -v crashes them at startup.
     """
     memory_limit_kb = TOOL_MEMORY_LIMIT_MB * 1024
-    return f"ulimit -v {memory_limit_kb} 2>/dev/null || true; "
+    return f"ulimit -d {memory_limit_kb} 2>/dev/null || true; "
 
 
 def _truncate_oom_output(output: str) -> str:
