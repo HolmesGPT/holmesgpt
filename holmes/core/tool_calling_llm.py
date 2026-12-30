@@ -1439,9 +1439,9 @@ class ToolCallingLLM:
                     )
 
               # One clause, because the checks are ordered rather than typed:
-              # litellm maps a refusal by the body's error *type*, so a 401
-              # whose body says `invalid_request_error` arrives as a
-              # BadRequestError carrying status 401. The refusal is therefore
+              # the class litellm picks for a refusal does not say what it is
+              # (a 401 whose body says `invalid_request_error` has arrived as a
+              # BadRequestError carrying status 401). The refusal is therefore
               # recognised by status before anything keyed on the class runs;
               # the Azure case below is a 400, so it can never be taken first.
               except Exception as e:

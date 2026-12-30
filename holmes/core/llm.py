@@ -481,6 +481,21 @@ def is_anthropic_model(model_name: str) -> bool:
     return any(ident in name_lower for ident in _ANTHROPIC_MODEL_IDENTIFIERS)
 
 
+def _anthropic_federation_configured() -> bool:
+    """Whether LiteLLM will authenticate to Anthropic with workload identity federation.
+
+    LiteLLM turns federation on when the rule, the organization and an identity token are set.
+    """
+    return bool(
+        os.environ.get("ANTHROPIC_FEDERATION_RULE_ID")
+        and os.environ.get("ANTHROPIC_ORGANIZATION_ID")
+        and (
+            os.environ.get("ANTHROPIC_IDENTITY_TOKEN_FILE")
+            or os.environ.get("ANTHROPIC_IDENTITY_TOKEN")
+        )
+    )
+
+
 def _get_image_dimensions(url: str) -> Tuple[int, int]:
     """Get image dimensions from a data URI.
 
@@ -737,6 +752,11 @@ class DefaultLLM(LLM):
             and args.get("vertex_location")
         ):
             return
+        elif provider == "anthropic" and _anthropic_federation_configured():
+            # Workload identity federation: LiteLLM exchanges the workload's OIDC token for a
+            # short-lived Anthropic token, so no ANTHROPIC_API_KEY is needed. validate_environment
+            # does not know about it and reports the key as missing.
+            model_requirements = {"keys_in_environment": True, "missing_keys": []}
         elif provider == "github_copilot":
             # GitHub Copilot uses OAuth device flow for authentication, not
             # traditional API keys.  LiteLLM handles the token lifecycle

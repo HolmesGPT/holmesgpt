@@ -131,11 +131,11 @@ def _ask(ai):
 
 
 def test_litellm_maps_refusals_by_body_type_not_by_status():
-    """The premise the handler rests on: litellm picks the class from the
-    body's error type, so neither the class nor the clause order can decide
-    what a refusal is - only the status can. A 403 is not an
-    AuthenticationError, and a 401 typed `invalid_request_error` arrives as a
-    BadRequestError, the same class the Azure 400 case is keyed on."""
+    """The premise the handler rests on: the class litellm picks for a refusal
+    does not say what the refusal is - only the status does. A 403 is not an
+    AuthenticationError, and which class a 401 typed `invalid_request_error`
+    gets has changed between litellm versions (BadRequestError, the class the
+    Azure 400 case is keyed on, before 1.112). Both keep their status."""
     denied = _mapped_error(403, DISABLED, "robusta_ai_disabled", "Robusta/gpt-5")
     assert not isinstance(denied, AuthenticationError)
     assert getattr(denied, "status_code", None) == 403
@@ -147,7 +147,6 @@ def test_litellm_maps_refusals_by_body_type_not_by_status():
         "Robusta/gpt-5",
         error_type="invalid_request_error",
     )
-    assert isinstance(unauthorized, BadRequestError)
     assert getattr(unauthorized, "status_code", None) == 401
 
 
