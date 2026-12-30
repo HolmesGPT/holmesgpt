@@ -450,6 +450,99 @@ def test_tabular_query_with_no_rows_returns_empty_list(kube_stub):
     assert result["rows"] == []
 
 
+# --- expressions over the whole list, on clusters with more than one page --------
+
+
+def _serve_two_pages(kube_stub):
+    """Three pods over two pages; team-a has pods on both."""
+    page1 = _items("web-1") + _items("db-1", namespace="team-b")
+    kube_stub.serve("/api/v1/pods", _list(page1, cont="tok"))
+    kube_stub.serve("/api/v1/pods", _list(_items("web-2")), page2=True)
+
+
+@pytest.mark.parametrize(
+    "jq_expr,expected",
+    [
+        (".items | length", [3]),
+        ("[.items[] | .metadata.name] | length", [3]),
+        (
+            ".items | group_by(.metadata.namespace) | map({ns: .[0].metadata.namespace, n: length})",
+            [[{"ns": "team-a", "n": 2}, {"ns": "team-b", "n": 1}]],
+        ),
+        ("first(.items[].metadata.name)", ["web-1"]),
+        (".items[0].metadata.name", ["web-1"]),
+        # starts like a per-object expression, but updates and returns the whole list
+        ('.items[] |= .metadata.name | .items | join(",")', ["web-1,db-1,web-2"]),
+    ],
+)
+def test_whole_list_expression_sees_every_page(kube_stub, jq_expr, expected):
+    _serve_two_pages(kube_stub)
+
+    result = _run("kubernetes_jq_query", _params("kubernetes_jq_query", "pods", jq_expr=jq_expr))
+
+    assert result["stderr"] is None
+    assert result["results"] == expected
+    assert result["matches_found"] == len(expected)
+    assert result["total_items_processed"] == 3
+
+
+def test_count_whole_list_expression_sees_every_page(kube_stub):
+    _serve_two_pages(kube_stub)
+
+    result = _run("kubernetes_count", _params("kubernetes_count", "pods", jq_expr=".items | length"))
+
+    assert result["preview"] == ["3"]
+    assert result["matches_found"] == 1
+    assert result["total_items_processed"] == 3
+
+
+@pytest.mark.parametrize("tool_name", PAGINATED_TOOLS)
+@pytest.mark.parametrize(
+    "jq_expr",
+    [
+        ".items[]",
+        ".items[].metadata.name",
+        '.items[] | select(.metadata.name | test("-")) | .metadata.name',
+        ".items[]|.metadata.name",
+    ],
+)
+def test_per_object_expression_matches_every_page(kube_stub, tool_name, jq_expr):
+    _serve_two_pages(kube_stub)
+
+    result = _run(tool_name, _params(tool_name, "pods", jq_expr=jq_expr))
+
+    assert result["stderr"] is None
+    assert result["matches_found"] == 3
+
+
+@pytest.mark.parametrize("tool_name", PAGINATED_TOOLS)
+def test_too_large_list_is_an_error_only_for_whole_list_expressions(kube_stub, tool_name):
+    blob = "x" * 1024**2
+    page1 = [{"metadata": {"name": f"cm-{i}", "namespace": "team-a"}, "data": {"blob": blob}} for i in range(31)]
+    kube_stub.serve("/api/v1/pods", _list(page1, cont="tok"))
+    kube_stub.serve("/api/v1/pods", _list(_items("web-1")), page2=True)
+
+    whole_list = _run(tool_name, _params(tool_name, "pods", jq_expr=".items | length"))
+    per_object = _run(tool_name, _params(tool_name, "pods", jq_expr=".items[] | .metadata.name"))
+
+    assert "too large" in whole_list["stderr"]
+    assert ".items[] | " in whole_list["stderr"]
+    assert whole_list["matches_found"] == 0
+    assert per_object["stderr"] is None
+    assert per_object["matches_found"] == 32
+
+
+@pytest.mark.parametrize("tool_name", PAGINATED_TOOLS)
+def test_failing_whole_list_expression_reports_the_jq_error(kube_stub, tool_name):
+    _serve_two_pages(kube_stub)
+
+    result = _run(tool_name, _params(tool_name, "pods", jq_expr=".items | nosuchfunction"))
+
+    assert "jq expression failed" in result["stderr"]
+    assert "nosuchfunction" in result["stderr"]
+    assert result["matches_found"] == 0
+
+
 # --- large outputs (results must not be passed as a command-line argument) ------
 
 BIG_BLOB = "x" * 3000  # 1000 items x 3KB = ~3MB, above macOS and Linux single-arg limits
