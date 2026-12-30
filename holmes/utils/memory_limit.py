@@ -23,6 +23,7 @@ def get_ulimit_prefix() -> str:
 
     Uses -d (allocated memory), not -v (address space): Go binaries such as kubectl
     and helm reserve far more address space than they use, so -v crashes them at startup.
+    Shared memory is not counted; only the container's memory limit covers it.
     """
     memory_limit_kb = TOOL_MEMORY_LIMIT_MB * 1024
     return f"ulimit -d {memory_limit_kb} 2>/dev/null || true; "

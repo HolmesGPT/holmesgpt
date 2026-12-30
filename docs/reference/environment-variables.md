@@ -404,7 +404,7 @@ export TOOL_MAX_ALLOCATED_CONTEXT_WINDOW_TOKENS=50000
 
 Per-subprocess memory cap (in MB) applied to every tool command Holmes runs. Implemented by prefixing each command with `ulimit -d <value × 1024>`. When a command exceeds the cap, its allocation fails and Holmes prefixes the output with an `[OOM]` hint instructing the LLM to retry with a narrower query.
 
-The cap limits **allocated memory**, not address space that is only reserved, so Go binaries like `kubectl` are not penalized for what they reserve at startup. On Kubernetes, keep this comfortably below the pod's `resources.limits.memory`. On macOS the cap is silently ignored (BSD kernel does not enforce `ulimit -d`).
+The cap limits **allocated memory**, not address space that is only reserved, so Go binaries like `kubectl` are not penalized for what they reserve at startup. Shared memory is not counted. On Kubernetes, keep this comfortably below the pod's `resources.limits.memory`. On macOS the cap is silently ignored (BSD kernel does not enforce `ulimit -d`).
 
 See [Tool Execution Safety](../data-sources/tool-execution-safety.md) for the full mechanism, implications, and tuning guidance.
 

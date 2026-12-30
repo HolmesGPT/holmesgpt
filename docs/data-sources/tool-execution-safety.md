@@ -11,7 +11,7 @@ The default value of `TOOL_MEMORY_LIMIT_MB` depends on CPU architecture:
 - **x86_64:** `800` MB
 - **ARM / aarch64:** `1500` MB
 
-The limit counts memory a command allocates. Address space that is only reserved does not count, so Go binaries like `kubectl` and `helm`, which reserve far more than they use, start normally under any reasonable limit.
+The limit counts memory a command allocates. Address space that is only reserved does not count, so Go binaries like `kubectl` and `helm`, which reserve far more than they use, start normally under any reasonable limit. Shared memory does not count either: a command that uses it can exceed `TOOL_MEMORY_LIMIT_MB`, and only the container's memory limit stops it.
 
 ## What Happens When a Command Exceeds the Limit
 
