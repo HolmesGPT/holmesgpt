@@ -57,7 +57,6 @@ RUN cd /tmp && sha256sum -c helm.gz.sha256 \
 
 # uv installs exactly what uv.lock pins.
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
-ARG UV_HTTP_TIMEOUT
 # pyproject.toml: its wait also covers what is needed to build packages that have no wheel.
 COPY pyproject.toml uv.lock /
 RUN UV_PROJECT_ENVIRONMENT=/venv uv sync --locked --no-dev --group otel --no-install-project
