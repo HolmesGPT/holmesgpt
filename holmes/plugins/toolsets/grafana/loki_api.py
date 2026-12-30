@@ -19,11 +19,18 @@ def parse_loki_response(results: List[Dict]) -> List[Dict]:
     """
     parsed_logs = []
     for result in results:
-        stream = result.get("stream", {})
-        for value in result.get("values", []):
+        labels = result.get("stream")
+        if labels is None:
+            labels = result.get("metric")
+        if labels is None:
+            labels = {}
+        values = result.get("values")
+        if values is None and "value" in result:
+            values = [result["value"]]
+        for value in values or []:
             timestamp, log_line = value
             parsed_logs.append(
-                {"timestamp": timestamp, "log": log_line, "labels": stream}
+                {"timestamp": timestamp, "log": log_line, "labels": labels}
             )
     return parsed_logs
 
