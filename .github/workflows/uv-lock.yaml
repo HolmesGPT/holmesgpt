@@ -10,8 +10,17 @@ name: uv lock
 #         contents: write # scheduled runs only; other runs reduce it to read
 #         issues: write # scheduled runs only
 #
-# Scheduled runs remove dated exclude-newer-package lines once they are 7 days past their date. Every
-# other run checks each uv.lock.
+# Every run but a scheduled one checks each uv.lock.
+#
+# An exception to the wait is a timestamp, the first whole second after the release's last file
+# upload, with a comment saying why:
+#
+#   [tool.uv.exclude-newer-package]
+#   # <CVE ID>
+#   <package> = "2026-01-02T03:04:05Z"
+#
+# Scheduled runs remove these lines once they are 7 days past their date. The result is pushed to the
+# uv-lock-exceptions branch, which belongs to the job: it is the default branch plus one commit.
 
 on:
   workflow_call:
@@ -25,6 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          resolution-strategy: lowest # the oldest uv that required-version allows
       - name: Check every uv.lock
         shell: bash
         run: |
@@ -37,39 +48,47 @@ jobs:
           options = lock.get("options", {})
           exceptions = options.get("exclude-newer-package", {})
           now = d.datetime.now(d.UTC)
+          wait = now - d.timedelta(7)
           parse = d.datetime.fromisoformat
 
           if options.get("exclude-newer-span") != "P7D":
               sys.exit(f'{path}: set exclude-newer = "7 days" under [tool.uv]')
 
-          # uv reads a date alone as the end of that day, so the limit is the end of tomorrow.
-          limit = d.datetime.combine(now.date() + d.timedelta(2), d.time(), d.UTC)
           for name, value in exceptions.items():
-              if not isinstance(value, str) or parse(value) > limit:
-                  sys.exit(f"{path}: date the exception for {name} with a timestamp no later than tomorrow")
+              if not isinstance(value, str) or parse(value) > now + d.timedelta(1):
+                  sys.exit(f"{path}: date the exception for {name} with a timestamp no later than 24 hours from now")
 
-          newer = set()
+          newer, undated = set(), set()
           for package in lock["package"]:
               # uv applies the wait to registry packages only: git, URL and local sources carry no upload time.
               if not package["source"].get("registry", "").startswith(("https://", "http://")):
                   continue
-              latest = now - d.timedelta(7)
+              latest = wait
               if package["name"] in exceptions:
-                  latest = max(latest, parse(exceptions[package["name"]]))
+                  latest = max(wait, parse(exceptions[package["name"]]))
               for file in package.get("wheels", []) + [package.get("sdist", {})]:
-                  if file and ("upload-time" not in file or parse(file["upload-time"]) > latest):
+                  if not file:
+                      continue
+                  if "upload-time" not in file:
+                      undated.add(f"{package['name']} {package['version']}")
+                  elif parse(file["upload-time"]) > latest:
                       newer.add(f"{package['name']} {package['version']}")
+          errors = []
+          if undated:
+              errors.append(f"{path}: the index gave no upload time, so the wait cannot be checked: {', '.join(sorted(undated))}")
           if newer:
-              sys.exit(f"{path}: newer than the wait and not covered by an exception: {', '.join(sorted(newer))}")
+              errors.append(f"{path}: newer than the wait and not covered by an exception: {', '.join(sorted(newer))}")
+          if errors:
+              sys.exit("\n".join(errors))
           PY
 
-          locks=$(git ls-files -- ':(glob)**/uv.lock')
-          if [ -z "$locks" ]; then
+          mapfile -d '' locks < <(git ls-files -z -- ':(glob)**/uv.lock')
+          if [ ${#locks[@]} -eq 0 ]; then
             echo "This repository has no committed uv.lock to check."
             exit 1
           fi
           status=0
-          for lock in $locks; do
+          for lock in "${locks[@]}"; do
             uv lock --check --directory "$(dirname "$lock")" || status=1
             python3 "$RUNNER_TEMP/check.py" "$lock" || status=1
           done
@@ -86,6 +105,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          resolution-strategy: lowest # the oldest uv that required-version allows
       - name: Remove expired exceptions
         shell: bash
         env:
@@ -95,7 +116,7 @@ jobs:
           branch=uv-lock-exceptions
           message="Remove past exclude-newer-package entries"
           marker="<!-- uv-lock-exceptions -->"
-          default=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          default=$GITHUB_REF_NAME # a scheduled run is on the default branch
 
           cat > "$RUNNER_TEMP/expire.py" <<'PY'
           import datetime as d, pathlib, re, sys, tomllib
@@ -107,8 +128,7 @@ jobs:
           def exceptions(text):
               return tomllib.loads(text).get("tool", {}).get("uv", {}).get("exclude-newer-package", {})
 
-          # uv.lock holds each date as uv applies it (a date alone means the end of that day), under the
-          # normalized package name.
+          # uv.lock holds each date as uv applies it, under the normalized package name.
           lock = tomllib.loads((directory / "uv.lock").read_text())
           expired_in_lock = set()
           for name, value in lock.get("options", {}).get("exclude-newer-package", {}).items():
@@ -157,47 +177,34 @@ jobs:
               print(f"- `{path}`: `{name}`")
           PY
 
-          expire() {
-            local lock
-            for lock in $(git ls-files -- ':(glob)**/uv.lock'); do
-              python3 "$RUNNER_TEMP/expire.py" "$(dirname "$lock")" || return
-            done
-          }
-
           git switch -q --detach "origin/$default"
-          expired=$(expire)
+          mapfile -d '' locks < <(git ls-files -z -- ':(glob)**/uv.lock')
+          expired=$(for lock in "${locks[@]}"; do
+            python3 "$RUNNER_TEMP/expire.py" "$(dirname "$lock")" || exit
+          done)
           if [ -z "$expired" ]; then
             echo "Nothing has expired."
             exit 0
           fi
-          git checkout -q -- .
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git rev-parse -q --verify "refs/remotes/origin/$branch" > /dev/null; then
-            exists=true
-            git switch -q -c "$branch" "origin/$branch"
-            git merge -q --no-ff --no-commit -X theirs "origin/$default"
-            # Lock files are not merged by text: start from the default branch's and lock again.
-            git checkout "origin/$default" -- ':(glob)**/uv.lock'
-          else
-            exists=false
-            git switch -q -c "$branch"
-          fi
-          expire > /dev/null
-          for lock in $(git ls-files -- ':(glob)**/uv.lock'); do
+          for lock in "${locks[@]}"; do
             uv lock --directory "$(dirname "$lock")"
           done
-          git add -u
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -a -s -m "$message"
 
-          # The merge is committed even when it leaves the branch's files as they were, if the default
-          # branch changed them since the last merge: otherwise merging the branch would keep its new lines.
-          if $exists && git diff --cached --quiet -- '*pyproject.toml' '*uv.lock' &&
-            git diff --quiet "HEAD...origin/$default" -- '*pyproject.toml' '*uv.lock'; then
+          # Push unless the branch is already this commit: one commit on this head of the default branch, with
+          # these files. So it is rebuilt when the default branch has moved, such as to change a dependency
+          # line that the branch also removes or replaces, or when another entry has expired.
+          if [ "$(git rev-parse -q --verify "origin/$branch^")" = "$(git rev-parse HEAD^)" ] &&
+            git diff --quiet "origin/$branch" HEAD; then
             echo "The branch is up to date."
           else
-            git commit -q -s -m "$message"
-            git push origin "$branch"
+            # Forced, so the branch never carries an older run's commits. The one new commit leaves
+            # .github/workflows as the default branch has it, which a token without the workflows
+            # permission is allowed to push.
+            git push -q --force origin "HEAD:refs/heads/$branch"
           fi
 
           open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
@@ -213,5 +220,7 @@ jobs:
 
           $expired
 
-          The branch [\`$branch\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$branch) removes them and updates \`uv.lock\`. [Open a pull request from it]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$default...$branch?quick_pull=1&body=Closes%20%23$number)."
+          The branch [\`$branch\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$branch) removes them and updates \`uv.lock\`. [Open a pull request from it]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$default...$branch?quick_pull=1&body=Closes%20%23$number).
+
+          Each run that updates the branch replaces what is on it. Its pushes start no workflow on their own: on an open pull request from the branch, select **Approve workflows to run** to run CI on the new commit."
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f body="$body" --silent
