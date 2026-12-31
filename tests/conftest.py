@@ -9,6 +9,7 @@ import yaml
 from holmes.config import Config
 from holmes.core import toolset_manager as toolset_manager_module
 from holmes.core.llm import LLM, ContextWindowUsage
+from holmes.core.supabase_dal import SupabaseDal
 from holmes.core.tools import ToolInvokeContext
 
 DEFAULT_ROBUSTA_MODEL = "Robusta/gpt-5-mini preview (minimal reasoning)"
@@ -43,6 +44,12 @@ ROBUSTA_MODELS: dict[str, Any] = {
 def setup_logging():
     """Setup logging for the test session."""
     logging.getLogger("responses").setLevel(logging.WARNING)
+
+
+@pytest.fixture(autouse=True)
+def store_functions_missing(monkeypatch):
+    """Tests fake table calls, so the store runs on its table fallback."""
+    monkeypatch.setattr(SupabaseDal, "_store_functions_missing", True)
 
 
 @pytest.fixture(autouse=True, scope="function")

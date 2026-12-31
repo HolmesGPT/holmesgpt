@@ -969,7 +969,7 @@ class TestGetHolmesStatusMetadata:
 
     def _rows(self, dal, rows):
         query = dal.client.table.return_value.select.return_value
-        query.eq.return_value.eq.return_value.limit.return_value.execute.return_value = Mock(
+        query.eq.return_value.eq.return_value.execute.return_value = Mock(
             data=rows
         )
         return query
