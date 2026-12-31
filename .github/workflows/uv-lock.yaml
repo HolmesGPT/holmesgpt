@@ -48,7 +48,7 @@ jobs:
           options = lock.get("options", {})
           exceptions = options.get("exclude-newer-package", {})
           now = d.datetime.now(d.UTC)
-          wait = now - d.timedelta(7)
+          cutoff = now - d.timedelta(7)
           parse = d.datetime.fromisoformat
 
           if options.get("exclude-newer-span") != "P7D":
@@ -63,15 +63,15 @@ jobs:
               # uv applies the wait to registry packages only: git, URL and local sources carry no upload time.
               if not package["source"].get("registry", "").startswith(("https://", "http://")):
                   continue
-              latest = wait
+              allowed_until = cutoff
               if package["name"] in exceptions:
-                  latest = max(wait, parse(exceptions[package["name"]]))
+                  allowed_until = max(cutoff, parse(exceptions[package["name"]]))
               for file in package.get("wheels", []) + [package.get("sdist", {})]:
                   if not file:
                       continue
                   if "upload-time" not in file:
                       undated.add(f"{package['name']} {package['version']}")
-                  elif parse(file["upload-time"]) > latest:
+                  elif parse(file["upload-time"]) >= allowed_until: # uv takes files uploaded before the date only
                       newer.add(f"{package['name']} {package['version']}")
           errors = []
           if undated:
