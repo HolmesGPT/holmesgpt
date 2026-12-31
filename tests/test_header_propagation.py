@@ -94,6 +94,55 @@ class TestRenderTemplateHeaders:
 # ---------------------------------------------------------------------------
 
 class TestYAMLToolTemplateContext:
+    @pytest.mark.parametrize("field", ["command", "script"])
+    def test_only_model_inputs_appear_in_schema(self, field):
+        source = (
+            "echo {{ city }} {{ env.COLOR }} {{ request_context.headers['X-Region'] }}"
+        )
+        tool = YAMLTool(name="lookup", description="Lookup", **{field: source})
+
+        schema = tool.get_openai_format()["function"]["parameters"]
+        assert set(schema["properties"]) == {"city"}
+        assert schema["required"] == ["city"]
+
+    @pytest.mark.parametrize("params", [{}, {"request_context": "x"}])
+    def test_runtime_only_tool_can_be_displayed_and_invoked(self, params):
+        tool = YAMLTool(
+            name="lookup",
+            description="Lookup",
+            command="echo {{ request_context.headers['X-Region'] }}",
+        )
+        ctx = ToolInvokeContext.model_construct(
+            tool_number=1,
+            user_approved=False,
+            llm=Mock(),
+            max_token_count=1000,
+            tool_call_id="c1",
+            tool_name=tool.name,
+            request_context={"headers": {"X-Region": "west"}},
+        )
+
+        assert tool.get_parameterized_one_liner(params) == "lookup"
+        assert not tool.parameters
+        result = tool.invoke(params, ctx)
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert result.data == "west"
+
+    def test_display_checks_the_selected_template(self):
+        tool = YAMLTool(
+            name="lookup",
+            description="Lookup",
+            script="echo {{ env.COLOR }} {{ environment }}",
+            user_description="env: {{ environment }}",
+        )
+        assert tool.get_parameterized_one_liner({"environment": "dev"}) == "env: dev"
+
+        tool.user_description = "{% if env.COLOR %}Show color{% endif %}"
+        assert tool.get_parameterized_one_liner({}) == "lookup"
+
+        tool.user_description = None
+        assert tool.get_parameterized_one_liner({"env": "x"}) == "lookup"
+
     def test_command_renders_request_context_header(self):
         """request_context.headers is available in command Jinja2 templates."""
         tool = YAMLTool(
