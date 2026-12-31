@@ -54,6 +54,7 @@ from holmes.plugins.toolsets.investigator.core_investigation import (
 )
 from holmes.plugins.toolsets.kafka import KafkaToolset
 from holmes.plugins.toolsets.kubernetes_logs import KubernetesLogsToolset
+from holmes.plugins.toolsets.mattermost.mattermost import MattermostToolset
 from holmes.plugins.toolsets.mcp.aws_mcp import AwsMCPToolset
 from holmes.plugins.toolsets.mcp.toolset_mcp import MCPMode, RemoteMCPToolset
 from holmes.plugins.toolsets.multi_instance import multi_instance
@@ -124,6 +125,7 @@ def load_python_toolsets(
         multi_instance(MongoDBAtlasToolset),
         SkillsToolset(dal=dal, additional_search_paths=additional_search_paths),
         multi_instance(ServiceNowTablesToolset),
+        multi_instance(MattermostToolset),
         multi_instance(VictoriaLogsToolset),
         DatabaseToolset(),
         multi_instance(ElasticsearchDataToolset),

@@ -34,6 +34,7 @@ nav:
   - Kubernetes Remediation (MCP): kubernetes-remediation-mcp.md
   - KubeVela: kubevela.md
   - MariaDB: database-mariadb.md
+  - Mattermost: mattermost.md
   - MongoDB: mongodb.md
   - MongoDB Atlas: mongodb-atlas.md
   - MySQL: database-mysql.md
