@@ -60,8 +60,8 @@ jobs:
 
           newer, undated = set(), set()
           for package in lock["package"]:
-              # uv applies the wait to registry packages only: git, URL and local sources carry no upload time.
-              if not package["source"].get("registry", "").startswith(("https://", "http://")):
+              # Git, URL, path and editable sources are not registry releases.
+              if "registry" not in package["source"]:
                   continue
               allowed_until = cutoff
               if package["name"] in exceptions:
@@ -201,9 +201,8 @@ jobs:
             git diff --quiet "origin/$branch" HEAD; then
             echo "The branch is up to date."
           else
-            # Forced, so the branch never carries an older run's commits. The one new commit leaves
-            # .github/workflows as the default branch has it, which a token without the workflows
-            # permission is allowed to push.
+            # Forced, so the branch never carries an older run's commits. Its one new commit changes no
+            # file under .github/workflows, which the run's token may not do.
             git push -q --force origin "HEAD:refs/heads/$branch"
           fi
 
