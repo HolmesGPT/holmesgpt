@@ -2,7 +2,6 @@ import json
 import logging
 import os
 import re
-from datetime import datetime
 from typing import Any, Optional, Tuple
 
 
@@ -43,6 +42,7 @@ from holmes.plugins.toolsets.utils import (
     process_timestamps_to_int,
     standard_start_datetime_tool_param_description,
     toolset_name_for_one_liner,
+    unix_to_rfc3339,
 )
 
 
@@ -317,6 +317,9 @@ class QueryMetrics(BaseDatadogMetricsTool):
                 default_time_span_seconds=DEFAULT_TIME_SPAN_SECONDS,
             )
 
+            start_rfc = unix_to_rfc3339(from_time)
+            end_rfc = unix_to_rfc3339(to_time)
+
             url = f"{self.toolset.dd_config.api_url}/api/v1/query"
             headers = get_headers(self.toolset.dd_config)
 
@@ -339,23 +342,10 @@ class QueryMetrics(BaseDatadogMetricsTool):
             output_type = params.get("output_type", "Plain")
 
             if not series:
-                # Include detailed context in error message
-                from_time_param = params.get("from_time")
-                to_time_param = params.get("to_time")
-
-                if from_time_param:
-                    from_desc = from_time_param
-                else:
-                    from_desc = (
-                        f"default (last {DEFAULT_TIME_SPAN_SECONDS // 86400} days)"
-                    )
-
-                to_desc = to_time_param or "now"
-
                 error_msg = (
                     f"The query returned no data.\n"
-                    f"Query: {params.get('query', 'not specified')}\n"
-                    f"Time range: {from_desc} to {to_desc}\n"
+                    f"Query: {query}\n"
+                    f"Time range: {start_rfc} to {end_rfc}\n"
                     f"Please check your query syntax and ensure data exists for this time range."
                 )
 
@@ -393,10 +383,6 @@ class QueryMetrics(BaseDatadogMetricsTool):
                             values.append([timestamp, value])
 
                 prometheus_result.append({"metric": metric_info, "values": values})
-
-            # Convert timestamps to RFC3339 format for start/end
-            start_rfc = datetime.fromtimestamp(from_time).strftime("%Y-%m-%dT%H:%M:%SZ")
-            end_rfc = datetime.fromtimestamp(to_time).strftime("%Y-%m-%dT%H:%M:%SZ")
 
             # Create response matching Prometheus format
             response_data = {
@@ -441,21 +427,9 @@ class QueryMetrics(BaseDatadogMetricsTool):
                 error_msg = (
                     f"Datadog API error (status {e.status_code}): {e.response_text}"
                 )
-                if params:
-                    error_msg += f"\nQuery: {params.get('query', 'not specified')}"
 
-                    from_time_param = params.get("from_time")
-                    to_time_param = params.get("to_time")
-
-                    if from_time_param:
-                        from_desc = from_time_param
-                    else:
-                        from_desc = (
-                            f"default (last {DEFAULT_TIME_SPAN_SECONDS // 86400} days)"
-                        )
-
-                    to_desc = to_time_param or "now"
-                    error_msg += f"\nTime range: {from_desc} to {to_desc}"
+            if query_params:
+                error_msg += f"\nQuery: {query}\nTime range: {start_rfc} to {end_rfc}"
 
             return StructuredToolResult(
                 status=StructuredToolResultStatus.ERROR,
