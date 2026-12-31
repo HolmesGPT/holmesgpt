@@ -297,7 +297,7 @@ Examples:
         try:
             # Build query
             if params.get("base_query"):
-                base_query = params["base_query"]
+                base_query = params["base_query"].strip()
             else:
                 # Use the shared utility with partial matching (regex)
                 filters = self._toolset.build_k8s_filters(params, use_exact_match=False)
@@ -330,7 +330,9 @@ Examples:
             api = GrafanaTempoAPI(self._toolset.grafana_config)
 
             # Step 1: Get all trace summaries
-            stats_query = f"{{{base_query}}}"
+            stats_query = (
+                base_query if base_query.startswith("{") else f"{{{base_query}}}"
+            )
 
             # Debug log the query (useful for troubleshooting)
             import logging
@@ -435,7 +437,7 @@ Examples:
 
             explore_url = _build_grafana_explore_tempo_url(
                 self._toolset.grafana_config,
-                query=f"{{{base_query}}}",
+                query=stats_query,
                 start=start,
                 end=end,
             )
