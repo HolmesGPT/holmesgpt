@@ -5,7 +5,7 @@ These tests verify the complete tool execution flow with transformers
 in a more realistic environment.
 
 Note: These tests execute real shell commands via YAMLTool, which uses
-ulimit for resource protection. On some systems (e.g., macOS), ulimit -v
+ulimit for resource protection. On some systems (e.g., macOS), ulimit -d
 fails and outputs an error to stderr, which gets captured in output.
 These tests are skipped on such systems.
 """
@@ -37,7 +37,7 @@ def _ulimit_produces_clean_output() -> bool:
     """Check if ulimit commands run without producing stderr output."""
     # Test the same command pattern used in get_ulimit_prefix()
     result = subprocess.run(
-        "ulimit -v 1048576 2>/dev/null || true",
+        "ulimit -d 1048576 2>/dev/null || true",
         shell=True,
         capture_output=True,
         text=True,

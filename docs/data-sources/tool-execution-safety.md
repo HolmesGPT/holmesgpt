@@ -1,6 +1,6 @@
 # Tool Execution Safety
 
-HolmesGPT runs many of its tools as shell subprocesses — bash commands, `kubectl`, `grep`, `jq`, and similar. To prevent a single runaway command from exhausting all available memory and crashing Holmes itself (or the pod it runs in), every tool subprocess is wrapped with a `ulimit -v` prefix that caps the virtual memory the command is allowed to allocate.
+HolmesGPT runs many of its tools as shell subprocesses — bash commands, `kubectl`, `grep`, `jq`, and similar. To prevent a single runaway command from exhausting all available memory and crashing Holmes itself (or the pod it runs in), every tool subprocess is wrapped with a `ulimit -d` prefix that caps the memory the command is allowed to allocate.
 
 This page explains how that mechanism works, how to tune it via the `TOOL_MEMORY_LIMIT_MB` environment variable, and the operational implications you need to know before changing the default.
 
@@ -11,11 +11,11 @@ The default value of `TOOL_MEMORY_LIMIT_MB` depends on CPU architecture:
 - **x86_64:** `800` MB
 - **ARM / aarch64:** `1500` MB
 
-The ARM default is higher because ARM toolchains — especially Go binaries like `kubectl` — reserve more virtual address space at startup.
+The limit counts memory a command allocates. Address space that is only reserved does not count, so Go binaries like `kubectl` and `helm`, which reserve far more than they use, start normally under any reasonable limit. Shared memory does not count either: a command that uses it can exceed `TOOL_MEMORY_LIMIT_MB`, and only the container's memory limit stops it.
 
 ## What Happens When a Command Exceeds the Limit
 
-When a subprocess tries to allocate beyond the cap, the kernel sends `SIGKILL` (exit code `137`). Holmes detects this by checking:
+When a subprocess tries to allocate beyond the cap, the allocation fails and most programs exit with an out-of-memory error. If the container itself runs out of memory, the kernel sends `SIGKILL` (exit code `137`). Holmes detects both by checking:
 
 - Exit code `137` or `-9`, OR
 - Strings like `Killed`, `MemoryError`, `Cannot allocate memory`, `bad_alloc`, or `out of memory` on a non-zero exit.
@@ -37,7 +37,7 @@ Some CLIs fetch the full result set from the server and then filter or format it
 - **`kubectl get ... | grep ...`**, `kubectl get ... -o json | jq ...` — the pipe filters *after* the full object has been fetched and serialized.
 
 !!! warning "Why this confuses users"
-    A user who sees `[OOM]` on `argocd app list -o name` and then runs the **exact same command** manually in a terminal will see it succeed. Their terminal has no `ulimit -v` cap, so the command works — even though it allocated far more memory than the output suggests. This looks like a Holmes bug, but it isn't: the command was always memory-heavy, the cap just exposed it.
+    A user who sees `[OOM]` on `argocd app list -o name` and then runs the **exact same command** manually in a terminal will see it succeed. Their terminal has no `ulimit -d` cap, so the command works — even though it allocated far more memory than the output suggests. This looks like a Holmes bug, but it isn't: the command was always memory-heavy, the cap just exposed it.
 
 ## Implications
 
@@ -58,7 +58,7 @@ If you raise one, raise the other in lockstep.
 
 **macOS silently ignores the cap.**
 
-The BSD kernel does not enforce `ulimit -v`, and the `|| true` fallback hides the failure. Local tests on macOS will not reproduce the OOM behavior you'd see in a Linux container or pod. See [Platform Notes](#platform-notes).
+The BSD kernel does not enforce `ulimit -d`, and the `|| true` fallback hides the failure. Local tests on macOS will not reproduce the OOM behavior you'd see in a Linux container or pod. See [Platform Notes](#platform-notes).
 
 **`[OOM]` is the safety net working, not a bug.**
 
@@ -95,9 +95,9 @@ cli: |
 
 ## Platform Notes
 
-- **Linux (containers, pods, most servers):** `ulimit -v` is enforced. The cap behaves as documented.
-- **macOS:** `bash` and `zsh` accept `ulimit -v` but the BSD kernel does not enforce it. The `|| true` fallback swallows the failure, so commands run uncapped. Production behavior must be validated on Linux.
-- **Other shells / minimal containers:** If `ulimit -v` is unavailable, the `|| true` fallback also applies and the cap is effectively disabled. In that case rely on the container's cgroup memory limit instead.
+- **Linux (containers, pods, most servers):** `ulimit -d` is enforced. The cap behaves as documented.
+- **macOS:** `bash` and `zsh` accept `ulimit -d` but the BSD kernel does not enforce it. The `|| true` fallback swallows the failure, so commands run uncapped. Production behavior must be validated on Linux.
+- **Other shells / minimal containers:** If `ulimit -d` is unavailable, the `|| true` fallback also applies and the cap is effectively disabled. In that case rely on the container's cgroup memory limit instead.
 
 ## See Also
 

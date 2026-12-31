@@ -402,9 +402,9 @@ export TOOL_MAX_ALLOCATED_CONTEXT_WINDOW_TOKENS=50000
 ### TOOL_MEMORY_LIMIT_MB
 **Default:** `800` on x86_64, `1500` on ARM / aarch64
 
-Per-subprocess virtual-memory cap (in MB) applied to every tool command Holmes runs. Implemented by prefixing each command with `ulimit -v <value × 1024>`. When a command exceeds the cap, the kernel kills it (exit `137`) and Holmes prefixes the output with an `[OOM]` hint instructing the LLM to retry with a narrower query.
+Per-subprocess memory cap (in MB) applied to every tool command Holmes runs. Implemented by prefixing each command with `ulimit -d <value × 1024>`. When a command exceeds the cap, its allocation fails and Holmes prefixes the output with an `[OOM]` hint instructing the LLM to retry with a narrower query.
 
-The cap limits **virtual address space**, not resident memory — Go binaries like `kubectl` can reserve hundreds of MB at startup, so set this too low and you will break commands that would otherwise use little RAM. On Kubernetes, keep this comfortably below the pod's `resources.limits.memory`. On macOS the cap is silently ignored (BSD kernel does not enforce `ulimit -v`).
+The cap limits **allocated memory**, not address space that is only reserved, so Go binaries like `kubectl` are not penalized for what they reserve at startup. Shared memory is not counted. On Kubernetes, keep this comfortably below the pod's `resources.limits.memory`. On macOS the cap is silently ignored (BSD kernel does not enforce `ulimit -d`).
 
 See [Tool Execution Safety](../data-sources/tool-execution-safety.md) for the full mechanism, implications, and tuning guidance.
 

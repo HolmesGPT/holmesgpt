@@ -1,8 +1,11 @@
 import logging
+import shlex
+import sys
 
 import pytest
 
 from holmes.common.env_vars import TOOL_MEMORY_LIMIT_MB
+from holmes.plugins.toolsets.bash.common.bash import execute_bash_command
 from holmes.utils.memory_limit import (
     OOM_OUTPUT_MAX_LINES,
     _truncate_oom_output,
@@ -18,7 +21,43 @@ class TestGetUlimitPrefix:
         """Test ulimit prefix format with default value."""
         result = get_ulimit_prefix()
         expected_kb = 1024 * TOOL_MEMORY_LIMIT_MB
-        assert result == f"ulimit -v {expected_kb} 2>/dev/null || true; "
+        assert result == f"ulimit -d {expected_kb} 2>/dev/null || true; "
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux enforces ulimit -d")
+class TestLimitOnRealCommands:
+    """Runs real commands under a 200 MB limit."""
+
+    @pytest.fixture(autouse=True)
+    def limit_200_mb(self, monkeypatch):
+        monkeypatch.setattr("holmes.utils.memory_limit.TOOL_MEMORY_LIMIT_MB", 200)
+
+    @staticmethod
+    def _run_python(code: str):
+        return execute_bash_command(
+            f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}", timeout=30
+        )
+
+    def test_reserved_address_space_is_not_limited(self):
+        """Go binaries (kubectl, helm) reserve address space they never use."""
+        result = self._run_python(
+            "import mmap\n"
+            "flags = mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS\n"
+            "reserved = mmap.mmap(-1, 4 * 1024**3, flags=flags, prot=0)\n"
+            "print('started')"
+        )
+        assert result.return_code == 0, result.stdout
+        assert result.stdout == "started"
+
+    def test_allocation_below_limit_succeeds(self):
+        result = self._run_python("data = bytearray(100 * 1024**2); print('done')")
+        assert result.return_code == 0, result.stdout
+        assert result.stdout == "done"
+
+    def test_allocation_above_limit_is_stopped_with_hint(self):
+        result = self._run_python("data = bytearray(400 * 1024**2); print('done')")
+        assert result.return_code != 0
+        assert result.stdout.startswith("[OOM]")
 
 
 class TestCheckOomAndAppendHint:
