@@ -119,7 +119,7 @@ spec:
         kubernetes.io/arch: amd64
       containers:
       - name: bidder
-        image: me-west1-docker.pkg.dev/robusta-development/development/python-flask-otel:2.2
+        image: us-central1-docker.pkg.dev/genuine-flight-317411/fixtures/python-flask-otel:2.2
         imagePullPolicy: IfNotPresent
         command: ["python", "/app/app.py"]
         ports:

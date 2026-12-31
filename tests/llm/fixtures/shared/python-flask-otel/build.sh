@@ -4,7 +4,7 @@
 
 set -e
 
-REGISTRY="me-west1-docker.pkg.dev/robusta-development/development"
+REGISTRY="us-central1-docker.pkg.dev/genuine-flight-317411/fixtures"
 IMAGE_NAME="python-flask-otel"
 IMAGE_TAG="2.2"
 FULL_IMAGE="${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"

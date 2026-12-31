@@ -181,7 +181,7 @@ spec:
       containers:
       - name: app
         # see Dockerfile in tests/llm/fixtures/shared/python-flask-otel/Dockerfile
-        image: me-west1-docker.pkg.dev/robusta-development/development/python-flask-otel:3.0
+        image: us-central1-docker.pkg.dev/genuine-flight-317411/fixtures/python-flask-otel:3.0
         imagePullPolicy: IfNotPresent
         command: ["python", "/app/inventory.py"]
         ports:
@@ -251,7 +251,7 @@ spec:
       containers:
       - name: app
         # see Dockerfile in tests/llm/fixtures/shared/python-flask-otel/Dockerfile
-        image: me-west1-docker.pkg.dev/robusta-development/development/python-flask-otel:3.0
+        image: us-central1-docker.pkg.dev/genuine-flight-317411/fixtures/python-flask-otel:3.0
         imagePullPolicy: IfNotPresent
         command: ["python", "/app/risk.py"]
         ports:
@@ -321,7 +321,7 @@ spec:
       containers:
       - name: app
         # see Dockerfile in tests/llm/fixtures/shared/python-flask-otel/Dockerfile
-        image: me-west1-docker.pkg.dev/robusta-development/development/python-flask-otel:3.0
+        image: us-central1-docker.pkg.dev/genuine-flight-317411/fixtures/python-flask-otel:3.0
         imagePullPolicy: IfNotPresent
         command: ["python", "/app/checkout.py"]
         ports:
