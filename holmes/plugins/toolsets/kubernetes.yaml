@@ -68,6 +68,7 @@ toolsets:
           JQ_FILTER=$(printf '%s' "$JQ_FILTER" | tr $'\n\r' '  ')
 
           err_file=$(mktemp)
+          pages_file=$(mktemp)
           PROCESSED=0
           NOTES='[]'
           SCOPE='null'
@@ -82,7 +83,7 @@ toolsets:
 
           fail() {
             err_content=$(cat "$err_file" 2>/dev/null)
-            rm -f "$err_file"
+            rm -f "$err_file" "$pages_file"
             jq -n --arg stderr "$1 $err_content" --argjson total "$PROCESSED" --argjson notes "$NOTES" --argjson scope "$SCOPE" \
               '{total_items_processed: $total, matches_found: 0, results: [], stderr: $stderr, scope: $scope, notes: $notes}'
             exit 0
@@ -185,6 +186,15 @@ toolsets:
               label_selector: (if $labels == "" then null else $labels end),
               field_selector: (if $fields == "" then null else $fields end)}')
 
+          # Resources are fetched in pages. In '.items[]<path> | ...' everything after the path sees one
+          # object at a time, so the filter can run on each page. Any other filter ('.items | length',
+          # group_by, '.items[] |= ...') needs the whole list, so it runs once, after the last page.
+          PER_OBJECT_RE='^[[:space:]]*\.items\[\](\.[A-Za-z_][A-Za-z0-9_]*|\[\]|\?)*[[:space:]]*(\|([^=]|$)|$)'
+          PER_OBJECT=false
+          [[ "$JQ_FILTER" =~ $PER_OBJECT_RE ]] && PER_OBJECT=true
+          # jq needs many times the size of its input, and tool memory and /tmp are limited
+          MAX_LIST_BYTES=$((30 * 1024 * 1024))
+
           # Process resources in chunks using API pagination
           LIMIT=500
           CONTINUE=""
@@ -206,27 +216,35 @@ toolsets:
             fi
 
             ITEMS_COUNT=$(echo "$OUTPUT" | jq '.items | length')
+            PROCESSED=$((PROCESSED + ITEMS_COUNT))
+            CONTINUE=$(echo "$OUTPUT" | jq -r '.metadata.continue // empty')
 
-            MATCHES=$(echo "$OUTPUT" | jq -c "$JQ_FILTER" 2>>"$err_file")
+            if [ "$PER_OBJECT" = "true" ]; then
+              MATCHES=$(echo "$OUTPUT" | jq -c "$JQ_FILTER" 2>>"$err_file")
+            else
+              printf '%s\n' "$OUTPUT" >> "$pages_file"
+              if [ -n "$CONTINUE" ]; then
+                if [ "$(wc -c < "$pages_file")" -gt "$MAX_LIST_BYTES" ]; then
+                  fail "The ${KIND} list is too large to evaluate this jq expression over all of it. Start the expression with '.items[] | ' to process one object at a time, or narrow the query with namespace, label_selector or field_selector."
+                fi
+                continue
+              fi
+              MATCHES=$(jq -s -c "(.[-1] + {items: map(.items[]?)}) | $JQ_FILTER" "$pages_file" 2>>"$err_file")
+            fi
             jq_exit=$?
             if [ $jq_exit -ne 0 ]; then
               fail "jq expression failed."
             fi
 
-            if [ "$ITEMS_COUNT" -gt 0 ]; then
-              if [ -n "$MATCHES" ]; then
-                if [ -z "$ALL_MATCHES" ]; then
-                  ALL_MATCHES="$MATCHES"
-                else
-                  ALL_MATCHES="$ALL_MATCHES"$'\n'"$MATCHES"
-                fi
-                MATCH_COUNT=$(echo "$MATCHES" | grep -c . || true)
-                TOTAL_MATCHES=$((TOTAL_MATCHES + MATCH_COUNT))
+            if [ -n "$MATCHES" ]; then
+              if [ -z "$ALL_MATCHES" ]; then
+                ALL_MATCHES="$MATCHES"
+              else
+                ALL_MATCHES="$ALL_MATCHES"$'\n'"$MATCHES"
               fi
-              PROCESSED=$((PROCESSED + ITEMS_COUNT))
+              MATCH_COUNT=$(echo "$MATCHES" | grep -c . || true)
+              TOTAL_MATCHES=$((TOTAL_MATCHES + MATCH_COUNT))
             fi
-
-            CONTINUE=$(echo "$OUTPUT" | jq -r '.metadata.continue // empty')
 
             if [ -z "$CONTINUE" ]; then
               break
@@ -234,7 +252,7 @@ toolsets:
           done
 
           err_content=$(cat "$err_file" 2>/dev/null)
-          rm -f "$err_file"
+          rm -f "$err_file" "$pages_file"
 
           # Output results as a JSON object with metadata. Results go through stdin, not --argjson:
           # Linux caps a single argument at 128KB, so larger results failed with "Argument list too long".
@@ -464,6 +482,7 @@ toolsets:
           [ "$SEL_FIELDS" = "None" ] && SEL_FIELDS=""
 
           err_file=$(mktemp)
+          pages_file=$(mktemp)
           TOTAL_PROCESSED=0
           NOTES='[]'
           SCOPE='null'
@@ -478,7 +497,7 @@ toolsets:
 
           fail() {
             err_content=$(cat "$err_file" 2>/dev/null)
-            rm -f "$err_file"
+            rm -f "$err_file" "$pages_file"
             jq -n --arg stderr "$1 $err_content" --argjson total "$TOTAL_PROCESSED" --argjson notes "$NOTES" --argjson scope "$SCOPE" \
               '{total_items_processed: $total, matches_found: 0, preview: [], stderr: $stderr, scope: $scope, notes: $notes}'
             exit 0
@@ -576,6 +595,13 @@ toolsets:
               label_selector: (if $labels == "" then null else $labels end),
               field_selector: (if $fields == "" then null else $fields end)}')
 
+          # Run the filter on each page or once over the whole list; see kubernetes_jq_query
+          JQ_FILTER={{ jq_expr }}
+          PER_OBJECT_RE='^[[:space:]]*\.items\[\](\.[A-Za-z_][A-Za-z0-9_]*|\[\]|\?)*[[:space:]]*(\|([^=]|$)|$)'
+          PER_OBJECT=false
+          [[ "$JQ_FILTER" =~ $PER_OBJECT_RE ]] && PER_OBJECT=true
+          MAX_LIST_BYTES=$((30 * 1024 * 1024))
+
           # Process resources in chunks using API pagination
           LIMIT=500
           CONTINUE=""
@@ -597,8 +623,20 @@ toolsets:
 
             ITEMS_COUNT=$(echo "$OUTPUT" | jq '.items | length')
             TOTAL_PROCESSED=$((TOTAL_PROCESSED + ITEMS_COUNT))
+            CONTINUE=$(echo "$OUTPUT" | jq -r '.metadata.continue // empty')
 
-            BATCH_MATCHES=$(echo "$OUTPUT" | jq -c -r {{ jq_expr }} 2>>"$err_file")
+            if [ "$PER_OBJECT" = "true" ]; then
+              BATCH_MATCHES=$(echo "$OUTPUT" | jq -c -r "$JQ_FILTER" 2>>"$err_file")
+            else
+              printf '%s\n' "$OUTPUT" >> "$pages_file"
+              if [ -n "$CONTINUE" ]; then
+                if [ "$(wc -c < "$pages_file")" -gt "$MAX_LIST_BYTES" ]; then
+                  fail "The ${KIND} list is too large to evaluate this jq expression over all of it. Start the expression with '.items[] | ' to process one object at a time, or narrow the query with namespace, label_selector or field_selector."
+                fi
+                continue
+              fi
+              BATCH_MATCHES=$(jq -s -c -r "(.[-1] + {items: map(.items[]?)}) | $JQ_FILTER" "$pages_file" 2>>"$err_file")
+            fi
             jq_exit=$?
             if [ $jq_exit -ne 0 ]; then
               fail "jq expression failed."
@@ -612,14 +650,13 @@ toolsets:
               fi
             fi
 
-            CONTINUE=$(echo "$OUTPUT" | jq -r '.metadata.continue // empty')
             if [ -z "$CONTINUE" ]; then
               break
             fi
           done
 
           err_content=$(cat "$err_file" 2>/dev/null)
-          rm -f "$err_file"
+          rm -f "$err_file" "$pages_file"
 
           # Count and preview the collected matches
           filtered_matches=$(echo "$ALL_MATCHES" | grep -v '^$' | grep -v '^null$')

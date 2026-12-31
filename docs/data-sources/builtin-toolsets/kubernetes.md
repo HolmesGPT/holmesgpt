@@ -30,6 +30,8 @@ toolsets:
 | kubernetes_tabular_query | Extract specific fields from resources in tabular format with optional filtering |
 | kubernetes_count | Count Kubernetes resources matching a jq filter |
 
+The two jq tools fetch resources in pages of 500. A filter that starts with `.items[]`, such as `.items[] | .metadata.name`, handles one object at a time and works on clusters of any size. Any other filter, such as `.items | length` or `group_by`, runs over the complete list, and returns an error if that list is larger than about 30 MB.
+
 All three tools accept optional parameters that narrow the query on the Kubernetes API server, before any data is sent to HolmesGPT:
 
 | Parameter | Example | Notes |
