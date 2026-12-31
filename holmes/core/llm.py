@@ -558,6 +558,20 @@ def _count_anthropic_image_tokens(message: dict) -> int:
     return image_tokens
 
 
+class _AnthropicTokenCount(int):
+    """Keep the image estimate with the total while serializing as an integer."""
+
+    image_tokens: int
+
+    def __new__(cls, total: int, image_tokens: int) -> "_AnthropicTokenCount":
+        count = super().__new__(cls, total)
+        count.image_tokens = image_tokens
+        return count
+
+    def __getnewargs__(self) -> tuple[int, int]:
+        return int(self), self.image_tokens
+
+
 class LLM:
     # Whether calls go through the Robusta platform, whose refusals are its own
     # (see RelayRefusal) rather than a provider's.
@@ -799,28 +813,37 @@ class DefaultLLM(LLM):
         cached_count = 0
         counted_count = 0
         for message in messages:
-            # Reuse cached per-message token counts when available.
-            # The cache is invalidated (key removed) whenever a message is modified (e.g. truncation).
+            # Content changes invalidate both counts by removing token_count.
             cached = message.get("token_count")
+            has_anthropic_images = is_anthropic and _has_images(message)
+            image_tokens = 0
+            if has_anthropic_images:
+                image_tokens = (
+                    cached.image_tokens
+                    if isinstance(cached, _AnthropicTokenCount)
+                    else _count_anthropic_image_tokens(message)
+                )
+                anthropic_image_tokens += image_tokens
+
             if cached is not None:
                 token_count = cached
                 cached_count += 1
-            elif is_anthropic and _has_images(message):
-                stripped = _strip_images(message)
-                token_count = litellm.token_counter(  # type: ignore
-                    model=self.model, messages=[stripped]
-                )
-                img_tokens = _count_anthropic_image_tokens(message)
-                token_count += img_tokens
-                anthropic_image_tokens += img_tokens
-                message["token_count"] = token_count
-                counted_count += 1
             else:
-                token_count = litellm.token_counter(  # type: ignore
-                    model=self.model, messages=[message]
+                message_for_counting = (
+                    _strip_images(message) if has_anthropic_images else message
                 )
-                message["token_count"] = token_count
+                token_count = litellm.token_counter(  # type: ignore
+                    model=self.model, messages=[message_for_counting]
+                )
+                token_count += image_tokens
                 counted_count += 1
+
+            if has_anthropic_images and not isinstance(cached, _AnthropicTokenCount):
+                # Older and JSON-round-tripped histories only have a plain total.
+                message["token_count"] = _AnthropicTokenCount(token_count, image_tokens)
+            elif cached is None:
+                message["token_count"] = token_count
+
             role = message.get("role")
             if role == "system":
                 system_tokens += token_count
