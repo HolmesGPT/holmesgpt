@@ -3,19 +3,32 @@
 # Targets run this uv release through uvx, whatever uv is installed: uv before 0.9.17 cannot read a wait given in days.
 UV_VERSION := 0.14.0
 PINNED_UV := uvx uv@$(UV_VERSION)
-# scripts/dependency_wait.py imports tomllib, which needs Python 3.11, and the project also supports 3.10.
+# check-wait imports tomllib, which needs Python 3.11, and the project also supports 3.10; update-deps uses the same interpreter.
 PYTHON_311 := $(PINNED_UV) run --no-project --python '>=3.11' python
 
 check:
 	$(PINNED_UV) run pre-commit run -a
 
-# Fails when the wait on new package versions, or an exception to it, is not as the script describes.
+# An exception line under [tool.uv.exclude-newer-package]. update-deps deletes such a line once the wait has passed
+# its date, and CI's check-wait accepts no other form.
+export EXCEPTION_LINE := (?m)^"[\w.-]+" *= *"(\d{4}-\d\d-\d\d)T00:00:00Z".*\n
+
+# Fails on a wait under 7 days, on an exception that is not such a line dated no later than tomorrow, on either
+# setting anywhere else, since uv also reads them from [tool.uv.pip] and index entries, over the ones in [tool.uv],
+# or on a uv.toml, which uv reads in place of [tool.uv].
 check-wait:
-	$(PYTHON_311) scripts/dependency_wait.py check
+	$(PYTHON_311) -c 'import os, re, tomllib, datetime as d; s = open("pyproject.toml", encoding="utf-8").read(); doc = tomllib.loads(s); uv = doc["tool"]["uv"]; latest = f"{d.datetime.now(d.timezone.utc).date() + d.timedelta(1)}T00:00:00Z"; \
+	assert not os.path.exists("uv.toml"), "remove uv.toml and set the uv settings under [tool.uv]"; \
+	assert int(uv["exclude-newer"].removesuffix(" days")) >= 7, "set exclude-newer to 7 days or more"; \
+	left = tomllib.loads(re.sub(os.environ["EXCEPTION_LINE"], "", s))["tool"]["uv"].get("exclude-newer-package"); \
+	assert not left and all(v <= latest for v in uv.get("exclude-newer-package", {}).values()), "write each exception on its own line as \"<package>\" = \"YYYY-MM-DDT00:00:00Z\", dated no later than tomorrow"; \
+	find = lambda v, at: [p for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()) for p in ([f"{at}{k}"] if k in ("exclude-newer", "exclude-newer-package") else find(x, f"{at}{k}."))]; \
+	extra = [p for p in find(doc, "") if p not in ("tool.uv.exclude-newer", "tool.uv.exclude-newer-package")]; \
+	assert not extra, "set exclude-newer and exclude-newer-package only directly under [tool.uv], not at " + ", ".join(extra)'
 
 # First deletes each exception the wait has passed.
 update-deps:
-	$(PYTHON_311) scripts/dependency_wait.py prune
+	$(PYTHON_311) -c 'import os, re, tomllib, datetime as d; p = "pyproject.toml"; s = open(p, encoding="utf-8").read(); days = int(tomllib.loads(s)["tool"]["uv"]["exclude-newer"].removesuffix(" days")); old = str(d.datetime.now(d.timezone.utc).date() - d.timedelta(days)); open(p, "w", encoding="utf-8").write(re.sub(os.environ["EXCEPTION_LINE"], lambda m: "" if m[1] <= old else m[0], s))'
 	$(PINNED_UV) lock --upgrade
 
 test-llm-ask-holmes:
