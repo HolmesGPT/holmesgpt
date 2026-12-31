@@ -71,7 +71,7 @@ from holmes.core.tool_calling_llm import (
 from holmes.core.llm_usage import RequestStats
 from holmes.core.models import ToolApprovalDecision
 from holmes.utils.stream import StreamEvents, StreamMessage
-from holmes.core.tools import pretty_print_toolset_status
+from holmes.core.tools import pretty_print_toolset_status, print_data_source_note
 from holmes.core.tracing import DummyTracer
 from holmes.plugins.toolsets.bash.bash_toolset import BASH_TOOL_NAME
 from holmes.plugins.toolsets.mcp.toolset_mcp import REMOTE_TOOL_NAME_PREFIX
@@ -2839,6 +2839,15 @@ def run_interactive_loop(
                     title_align="left",
                 )
             )
+
+            # The note is cosmetic; a rendering failure must not stop the
+            # per-turn checkpoint below from being written.
+            try:
+                print_data_source_note(ai.tool_executor.toolsets, console)
+            except Exception as e:
+                logging.warning(
+                    "Failed to render data source note: %s", e, exc_info=e
+                )
 
             console.print("")
 

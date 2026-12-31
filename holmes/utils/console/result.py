@@ -5,6 +5,7 @@ from rich.rule import Rule
 
 from holmes.config import Config
 from holmes.core.tool_calling_llm import LLMResult
+from holmes.core.tools import Toolset, print_data_source_note
 from holmes.plugins.destinations import DestinationType
 from holmes.plugins.interfaces import Issue
 from holmes.utils.colors import AI_COLOR
@@ -19,6 +20,7 @@ def handle_result(
     show_tool_output: bool,
     add_separator: bool,
     log_costs: bool = False,
+    toolsets: list[Toolset] | None = None,
 ):
     if destination == DestinationType.CLI:
         if show_tool_output and result.tool_calls:
@@ -32,6 +34,9 @@ def handle_result(
 
         console.print(f"[bold {AI_COLOR}]AI:[/bold {AI_COLOR}]", end=" ")
         console.print(Markdown(result.result))  # type: ignore
+
+        if toolsets:
+            print_data_source_note(toolsets, console)
 
         if log_costs and result.total_cost > 0:
             console.print(

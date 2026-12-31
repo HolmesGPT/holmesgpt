@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -917,6 +918,71 @@ class TestRunInteractiveLoop(unittest.TestCase):
             if "Error:" in str(call_args)
         ]
         self.assertTrue(len(error_calls) > 0)
+
+    @patch("holmes.interactive.check_version_async")
+    @patch("holmes.interactive.PromptSession")
+    @patch("holmes.interactive.build_initial_ask_messages")
+    def test_run_interactive_loop_saves_checkpoint_when_note_rendering_fails(
+        self,
+        mock_build_messages,
+        mock_prompt_session_class,
+        mock_check_version,
+    ):
+        """A failing data-source note must not leave the JSON checkpoint stale."""
+        mock_session = Mock()
+        mock_prompt_session_class.return_value = mock_session
+        mock_session.prompt.side_effect = ["/exit"]
+
+        initial_input = "What is kubernetes?"
+        mock_build_messages.return_value = [{"role": "user", "content": initial_input}]
+
+        # The loop must actually produce a turn with messages to checkpoint.
+        def _mock_call_stream(**kwargs):
+            yield StreamMessage(
+                event=StreamEvents.ANSWER_END,
+                data={
+                    "content": "Test response",
+                    "messages": [
+                        {"role": "user", "content": initial_input},
+                        {"role": "assistant", "content": "Test response"},
+                    ],
+                    "tool_calls": [],
+                    "num_llm_calls": 1,
+                    "costs": {},
+                },
+            )
+
+        self.mock_ai.call_stream = Mock(side_effect=_mock_call_stream)
+
+        mock_tracer = Mock()
+        mock_tracer.start_trace.return_value.__enter__ = Mock(return_value=Mock())
+        mock_tracer.start_trace.return_value.__exit__ = Mock(return_value=None)
+        mock_tracer.get_trace_url.return_value = None
+
+        json_output_file = os.path.join(self.temp_dir, "conversation.json")
+
+        with patch("holmes.interactive.config_path_dir", self.temp_dir), patch(
+            "holmes.interactive.print_data_source_note",
+            side_effect=RuntimeError("note render boom"),
+        ) as mock_note:
+            run_interactive_loop(
+                ai=self.mock_ai,
+                console=self.mock_console,
+                initial_user_input=initial_input,
+                include_files=None,
+                show_tool_output=False,
+                check_version=False,
+                tracer=mock_tracer,
+                json_output_file=json_output_file,
+            )
+        mock_note.assert_called_once()
+
+        # The cosmetic note failure must not swallow the requested checkpoint.
+        self.assertTrue(os.path.exists(json_output_file))
+        with open(json_output_file, encoding="utf-8") as f:
+            saved = json.load(f)
+        self.assertEqual(len(saved["messages"]), 2)
+        self.assertEqual(saved["messages"][0]["content"], initial_input)
 
     def test_run_interactive_loop_unsupported_commands_without_callback(self):
         """Test that feedback command is not available when callback is None."""

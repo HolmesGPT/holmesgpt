@@ -36,7 +36,7 @@ from holmes.core.prompt import (
 )
 from holmes.core.resource_instruction import ResourceInstructionDocument
 from holmes.core.tool_calling_llm import LLMResult, ToolCallingLLM
-from holmes.core.tools import PrerequisiteCacheMode, ToolsetTag, pretty_print_toolset_status
+from holmes.core.tools import PrerequisiteCacheMode, ToolsetTag, pretty_print_toolset_status, print_data_source_note
 from holmes.core.tools_utils.filesystem_result_storage import tool_result_storage
 from holmes.common.env_vars import DEFAULT_CLI_USER
 from holmes.core.oauth_utils import enable_disk_token_store
@@ -446,6 +446,7 @@ def ask(
             show_tool_output,
             False,  # type: ignore
             log_costs,
+            toolsets=ai.tool_executor.toolsets,
         )
 
         if trace_url:
@@ -547,7 +548,7 @@ def alertmanager(
             )
             result = _investigate_issue(ai, issue, config)
             results.append({"issue": issue.model_dump(), "result": result.model_dump()})
-            handle_result(result, console, destination, config, issue, False, True)  # type: ignore
+            handle_result(result, console, destination, config, issue, False, True, toolsets=ai.tool_executor.toolsets)  # type: ignore
 
         if json_output_file:
             write_json_file(json_output_file, results)
@@ -662,6 +663,7 @@ def jira(
             console.print(Rule())
             console.print(f"[bold green]AI analysis of {issue.url}[/bold green]")
             console.print(Markdown(result.result.replace("\n", "\n\n")), style="bold green")  # type: ignore
+            print_data_source_note(ai.tool_executor.toolsets, console)
             console.print(Rule())
             if update:
                 source.write_back_result(issue.id, result)
@@ -789,6 +791,7 @@ def ticket(
             f"[bold green]AI analysis of {issue_to_investigate.url} {prompt}[/bold green]"
         )
         console.print(result.result.replace("\n", "\n\n"), style="bold green")  # type: ignore
+        print_data_source_note(ai.tool_executor.toolsets, console)
         console.print(Rule())
 
         if update:
@@ -875,6 +878,7 @@ def github(
             console.print(Rule())
             console.print(f"[bold green]AI analysis of {issue.url}[/bold green]")
             console.print(Markdown(result.result.replace("\n", "\n\n")), style="bold green")  # type: ignore
+            print_data_source_note(ai.tool_executor.toolsets, console)
             console.print(Rule())
             if update:
                 source.write_back_result(issue.id, result)
@@ -956,6 +960,7 @@ def pagerduty(
             console.print(Rule())
             console.print(f"[bold green]AI analysis of {issue.url}[/bold green]")
             console.print(Markdown(result.result.replace("\n", "\n\n")), style="bold green")  # type: ignore
+            print_data_source_note(ai.tool_executor.toolsets, console)
             console.print(Rule())
             if update:
                 source.write_back_result(issue.id, result)
@@ -1034,6 +1039,7 @@ def opsgenie(
             console.print(Rule())
             console.print(f"[bold green]AI analysis of {issue.url}[/bold green]")
             console.print(Markdown(result.result.replace("\n", "\n\n")), style="bold green")  # type: ignore
+            print_data_source_note(ai.tool_executor.toolsets, console)
             console.print(Rule())
             if update:
                 source.write_back_result(issue.id, result)
