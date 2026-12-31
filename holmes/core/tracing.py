@@ -427,7 +427,9 @@ class TracingFactory:
                 )
                 return DummyTracer()
 
-            return BraintrustTracer(project=project)
+            braintrust_tracer = BraintrustTracer(project=project)
+            TracingFactory._active_tracer = braintrust_tracer
+            return braintrust_tracer
 
         if trace_type.lower() == "otel":
             try:

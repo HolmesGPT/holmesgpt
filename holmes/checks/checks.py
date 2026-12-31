@@ -27,6 +27,7 @@ from holmes.core.issue import Issue, IssueStatus
 from holmes.core.llm import _is_gemini_route
 from holmes.core.llm_usage import RequestStats, attach_request_usage, failure_usage
 from holmes.core.tool_calling_llm import LLMResult, ToolCallingLLM
+from holmes.core.tracing import DummySpan, TracingFactory
 from holmes.core.usage_recorder import (
     UsageRecorderState,
     record_error,
@@ -73,7 +74,9 @@ def _get_check_prompt() -> str:
     return template.render(current_time=current_time)
 
 
-def _execute_ai_check(check: Check, ai: ToolCallingLLM) -> LLMResult:
+def _execute_ai_check(
+    check: Check, ai: ToolCallingLLM, trace_span=DummySpan()
+) -> LLMResult:
     system_message = _get_check_prompt()
     messages = [
         {"role": "system", "content": system_message},
@@ -87,14 +90,19 @@ def _execute_ai_check(check: Check, ai: ToolCallingLLM) -> LLMResult:
     # phases for Gemini instead. Other providers (Anthropic, OpenAI, Vertex
     # Claude, etc.) support both together and take the single-call path.
     if _is_gemini_route(ai.llm.model):
-        return _execute_ai_check_two_phase(check, ai, messages)
+        return _execute_ai_check_two_phase(check, ai, messages, trace_span)
 
-    response: LLMResult = ai.call(messages, response_format=CHECK_RESPONSE_FORMAT)
+    response: LLMResult = ai.call(
+        messages, response_format=CHECK_RESPONSE_FORMAT, trace_span=trace_span
+    )
     return response
 
 
 def _execute_ai_check_two_phase(
-    check: Check, ai: ToolCallingLLM, messages: List[Dict[str, str]]
+    check: Check,
+    ai: ToolCallingLLM,
+    messages: List[Dict[str, str]],
+    trace_span=DummySpan(),
 ) -> LLMResult:
     """Two-phase check execution for Gemini models.
 
@@ -105,7 +113,7 @@ def _execute_ai_check_two_phase(
     schema. Cost/token stats from both phases are summed into the returned
     LLMResult so usage accounting stays accurate.
     """
-    investigation = ai.call(messages)
+    investigation = ai.call(messages, trace_span=trace_span)
 
     coerce_messages = [
         {
@@ -135,13 +143,14 @@ def _execute_ai_check_two_phase(
         **{k: getattr(investigation, k) for k in RequestStats.model_fields}
     )
     try:
-        coerce_response = ai.llm.completion(
-            messages=coerce_messages,
-            tools=None,
-            response_format=CHECK_RESPONSE_FORMAT,
-            stream=False,
-            drop_params=True,
-        )
+        with trace_span.start_span(name="gen_ai.chat"):
+            coerce_response = ai.llm.completion(
+                messages=coerce_messages,
+                tools=None,
+                response_format=CHECK_RESPONSE_FORMAT,
+                stream=False,
+                drop_params=True,
+            )
     except Exception as e:
         # record_error only sees the error, so the billed investigation rides on it.
         total = investigation_stats.model_copy()
@@ -218,52 +227,83 @@ def execute_check(
         if check.description:
             console.print(f"  [dim]Description:[/dim] {check.description}")
 
-    start_time = time.time()
+    tracer = TracingFactory.get_active_tracer()
+    trace_span = tracer.start_trace("holmesgpt.health_check")
+    result: Optional[CheckResult] = None
+
     try:
-        response = _execute_ai_check(check, ai)
-        if recorder_state is not None:
-            # Fire the usage recorder. response IS-A LLMResult (RequestStats
-            # subclass) so cost/token fields come straight off it.
-            record_from_llm_result(recorder_state, response)
-        check_response = _parse_check_response(response)
-        if verbose and console:
-            status_str = "PASS" if check_response.passed else "FAIL"
-            console.print(f"    Result: {status_str}")
-            console.print(f"    Rationale: {check_response.rationale}")
-
-        duration = time.time() - start_time
-
-        if check_response.passed:
-            result = CheckResult(
-                check_name=check.name,
-                status=CheckStatus.PASS,
-                message=f"Check passed. {check_response.rationale}",
-                query=check.query,
-                duration=duration,
-                rationale=check_response.rationale,
-            )
-        else:
-            result = CheckResult(
-                check_name=check.name,
-                status=CheckStatus.FAIL,
-                message=f"Check failed. {check_response.rationale}",
-                query=check.query,
-                duration=duration,
-                rationale=check_response.rationale,
-            )
-
-    except Exception as e:
-        if recorder_state is not None:
-            record_error(recorder_state, e)
-        duration = time.time() - start_time
-        result = CheckResult(
-            check_name=check.name,
-            status=CheckStatus.ERROR,
-            message=f"Check errored: {str(e)}",
-            query=check.query,
-            duration=duration,
-            error=str(e),
+        trace_span.log(
+            metadata={
+                "holmesgpt.health_check.name": check.name,
+                "holmesgpt.health_check.mode": check.mode.value,
+            }
         )
+        start_time = time.time()
+        try:
+            response = _execute_ai_check(check, ai, trace_span=trace_span)
+            trace_span.log(
+                metrics={
+                    name: value
+                    for name, value in (
+                        ("prompt_tokens", response.prompt_tokens),
+                        ("completion_tokens", response.completion_tokens),
+                        ("total_tokens", response.total_tokens),
+                        ("total_cost", response.total_cost),
+                    )
+                    if value is not None
+                }
+            )
+            if recorder_state is not None:
+                # Fire the usage recorder. response IS-A LLMResult (RequestStats
+                # subclass) so cost/token fields come straight off it.
+                record_from_llm_result(recorder_state, response)
+            check_response = _parse_check_response(response)
+            if verbose and console:
+                status_str = "PASS" if check_response.passed else "FAIL"
+                console.print(f"    Result: {status_str}")
+                console.print(f"    Rationale: {check_response.rationale}")
+
+            duration = time.time() - start_time
+
+            if check_response.passed:
+                result = CheckResult(
+                    check_name=check.name,
+                    status=CheckStatus.PASS,
+                    message=f"Check passed. {check_response.rationale}",
+                    query=check.query,
+                    duration=duration,
+                    rationale=check_response.rationale,
+                )
+            else:
+                result = CheckResult(
+                    check_name=check.name,
+                    status=CheckStatus.FAIL,
+                    message=f"Check failed. {check_response.rationale}",
+                    query=check.query,
+                    duration=duration,
+                    rationale=check_response.rationale,
+                )
+
+        except Exception as e:
+            if recorder_state is not None:
+                record_error(recorder_state, e)
+            duration = time.time() - start_time
+            result = CheckResult(
+                check_name=check.name,
+                status=CheckStatus.ERROR,
+                message=f"Check errored: {str(e)}",
+                query=check.query,
+                duration=duration,
+                error=str(e),
+            )
+    finally:
+        try:
+            status = (
+                result.status.value if result is not None else CheckStatus.ERROR.value
+            )
+            trace_span.log(metadata={"holmesgpt.health_check.status": status})
+        finally:
+            trace_span.end()
 
     if console:
         status_color = CHECK_STATUS_COLOR[result.status]

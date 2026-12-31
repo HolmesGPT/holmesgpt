@@ -10,7 +10,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from holmes.core.otel_tracing import OTelSpan
-from holmes.core.tracing import DummySpan, DummyTracer, SpanType, TracingFactory
+from holmes.core.tracing import BraintrustTracer, DummySpan, DummyTracer, SpanType, TracingFactory
 
 
 @pytest.fixture()
@@ -516,6 +516,20 @@ class TestTracingFactoryOTel:
         with patch.dict(os.environ, env, clear=True):
             tracer = TracingFactory.create_tracer(None)
             assert isinstance(tracer, DummyTracer)
+
+
+class TestTracingFactoryBraintrust:
+    """TracingFactory Braintrust registration."""
+
+    def test_factory_registers_braintrust_as_active_tracer(self, monkeypatch):
+        pytest.importorskip("braintrust")
+        monkeypatch.setenv("BRAINTRUST_API_KEY", "test-key")
+        monkeypatch.setattr(TracingFactory, "_active_tracer", None)
+
+        tracer = TracingFactory.create_tracer("braintrust")
+
+        assert isinstance(tracer, BraintrustTracer)
+        assert TracingFactory.get_active_tracer() is tracer
 
 
 class TestOTLPProtocolSelection:

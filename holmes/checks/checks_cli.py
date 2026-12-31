@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from pathlib import Path
 from typing import List, Optional
@@ -25,6 +26,7 @@ from holmes.common.cli_commons import (
 )
 from holmes.config import Config
 from holmes.core.tools import ToolsetTag
+from holmes.core.tracing import TracingFactory
 from holmes.utils.console.logging import init_logging
 
 checks_app = typer.Typer(help="Health checks commands")
@@ -247,6 +249,14 @@ def run_check_command(
     parallel: bool = False,
 ):
     """Main entry point for check command."""
+
+    # Initialize tracing so CLI check runs emit spans when a backend is
+    # configured. Mirrors the server: HOLMES_TRACE_BACKEND selects an explicit
+    # backend, otherwise OTel auto-enables when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+    tracer = TracingFactory.create_tracer(
+        trace_type=os.environ.get("HOLMES_TRACE_BACKEND"), project="HolmesGPT-CLI"
+    )
+    tracer.start_experiment()
 
     # Create runner
     llm = config.create_toolcalling_llm(
