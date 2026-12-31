@@ -88,6 +88,11 @@ DEFAULT_HTTP_ENDPOINT = "http://localhost:4318"
 # Max chars for input/output span attributes; bounded for OTLP limits. Override via env.
 _MAX_ATTR_CHARS = int(os.environ.get("HOLMES_OTEL_MAX_ATTR_CHARS", 100000))
 
+# Chars of a failed tool call's output to keep on its span when
+# HOLMES_LANGFUSE_ATTRIBUTES is off; 0 (default) disables it.
+_ERROR_OUTPUT_CHARS = int(os.environ.get("HOLMES_OTEL_ERROR_OUTPUT_CHARS", 0))
+ATTR_TOOL_ERROR_OUTPUT = "holmesgpt.tool.error_output"
+
 
 def _to_attr_str(value: Any) -> str:
     """Render a value as a bounded string: verbatim if str, else JSON, truncated."""
@@ -297,6 +302,16 @@ class OTelSpan:
                 self._span.set_attribute(
                     "langfuse.observation.status_message", _to_attr_str(kwargs["error"])
                 )
+        elif (
+            _ERROR_OUTPUT_CHARS > 0
+            and kwargs.get("error")
+            and kwargs.get("output") not in (None, "")
+        ):
+            # Only tool spans pass error=; keep what the failing tool returned.
+            self._span.set_attribute(
+                ATTR_TOOL_ERROR_OUTPUT,
+                _to_attr_str(kwargs["output"])[:_ERROR_OUTPUT_CHARS],
+            )
         if "metadata" in kwargs and isinstance(kwargs["metadata"], dict):
             for k, v in kwargs["metadata"].items():
                 if isinstance(v, (int, float, bool)):
