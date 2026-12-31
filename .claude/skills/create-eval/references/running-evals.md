@@ -5,25 +5,25 @@
 ```bash
 # IMPORTANT: Use -k flag, NOT full test path with brackets
 # CORRECT:
-poetry run pytest -m 'llm' -k "09_crashpod" --no-cov
-poetry run pytest tests/llm/test_ask_holmes.py -k "114_checkout_latency" --no-cov
+uv run pytest -m 'llm' -k "09_crashpod" --no-cov
+uv run pytest tests/llm/test_ask_holmes.py -k "114_checkout_latency" --no-cov
 
 # WRONG - fails when environment variables are passed:
-# poetry run pytest tests/llm/test_ask_holmes.py::test_ask_holmes[114_checkout_latency-gpt-4o]
+# uv run pytest tests/llm/test_ask_holmes.py::test_ask_holmes[114_checkout_latency-gpt-4o]
 ```
 
 ## Running All Evals
 
 ```bash
 # All LLM tests
-poetry run pytest -m 'llm' --no-cov
+uv run pytest -m 'llm' --no-cov
 
 # In parallel
-poetry run pytest tests/llm/ -n 6
+uv run pytest tests/llm/ -n 6
 
 # Regression tests (easy marker) - all should pass with ITERATIONS=10
-poetry run pytest -m 'llm and easy' --no-cov
-ITERATIONS=10 poetry run pytest -m 'llm and easy' --no-cov
+uv run pytest -m 'llm and easy' --no-cov
+ITERATIONS=10 uv run pytest -m 'llm and easy' --no-cov
 ```
 
 ## Custom Pytest Flags
@@ -36,14 +36,14 @@ ITERATIONS=10 poetry run pytest -m 'llm and easy' --no-cov
 
 ## Environment Variables
 
-Set environment variables BEFORE the poetry command, NOT as pytest arguments:
+Set environment variables BEFORE the uv command, NOT as pytest arguments:
 
 ```bash
 # CORRECT:
-EVAL_SETUP_TIMEOUT=600 poetry run pytest -m 'llm' -k "slow_test" --no-cov
+EVAL_SETUP_TIMEOUT=600 uv run pytest -m 'llm' -k "slow_test" --no-cov
 
 # WRONG:
-# poetry run pytest EVAL_SETUP_TIMEOUT=600 -m 'llm' -k "slow_test"
+# uv run pytest EVAL_SETUP_TIMEOUT=600 -m 'llm' -k "slow_test"
 ```
 
 Available variables:
@@ -62,37 +62,37 @@ Available variables:
 ```bash
 # Test with Anthropic Claude
 MODEL=anthropic/claude-sonnet-4-20250514 CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "test_name"
+  uv run pytest tests/llm/test_ask_holmes.py -k "test_name"
 
 # RECOMMENDED: Test with Opus 4.5 via OpenRouter
 MODEL=openrouter/anthropic/claude-opus-4.5 CLASSIFIER_MODEL=openrouter/openai/gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "test_name"
+  uv run pytest tests/llm/test_ask_holmes.py -k "test_name"
 
 # Model comparison workflow
 EXPERIMENT_ID=gpt41_baseline MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/ -n 6
+  uv run pytest tests/llm/ -n 6
 EXPERIMENT_ID=claude_test MODEL=anthropic/claude-opus-4-1-20250805 CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/ -n 6
+  uv run pytest tests/llm/ -n 6
 ```
 
 ## Debugging
 
 ```bash
 # Verbose output with stdout
-poetry run pytest -vv -s tests/llm/test_ask_holmes.py -k "failing_test" --no-cov
+uv run pytest -vv -s tests/llm/test_ask_holmes.py -k "failing_test" --no-cov
 
 # Run setup only, then iterate on the test
-poetry run pytest -k "test_name" --only-setup --no-cov
-poetry run pytest -k "test_name" --skip-setup --no-cov  # repeat as needed
+uv run pytest -k "test_name" --only-setup --no-cov
+uv run pytest -k "test_name" --skip-setup --no-cov  # repeat as needed
 
 # Keep resources after test for manual inspection
-poetry run pytest -k "test_name" --skip-cleanup --no-cov
+uv run pytest -k "test_name" --skip-cleanup --no-cov
 
 # List tests by marker
-poetry run pytest -m "llm and not network" --collect-only -q
+uv run pytest -m "llm and not network" --collect-only -q
 
 # Background execution for long tests
-nohup poetry run pytest -k "test_name" --no-cov > test.log 2>&1 &
+nohup uv run pytest -k "test_name" --no-cov > test.log 2>&1 &
 ```
 
 ## Tag Management
@@ -119,5 +119,5 @@ Special markers:
 ## SSL Issues in Sandbox Environments
 
 ```bash
-SSL_VERIFY=false poetry run pytest -m "confluence" --no-cov -v
+SSL_VERIFY=false uv run pytest -m "confluence" --no-cov -v
 ```

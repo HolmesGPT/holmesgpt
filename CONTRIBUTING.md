@@ -13,7 +13,7 @@ Please make sure to read and observe our [Governance](./GOVERNANCE.md) docs.
     ```bash
     export DISABLE_PROMETHEUS_TOOLSET=true
     ```
-- Poetry `2.4` or higher
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) `0.9.17` or higher
 - Git
 - An LLM API key (required to use and test HolmesGPT)
   - HolmesGPT supports multiple providers: OpenAI, Anthropic, Azure, Google Vertex AI, and more
@@ -31,7 +31,7 @@ cd holmesgpt
 ### 2. Install dependencies
 
 ```bash
-poetry install --with dev
+uv sync
 ```
 
 This installs HolmesGPT and all development dependencies including test tools.
@@ -69,7 +69,7 @@ For full details on all supported providers and setup, see [Supported LLM Provid
 Test that Holmes runs correctly:
 
 ```bash
-poetry run holmes ask "what OS are you running on?"
+uv run holmes ask "what OS are you running on?"
 ```
 
 ### 5. Run tests
@@ -87,7 +87,7 @@ make test-llm-ask-holmes
 Pre-commit hooks run automatically in CI, so you don't need to run them locally unless you want to verify your changes first. If running locally, you'll need Python 3.11 available on your system (even if your project uses Python 3.14):
 
 ```bash
-poetry run pre-commit run -a
+uv run pre-commit run -a
 ```
 
 **Note:** Pre-commit is configured to use Python 3.11. If you only have Python 3.14 installed, install Python 3.11 as well:

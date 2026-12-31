@@ -113,6 +113,16 @@ jobs:
 
           echo "should_test=$SHOULD_TEST" >> $GITHUB_OUTPUT
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+
+      - name: Check the wait on new package versions
+        run: make check-wait
+
   test:
     needs: check-changes
     if: needs.check-changes.outputs.should_test == 'true'
@@ -132,28 +142,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache Poetry installation and dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: |
-            ~/.local
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: poetry-${{ matrix.python-version }}-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            poetry-${{ matrix.python-version }}-
-
-      - name: Install Poetry
-        run: |
-          python -m pip install --upgrade pip setuptools
-          python -m venv "$RUNNER_TEMP/poetry"
-          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r .github/poetry-requirements.txt
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
-          poetry config virtualenvs.create false
+          version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: poetry install --no-root --with dev
+        run: uv sync --locked --no-install-project
 
       # tests/docs renders the Helm values of every docs example with helm/holmes.
       - name: Install Helm
@@ -165,7 +163,7 @@ jobs:
         shell: bash
         run: |
           # Minimal console output, full details saved to JSON
-          poetry run pytest -m "not llm" \
+          uv run --no-sync pytest -m "not llm" \
             --cov-report= \
             -p no:sugar \
             -q --no-header \
@@ -215,28 +213,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Cache Poetry installation and dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: |
-            ~/.local
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: poetry-3.11-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            poetry-3.11-
-
-      - name: Install Poetry
-        run: |
-          python -m pip install --upgrade pip setuptools
-          python -m venv "$RUNNER_TEMP/poetry"
-          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r .github/poetry-requirements.txt
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
-          poetry config virtualenvs.create false
+          version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+          python-version: "3.11"
 
       - name: Install dependencies
-        run: poetry install --no-root --with dev
+        run: uv sync --locked --no-install-project
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
@@ -244,7 +230,7 @@ jobs:
           version: v4.3.0
 
       - name: Run docs tests
-        run: poetry run pytest tests/docs --no-cov -q --no-header -p no:sugar
+        run: uv run --no-sync pytest tests/docs --no-cov -q --no-header -p no:sugar
 
   build-binary:
     needs: check-changes
@@ -261,35 +247,21 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Cache Poetry installation and dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: |
-            ~/.local
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: poetry-3.11-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            poetry-3.11-
-
-      - name: Install Poetry
-        run: |
-          python -m pip install --upgrade pip setuptools
-          python -m venv "$RUNNER_TEMP/poetry"
-          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r .github/poetry-requirements.txt
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
-          poetry config virtualenvs.create false
+          version: "0.14.0"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+          python-version: "3.11"
 
       - name: Install dependencies and build
         # if you change something here, you must also change it in .github/workflows/build-binaries-and-brew.yaml
         run: |
-          python -m pip install --upgrade pip "setuptools<75" "pyinstaller>=6.11"
-
-          poetry install --no-root
+          uv sync --locked --no-install-project --no-dev --group binary
 
           sudo apt-get install -y binutils
-          pyinstaller holmes_cli.py \
+          uv run --no-sync pyinstaller holmes_cli.py \
             --name holmes \
             --add-data 'holmes/plugins/skills/*:holmes/plugins/skills' \
             --add-data 'holmes/plugins/prompts/*:holmes/plugins/prompts' \

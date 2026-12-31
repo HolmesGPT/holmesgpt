@@ -8,7 +8,7 @@ and the following environment variables:
     CLUSTER_NAME         – cluster to target (must match Holmes's config)
 
 Run with:
-    poetry run pytest tests/core/conversations_worker/integration/ -m conversation_worker --no-cov -v
+    uv run pytest tests/core/conversations_worker/integration/ -m conversation_worker --no-cov -v
 """
 from __future__ import annotations
 

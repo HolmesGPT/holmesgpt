@@ -11,7 +11,7 @@ path with PREFIX removed, for a wheel built from a src/ layout. --allow GLOB
 accepts files the build generates or downloads. --dependency accepts the files of
 a Helm dependency archive, which helm package unpacks under charts/. Files the
 build always generates are accepted without --allow: a wheel's *.dist-info/, and
-the PKG-INFO and setup.py of an sdist (.tar.gz; Helm writes .tgz).
+the PKG-INFO and pyproject.toml.orig of an sdist (.tar.gz; Helm writes .tgz).
 
 A file that ARCHIVE holds more than once fails the check too: helm package writes
 a dependency twice when its unpacked folder sits next to its archive in charts/.
@@ -57,7 +57,7 @@ def generated(path: str, name: str) -> bool:
     if zipfile.is_zipfile(path):
         top, sep, _ = name.partition("/")
         return bool(sep) and top.endswith(".dist-info")
-    return path.endswith(".tar.gz") and name in ("PKG-INFO", "setup.py")
+    return path.endswith(".tar.gz") and name in ("PKG-INFO", "pyproject.toml.orig")
 
 
 def dependency_files(archives: Iterable[str]) -> Set[str]:

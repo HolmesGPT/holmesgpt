@@ -17,7 +17,7 @@ Each file also carries its own `model:` / `env_config:` header lines.
 
 Off unless ANSWER_DUMP_DIR is set, so normal runs are unaffected.
 
-    ANSWER_DUMP_DIR=/tmp/before poetry run pytest -k my_eval --no-cov
+    ANSWER_DUMP_DIR=/tmp/before uv run pytest -k my_eval --no-cov
 """
 
 import hashlib

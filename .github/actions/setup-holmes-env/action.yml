@@ -1,5 +1,5 @@
 name: 'Setup HolmesGPT Environment'
-description: 'Install Python, Poetry, kubectl and HolmesGPT dependencies'
+description: 'Install Python, uv, kubectl and HolmesGPT dependencies'
 
 inputs:
   python-version:
@@ -11,7 +11,7 @@ inputs:
     required: false
     default: 'true'
   working-directory:
-    description: 'Working directory for poetry commands (where pyproject.toml is located)'
+    description: 'Working directory for uv commands (where pyproject.toml is located)'
     required: false
     default: '.'
 
@@ -23,39 +23,20 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
-    - name: Install Poetry
-      shell: bash
-      run: |
-        python -m pip install --upgrade pip setuptools pyinstaller
-
-        # Install Poetry from the hash-locked requirements file
-        python -m venv "$RUNNER_TEMP/poetry"
-        "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --only-binary :all: -r "$GITHUB_ACTION_PATH/../../poetry-requirements.txt"
-        mkdir -p "$HOME/.local/bin"
-        ln -sf "$RUNNER_TEMP/poetry/bin/poetry" "$HOME/.local/bin/poetry"
-
-        # Add Poetry to PATH
-        echo "$HOME/.local/bin" >> $GITHUB_PATH
-
-        # Use in-project virtualenv for efficient caching
-        $HOME/.local/bin/poetry config virtualenvs.in-project true
-
-    - name: Cache Python virtualenv
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+    - name: Install uv (also provides uvx for MCP stdio servers)
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
-        path: ${{ inputs.working-directory }}/.venv
-        key: venv-${{ inputs.python-version }}-${{ hashFiles(format('{0}/poetry.lock', inputs.working-directory)) }}
-
-    - name: Install uv (provides uvx for MCP stdio servers)
-      shell: bash
-      run: |
-        python -m pip install uv
+        version: "0.14.0"
+        # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for this version; update both together
+        checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+        python-version: ${{ inputs.python-version }}
+        working-directory: ${{ inputs.working-directory }}
 
     - name: Install project dependencies
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |
-        poetry install --no-root --with dev
+        uv sync --locked --no-install-project
 
     - name: Add virtualenv to PATH
       shell: bash

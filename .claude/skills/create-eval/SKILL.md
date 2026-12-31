@@ -122,7 +122,7 @@ For detailed anti-hallucination patterns and examples, consult **`references/ant
 ### Phase 1: Verify Collection
 
 ```bash
-poetry run pytest -k "test_name" --collect-only -q --no-cov
+uv run pytest -k "test_name" --collect-only -q --no-cov
 ```
 
 Confirm the test appears in the output. If not, check for tag or YAML errors.
@@ -130,7 +130,7 @@ Confirm the test appears in the output. If not, check for tag or YAML errors.
 ### Phase 2: Run Setup Only
 
 ```bash
-poetry run pytest -k "test_name" --only-setup --no-cov
+uv run pytest -k "test_name" --only-setup --no-cov
 ```
 
 Verify setup completes without errors. Check that infrastructure is ready.
@@ -138,7 +138,7 @@ Verify setup completes without errors. Check that infrastructure is ready.
 ### Phase 3: Run Full Test
 
 ```bash
-poetry run pytest -k "test_name" --no-cov --skip-setup
+uv run pytest -k "test_name" --no-cov --skip-setup
 ```
 
 Use `--skip-setup` to reuse the infrastructure from Phase 2. Verify the test passes.

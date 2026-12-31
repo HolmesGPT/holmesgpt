@@ -142,7 +142,7 @@ class BenchmarkRunner:
     def build_pytest_command(self) -> List[str]:
         """Build the pytest command with all necessary arguments."""
         cmd = [
-            "poetry",
+            "uv",
             "run",
             "pytest",
             "tests/llm/test_ask_holmes.py",
@@ -221,7 +221,7 @@ class BenchmarkRunner:
 
         # Build command to generate report directly to history folder
         cmd = [
-            "poetry",
+            "uv",
             "run",
             "python",
             str(report_script),

@@ -251,7 +251,7 @@ def _extract_certs(dest_dir: str | None = None) -> None:
     print(
         "\n# Then run:\n"
         "# cd /home/dev/build/holmesgpt\n"
-        "# poetry run pytest tests/plugins/toolsets/test_kafka_mtls.py -v"
+        "# uv run pytest tests/plugins/toolsets/test_kafka_mtls.py -v"
     )
 
 

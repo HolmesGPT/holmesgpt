@@ -6,7 +6,7 @@ This guide covers local development workflow for building, modifying, and testin
 
 Before starting development, ensure you have:
 
-- **Python 3.11+** with Poetry 2.4 or higher installed
+- **Python 3.11+** and [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or higher installed
 - **Docker** for building container images
 - **kubectl** configured to access a Kubernetes cluster
 - **Helm 3** installed
@@ -25,21 +25,21 @@ cd holmesgpt
 ### Install Dependencies
 
 ```bash
-# Install Python dependencies with Poetry
-poetry install
+# Install Python dependencies with uv
+uv sync
 
 # Activate virtual environment
-eval $(poetry env activate)
+source .venv/bin/activate
 
 # Install pre-commit hooks
-poetry run pre-commit install
+uv run pre-commit install
 ```
 
 ### Verify Development Environment
 
 ```bash
 # Run operator tests
-poetry run pytest tests/holmes_operator/ -v
+uv run pytest tests/holmes_operator/ -v
 
 ```
 
@@ -232,7 +232,7 @@ curl http://localhost:8080/health
 
 ```bash
 # Activate virtual environment
-eval $(poetry env activate)
+source .venv/bin/activate
 
 # Run operator directly
 python -m holmes_operator.operator
@@ -249,13 +249,13 @@ python -m holmes_operator.operator
 
 ```bash
 # Run all operator tests
-poetry run pytest tests/holmes_operator/ -v
+uv run pytest tests/holmes_operator/ -v
 
 # Run specific test file
-poetry run pytest tests/holmes_operator/test_healthcheck_component.py -v
+uv run pytest tests/holmes_operator/test_healthcheck_component.py -v
 
 # Run with coverage
-poetry run pytest tests/holmes_operator/ --cov=holmes_operator
+uv run pytest tests/holmes_operator/ --cov=holmes_operator
 ```
 
 ### Creating Test Resources

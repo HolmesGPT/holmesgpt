@@ -10,22 +10,22 @@ HolmesGPT is an AI-powered troubleshooting agent that connects to observability 
 
 ### Environment Setup
 ```bash
-# Install dependencies with Poetry
-poetry install
+# Install dependencies with uv
+uv sync
 ```
 
-**Update `poetry.lock` with Poetry 2.4 or higher.** `poetry lock` changes only what your `pyproject.toml` edit needs. `poetry.toml` sets how old a new version must be and says how to take a fix sooner.
+**Update `uv.lock` with uv 0.9.17 or higher.** `uv lock` changes only what your `pyproject.toml` edit needs, and `make update-deps` upgrades every package. `[tool.uv]` in `pyproject.toml` sets how old a new version must be, and the comment under `[tool.uv.exclude-newer-package]` says how to take a fix sooner.
 
 ```bash
-poetry lock
-poetry check --lock       # verify the lockfile matches pyproject.toml
+uv lock
+uv lock --check           # verify the lockfile matches pyproject.toml
 ```
 
 ### Testing
 
 ```bash
-# Install test dependencies with Poetry
-poetry install --with dev
+# Install test dependencies (the dev group is synced by default)
+uv sync
 ```
 
 `tests/docs` also needs Helm on `PATH` (https://helm.sh/docs/intro/install/): it renders every docs example's Helm values with `helm/holmes`, and fails without it.
@@ -33,29 +33,29 @@ poetry install --with dev
 ```bash
 # Run all non-LLM tests (unit and integration tests)
 make test-without-llm
-poetry run pytest tests -m "not llm"
+uv run pytest tests -m "not llm"
 
 # Run LLM evaluation tests (requires API keys)
 make test-llm-ask-holmes          # Test single-question interactions
 make test-llm-investigate         # Test AlertManager investigations
-poetry run pytest tests/llm/ -n 6 -vv  # Run all LLM tests in parallel
+uv run pytest tests/llm/ -n 6 -vv  # Run all LLM tests in parallel
 
-# Run pre-commit checks (includes ruff, mypy, poetry validation)
+# Run pre-commit checks (includes ruff, mypy, lockfile validation)
 # NOTE: Only run these when the user explicitly asks. They run in CI automatically.
 make check
-poetry run pre-commit run -a
+uv run pre-commit run -a
 ```
 
 ### Code Quality (only run when explicitly asked)
 ```bash
 # Format code with ruff
-poetry run ruff format
+uv run ruff format
 
 # Check code with ruff (auto-fix issues)
-poetry run ruff check --fix
+uv run ruff check --fix
 
 # Type checking with mypy
-poetry run mypy
+uv run mypy
 ```
 
 ## Architecture Overview
@@ -180,20 +180,20 @@ See `prometheus/prometheus.py` PrometheusConfig for a complete example.
 
 **Running regular (non-LLM) tests**:
 ```bash
-poetry run pytest tests -m "not llm"
+uv run pytest tests -m "not llm"
 make test-without-llm
 ```
 
 **Running LLM eval tests**:
 ```bash
 # Run specific eval - IMPORTANT: Use -k flag, NOT full test path with brackets
-poetry run pytest -k "09_crashpod" --no-cov
+uv run pytest -k "09_crashpod" --no-cov
 
 # Run all evals in parallel
-poetry run pytest tests/llm/ -n 6 --no-cov
+uv run pytest tests/llm/ -n 6 --no-cov
 
 # Regression evals
-poetry run pytest -m 'llm and easy' --no-cov
+uv run pytest -m 'llm and easy' --no-cov
 ```
 
 For the complete eval CLI reference (flags, env vars, model comparison, debugging), see the `/create-eval` skill which contains full documentation in its reference files.
@@ -288,7 +288,7 @@ When troubleshooting terminal rendering bugs (ghost frames, flickering, misalign
 **Capturing terminal output through a PTY:**
 ```bash
 # Use `script` to force a PTY and capture raw ANSI escape sequences
-script -qec "poetry run python your_script.py" /dev/null > /tmp/raw_output.txt 2>&1
+script -qec "uv run python your_script.py" /dev/null > /tmp/raw_output.txt 2>&1
 ```
 Without a PTY, Rich detects non-interactive mode and skips Live rendering entirely.
 
@@ -409,8 +409,8 @@ For creating, running, and debugging LLM eval tests, use the `/create-eval` skil
 **NEVER submit test changes without verification**:
 
 ### Required Testing Workflow:
-1. **Setup Phase**: `poetry run pytest -k "test_name" --only-setup --no-cov`
-2. **Full Test**: `poetry run pytest -k "test_name" --no-cov`
+1. **Setup Phase**: `uv run pytest -k "test_name" --only-setup --no-cov`
+2. **Full Test**: `uv run pytest -k "test_name" --no-cov`
 3. **Verify Results**: Ensure 100% pass rate and expected behavior
 
 ### When to Test:
@@ -542,8 +542,8 @@ toolsets:
 ```
 
 **Always run evals before submitting when possible:**
-1. `poetry run pytest -k "test_name" --only-setup --no-cov` — verify setup
-2. `poetry run pytest -k "test_name" --no-cov` — run full test
+1. `uv run pytest -k "test_name" --only-setup --no-cov` — verify setup
+2. `uv run pytest -k "test_name" --no-cov` — run full test
 3. Verify cleanup: `kubectl get namespace app-NNN` should return NotFound
 
 ## Running Kubernetes Evals in the Claude Code Sandbox

@@ -15,7 +15,7 @@ The run's pytest report (`eval_results.json`, in the `eval-results-<run_id>` art
 ```bash
 # A run id downloads the artifact (cached under $TMPDIR/review-eval-run/<run_id>/);
 # a path to eval_results.json works too.
-poetry run python .claude/skills/review-eval-run/review_eval_run.py <run_id> \
+uv run python .claude/skills/review-eval-run/review_eval_run.py <run_id> \
   --baseline <previous_run_id | eval_results.json | committed report .md> \
   --exclude-tests 101_loki_historical_logs_pod_deleted,... \
   --model <newest-model> [--min-cache 50] [--braintrust <events.json | experiment>] [--no-braintrust]

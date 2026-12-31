@@ -758,7 +758,7 @@ jobs:
           echo "  pytest args: ${PYTEST_ARGS[*]}"
 
           # Collect test names
-          TEST_LIST=$(poetry run pytest "${PYTEST_ARGS[@]}" 2>/dev/null | grep -E "^tests/llm/" || true)
+          TEST_LIST=$(pytest "${PYTEST_ARGS[@]}" 2>/dev/null | grep -E "^tests/llm/" || true)
           TEST_COUNT=$(echo "$TEST_LIST" | grep -c "^tests/llm/" || true)
 
           # Collect valid markers from pyproject.toml using Python/tomllib (excluding 'llm' which is internal)
@@ -1002,7 +1002,7 @@ jobs:
           [[ -n "$EVAL_FILTER" ]] && PYTEST_ARGS+=(-k "$EVAL_FILTER")
           echo "  pytest args: ${PYTEST_ARGS[*]}"
           set +e
-          poetry run pytest "${PYTEST_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/eval-output.log"
+          pytest "${PYTEST_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/eval-output.log"
           PYTEST_EXIT=${PIPESTATUS[0]}
           set -e
           echo "pytest_exit=$PYTEST_EXIT" >> $GITHUB_OUTPUT

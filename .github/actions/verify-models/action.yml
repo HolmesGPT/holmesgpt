@@ -22,7 +22,7 @@ runs:
         CLASSIFIER_MODEL: ${{ env.CLASSIFIER_MODEL || 'gpt-4.1' }}
         RUN_LIVE: "true"
       run: |
-        poetry run pytest tests/llm/test_model_config.py --no-cov -n auto -p no:sugar -rfs \
+        pytest tests/llm/test_model_config.py --no-cov -n auto -p no:sugar -rfs \
           --json-report --json-report-file=/tmp/verify-models-report.json
         # The llm conftest skips every test if its API pre-check fails
         jq -e '.summary.passed > 0' /tmp/verify-models-report.json > /dev/null

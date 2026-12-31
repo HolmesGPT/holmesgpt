@@ -2,9 +2,7 @@
 *
 !bin/go-cve-rebuild/
 !pyproject.toml
-!poetry.toml
-!poetry.lock
-!.github/poetry-requirements.txt
+!uv.lock
 !holmes/
 !holmes_operator/
 !server.py

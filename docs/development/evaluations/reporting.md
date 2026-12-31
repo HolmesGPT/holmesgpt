@@ -42,10 +42,10 @@ export BRAINTRUST_API_KEY=sk-your-key
 export BRAINTRUST_ORG=your-org
 
 # Run all regression tests with Braintrust tracking
-RUN_LIVE=true poetry run pytest -m 'llm and easy' --no-cov
+RUN_LIVE=true uv run pytest -m 'llm and easy' --no-cov
 
 # Run specific test with tracking
-RUN_LIVE=true poetry run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
+RUN_LIVE=true uv run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
 ```
 
 ### Named Experiment
@@ -55,10 +55,10 @@ export BRAINTRUST_API_KEY=sk-your-key
 export BRAINTRUST_ORG=your-org
 
 # Run with multiple iterations for reliable results
-RUN_LIVE=true ITERATIONS=10 EXPERIMENT_ID=baseline_gpt41 MODEL=gpt-4.1 poetry run pytest -m 'llm and easy' -n 10
+RUN_LIVE=true ITERATIONS=10 EXPERIMENT_ID=baseline_gpt41 MODEL=gpt-4.1 uv run pytest -m 'llm and easy' -n 10
 
 # Compare with different model
-RUN_LIVE=true ITERATIONS=10 EXPERIMENT_ID=claude4 MODEL=anthropic/claude-sonnet-4-20250514 CLASSIFIER_MODEL=gpt-4.1 poetry run pytest -m 'llm and easy' -n 10
+RUN_LIVE=true ITERATIONS=10 EXPERIMENT_ID=claude4 MODEL=anthropic/claude-sonnet-4-20250514 CLASSIFIER_MODEL=gpt-4.1 uv run pytest -m 'llm and easy' -n 10
 ```
 
 ### Key Environment Variables

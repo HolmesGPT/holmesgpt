@@ -60,7 +60,7 @@ try:
     import kubernetes_validate.utils
 except ImportError as e:
     raise ImportError(
-        "the chart checks need kubernetes-validate, a dev dependency: run `poetry install --with dev`"
+        "the chart checks need kubernetes-validate, a dev dependency: run `uv sync`"
     ) from e
 
 # The Kubernetes version whose API schemas, as kubernetes-validate bundles them, the rendered

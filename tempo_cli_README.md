@@ -7,7 +7,7 @@ A simple command-line utility for interacting with Grafana Tempo API, exposing a
 This CLI uses the existing Holmes GPT dependencies. Make sure you have the project dependencies installed:
 
 ```bash
-poetry install
+uv sync
 ```
 
 ## Configuration

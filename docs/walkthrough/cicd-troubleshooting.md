@@ -16,12 +16,12 @@ Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot dep
     git clone https://github.com/HolmesGPT/holmesgpt.git /tmp/holmesgpt
     cd /tmp/holmesgpt
 
-    # Install Poetry
-    curl -sSL https://install.python-poetry.org | python3 - --version 2.5.3
+    # Install uv
+    curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
     export PATH="$HOME/.local/bin:$PATH"
 
-    # Install dependencies using Poetry
-    poetry install
+    # Install the dependencies uv.lock pins
+    uv sync --locked --no-dev
 
 - name: Deploy to EKS
   env:
@@ -34,7 +34,7 @@ Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot dep
       echo "Deployment failed - starting HolmesGPT investigation"
       # Run HolmesGPT investigation and send directly to Slack
       cd /tmp/holmesgpt
-      poetry run holmes ask \
+      uv run --no-dev holmes ask \
         "🚨 EKS Deployment Failed in ${{ github.repository }}
 
         Environment: EKS Cluster ${{ vars.EKS_CLUSTER_NAME }} in ${{ vars.AWS_REGION }}
@@ -103,12 +103,12 @@ Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot dep
             git clone https://github.com/HolmesGPT/holmesgpt.git /tmp/holmesgpt
             cd /tmp/holmesgpt
 
-            # Install Poetry
-            curl -sSL https://install.python-poetry.org | python3 - --version 2.5.3
+            # Install uv
+            curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
             export PATH="$HOME/.local/bin:$PATH"
 
-            # Install dependencies using Poetry
-            poetry install
+            # Install the dependencies uv.lock pins
+            uv sync --locked --no-dev
 
         - name: Deploy to EKS
           env:
@@ -121,7 +121,7 @@ Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot dep
               echo "Deployment failed - starting HolmesGPT investigation"
               # Run HolmesGPT investigation and send directly to Slack
               cd /tmp/holmesgpt
-              poetry run holmes ask \
+              uv run --no-dev holmes ask \
                 "🚨 EKS Deployment Failed in ${{ github.repository }}
 
                 Environment: EKS Cluster ${{ vars.EKS_CLUSTER_NAME }} in ${{ vars.AWS_REGION }}

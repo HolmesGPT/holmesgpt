@@ -13,7 +13,7 @@ Prereqs:
 
 Usage:
   ROBUSTA_MCP_ENDPOINT=http://127.0.0.1:5101/api/platform-mcp \
-      poetry run python scripts/test_robusta_platform_mcp.py
+      uv run python scripts/test_robusta_platform_mcp.py
 """
 
 from __future__ import annotations

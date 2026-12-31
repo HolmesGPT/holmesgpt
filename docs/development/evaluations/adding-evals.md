@@ -7,7 +7,7 @@ Create test cases that measure HolmesGPT's diagnostic accuracy and help track im
 Install HolmesGPT python dependencies:
 
 ```bash
-poetry install --with=dev
+uv sync
 ```
 
 ## Quick Start: Running Your First Eval
@@ -18,20 +18,20 @@ Try running an existing eval to understand how the system works. We'll use [eval
 # Run eval #80 with Claude Sonnet 4.5 (this specific eval passes reliably with Sonnet 4.5)
 RUN_LIVE=true MODEL=anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 
 # Compare with GPT-4o (may not pass as reliably)
 RUN_LIVE=true MODEL=gpt-4o \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 
 # Compare with GPT-4.1 (may not pass as reliably)
 RUN_LIVE=true MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 
 # Test multiple models at once to compare performance
 RUN_LIVE=true MODEL=gpt-4o,gpt-4.1,anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 ```
 
 **Note:** Eval #80 demonstrates how different models perform differently - Sonnet 4.5 passes this specific eval reliably while weaker models like GPT-4o and GPT-4.1 may struggle with this scenario.
@@ -68,12 +68,12 @@ spec:
 ```bash
 # With GPT-4.1
 RUN_LIVE=true MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "99_your_test" -v
+  uv run pytest tests/llm/test_ask_holmes.py -k "99_your_test" -v
 
 # With Claude Sonnet 4.5 (must set CLASSIFIER_MODEL since Anthropic models can't be used as classifiers)
 RUN_LIVE=true MODEL=anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "99_your_test" -v
+  uv run pytest tests/llm/test_ask_holmes.py -k "99_your_test" -v
 ```
 
 **Note on CLASSIFIER_MODEL:** An LLM judges whether tests pass. Only OpenAI models (like `gpt-4.1`) work as classifiers. Set `CLASSIFIER_MODEL=gpt-4.1` explicitly when using Anthropic models. For OpenAI models, it defaults to `MODEL`.

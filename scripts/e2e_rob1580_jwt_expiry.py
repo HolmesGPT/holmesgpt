@@ -15,7 +15,7 @@ Usage (KUBECONFIG pointing at the kind cluster):
   ROBUSTA_UI_TOKEN=<token with store_url=http://localhost:30312> \\
   ROBUSTA_API_ENDPOINT=http://localhost:30313 \\
   ROBUSTA_MCP_ENDPOINT=http://localhost:30315/api/platform-mcp \\
-      poetry run python scripts/e2e_rob1580_jwt_expiry.py
+      uv run python scripts/e2e_rob1580_jwt_expiry.py
 """
 
 import json

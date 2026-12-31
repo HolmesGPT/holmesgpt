@@ -64,7 +64,7 @@ apt-get update && apt-cache policy <package>
 
 ### For Python dependencies
 
-Check if a newer version fixes the CVE:
+Check if a newer version fixes the CVE (the comment under `[tool.uv.exclude-newer-package]` in `pyproject.toml` says how to take a fix before the wait is over):
 ```bash
 pip index versions <package>
 ```

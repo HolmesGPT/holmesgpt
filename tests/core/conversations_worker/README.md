@@ -19,7 +19,7 @@ the event publisher and the realtime manager. They need no running server, no Su
 and no environment variables.
 
 ```bash
-poetry run pytest tests/core/conversations_worker/ \
+uv run pytest tests/core/conversations_worker/ \
     -m "not conversation_worker and not llm" --no-cov -v
 ```
 
@@ -54,7 +54,7 @@ ENABLE_CONVERSATION_WORKER=true \
 CONVERSATION_WORKER_USE_REALTIME_BROADCAST=true \
 ROBUSTA_UI_TOKEN="<your-token>" \
 CLUSTER_NAME="<your-cluster>" \
-poetry run python server.py
+uv run python server.py
 ```
 
 Wait until the server is fully up and the conversation runtime has started its
@@ -67,22 +67,22 @@ In another terminal (with the same env vars exported):
 ```bash
 ROBUSTA_UI_TOKEN="<your-token>" \
 CLUSTER_NAME="<your-cluster>" \
-poetry run pytest tests/core/conversations_worker/integration/ \
+uv run pytest tests/core/conversations_worker/integration/ \
     -m conversation_worker --no-cov -v
 ```
 
 To list every test or test class without running them:
 
 ```bash
-poetry run pytest tests/core/conversations_worker/integration/ \
+uv run pytest tests/core/conversations_worker/integration/ \
     -m conversation_worker --no-cov --collect-only -q
 ```
 
 To run a single test class or test, pass its name to `-k`:
 
 ```bash
-poetry run pytest -k "<TestClass>" -m conversation_worker --no-cov -v
-poetry run pytest -k "<test_name>" -m conversation_worker --no-cov -v
+uv run pytest -k "<TestClass>" -m conversation_worker --no-cov -v
+uv run pytest -k "<test_name>" -m conversation_worker --no-cov -v
 ```
 
 ### Key flags
@@ -109,7 +109,7 @@ There's also a standalone broadcast health-check script that runs for hours,
 creating a conversation every N minutes and measuring claim latency:
 
 ```bash
-poetry run python tests/core/conversations_worker/integration/broadcast_health_check.py
+uv run python tests/core/conversations_worker/integration/broadcast_health_check.py
 ```
 
 It requires the same env vars, plus `ENABLE_CONVERSATION_WORKER` and

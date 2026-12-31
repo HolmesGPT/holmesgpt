@@ -587,11 +587,11 @@ def pytest_collection_modifyitems(config, items):
             print()
             print("To see all available evals:")
             print(
-                "  poetry run pytest -m llm --collect-only -q --no-cov --disable-warnings"
+                "  uv run pytest -m llm --collect-only -q --no-cov --disable-warnings"
             )
             print()
             print("To run a specific eval:")
-            print("  poetry run pytest --no-cov -k 01_how_many_pods")
+            print("  uv run pytest --no-cov -k 01_how_many_pods")
             print("=" * 70 + "\n")
 
             # Mark all LLM tests as skipped with the detailed error message
@@ -640,13 +640,13 @@ def llm_availability_check(request):
                 print()
                 print("To see all available evals:")
                 print(
-                    "  poetry run pytest -m llm --collect-only -q --no-cov --disable-warnings"
+                    "  uv run pytest -m llm --collect-only -q --no-cov --disable-warnings"
                 )
                 print()
                 print("To run just one eval for faster execution:")
-                print("  poetry run pytest --no-cov -k 01_how_many_pods")
+                print("  uv run pytest --no-cov -k 01_how_many_pods")
                 print()
-                print("Skip all LLM tests with: poetry run pytest -m 'not llm'")
+                print("Skip all LLM tests with: uv run pytest -m 'not llm'")
                 print()
 
                 # Show ASK_HOLMES_TEST_TYPE if relevant for ask_holmes tests

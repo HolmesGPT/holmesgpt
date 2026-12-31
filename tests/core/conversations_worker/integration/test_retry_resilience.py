@@ -14,7 +14,7 @@ Requires a Robusta token + cluster and uses the Robusta LLM endpoint:
     ROBUSTA_API_ENDPOINT - Holmes uses it to reach the LLM
 
 Run:
-    poetry run pytest tests/core/conversations_worker/integration/test_retry_resilience.py \
+    uv run pytest tests/core/conversations_worker/integration/test_retry_resilience.py \
         -m conversation_worker --no-cov -v
 """
 from __future__ import annotations

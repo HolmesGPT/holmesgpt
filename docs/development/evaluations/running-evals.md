@@ -22,7 +22,7 @@ Changes to HolmesGPT are good if they allow us to promote an eval from `easy` to
 Install HolmesGPT python dependencies:
 
 ```bash
-poetry install --with=dev
+uv sync
 ```
 
 ### Quick Start: Running Your First Eval
@@ -33,20 +33,20 @@ Try running a single eval to understand how the system works. We'll use [eval 80
 # Run eval #80 with Claude Sonnet 4.5 (this specific eval passes reliably with Sonnet 4.5)
 RUN_LIVE=true MODEL=anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 
 # Compare with GPT-4o (may not pass as reliably)
 RUN_LIVE=true MODEL=gpt-4o \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 
 # Compare with GPT-4.1 (may not pass as reliably)
 RUN_LIVE=true MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 
 # Test multiple models at once to compare performance
 RUN_LIVE=true MODEL=gpt-4o,gpt-4.1,anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
+  uv run pytest tests/llm/test_ask_holmes.py -k "80_pvc_storage_class_mismatch"
 ```
 
 **Note:** This eval demonstrates how different models perform differently - Sonnet 4.5 passes this specific eval reliably while weaker models like GPT-4o and GPT-4.1 may struggle with this scenario.
@@ -95,19 +95,19 @@ For more control over which evals to run, you can use pytest directly with marke
 
 ```bash
 # Run all easy evals (regression tests - should always pass)
-RUN_LIVE=true poetry run pytest -m 'llm and easy' --no-cov
+RUN_LIVE=true uv run pytest -m 'llm and easy' --no-cov
 
 # Run regression and benchmark tests (critical tests for CI/CD)
-RUN_LIVE=true poetry run pytest -m 'llm and (regression or benchmark)' --no-cov
+RUN_LIVE=true uv run pytest -m 'llm and (regression or benchmark)' --no-cov
 
 # Run challenging tests
-RUN_LIVE=true poetry run pytest -m 'llm and medium' --no-cov
+RUN_LIVE=true uv run pytest -m 'llm and medium' --no-cov
 
 # Run evals with a specific tag (e.g., tests involving logs)
-RUN_LIVE=true poetry run pytest -m "llm and logs" --no-cov
+RUN_LIVE=true uv run pytest -m "llm and logs" --no-cov
 
 # Run a specific eval by name
-RUN_LIVE=true poetry run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
+RUN_LIVE=true uv run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
 ```
 
 **Available markers:** See `pyproject.toml` for all available markers. Common ones include:
@@ -124,18 +124,18 @@ The `MODEL` environment variable is equivalent to the `--model` flag on the `hol
 
 ```bash
 # Test with GPT-4.1 (default)
-RUN_LIVE=true MODEL=gpt-4.1 poetry run pytest -m 'llm and easy'
+RUN_LIVE=true MODEL=gpt-4.1 uv run pytest -m 'llm and easy'
 
 # Test with Claude
 # Note: CLASSIFIER_MODEL must be set to OpenAI or Azure as Anthropic models are not currently supported for classification
-RUN_LIVE=true MODEL=anthropic/claude-opus-4-1-20250805 CLASSIFIER_MODEL=gpt-4.1 poetry run pytest -m 'llm and easy'
+RUN_LIVE=true MODEL=anthropic/claude-opus-4-1-20250805 CLASSIFIER_MODEL=gpt-4.1 uv run pytest -m 'llm and easy'
 
 # Test with Azure AI Foundry
 # Set required Azure environment variables for your deployment
 export AZURE_API_KEY=your-azure-api-key
 export AZURE_API_BASE=https://your-deployment.openai.azure.com/
 export AZURE_API_VERSION=2024-02-15-preview
-RUN_LIVE=true MODEL=azure/your-deployment-name CLASSIFIER_MODEL=azure/your-deployment-name poetry run pytest -m 'llm and easy'
+RUN_LIVE=true MODEL=azure/your-deployment-name CLASSIFIER_MODEL=azure/your-deployment-name uv run pytest -m 'llm and easy'
 ```
 
 **Important Notes:**
@@ -153,16 +153,16 @@ HolmesGPT supports running evaluations across multiple models simultaneously to 
 # Models are specified as comma-separated list
 RUN_LIVE=true MODEL=gpt-4o,anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4o \
-  poetry run pytest -m 'llm and easy' --no-cov
+  uv run pytest -m 'llm and easy' --no-cov
 # Run with multiple iterations for statistically significant results
 RUN_LIVE=true ITERATIONS=10 \
   MODEL=gpt-4o,anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4o \
-  poetry run pytest -m 'llm and easy' -n 10
+  uv run pytest -m 'llm and easy' -n 10
 
 # Test specific scenario across models
 RUN_LIVE=true MODEL=gpt-4o,gpt-4o-mini \
-  poetry run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
+  uv run pytest tests/llm/test_ask_holmes.py -k "01_how_many_pods"
 ```
 
 When running multi-model benchmarks:
@@ -177,10 +177,10 @@ LLMs are non-deterministic - they produce different outputs for the same input. 
 
 ```bash
 # Recommended: Run with multiple iterations
-RUN_LIVE=true ITERATIONS=10 poetry run pytest -m 'llm and easy' --no-cov
+RUN_LIVE=true ITERATIONS=10 uv run pytest -m 'llm and easy' --no-cov
 
 # Quick check: Single run (less reliable)
-RUN_LIVE=true poetry run pytest -m 'llm and easy' --no-cov
+RUN_LIVE=true uv run pytest -m 'llm and easy' --no-cov
 ```
 
 ### Parallel Execution
@@ -189,7 +189,7 @@ Speed up test runs with parallel workers:
 
 ```bash
 # Run with 10 parallel workers
-RUN_LIVE=true ITERATIONS=10 poetry run pytest tests/llm/ -n 10
+RUN_LIVE=true ITERATIONS=10 uv run pytest tests/llm/ -n 10
 ```
 
 ### Debugging Failed Tests
@@ -234,7 +234,7 @@ RUN_LIVE=true pytest -k "test" --only-setup
 RUN_LIVE=true ITERATIONS=10 \
   MODEL=gpt-4.1,anthropic/claude-sonnet-4-20250514 \
   CLASSIFIER_MODEL=gpt-4.1 \
-  poetry run pytest -m 'llm and easy' -n 10
+  uv run pytest -m 'llm and easy' -n 10
 
 # This will generate a comparison table showing:
 # - Side-by-side pass rates for each model

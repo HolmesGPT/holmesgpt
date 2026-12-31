@@ -12,14 +12,17 @@ jobs:
           # Linux AMD64 - build on older Ubuntu for forward compatibility
           # See https://pyinstaller.org/en/stable/usage.html?highlight=glibc#making-gnu-linux-apps-forward-compatible
           - os: ubuntu-22.04
+            uv-checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
             platform: linux
             arch: amd64
           # macOS ARM64 (Apple Silicon) - macos-14+ runs on M1/M2
           - os: macos-15
+            uv-checksum: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
             platform: darwin
             arch: arm64
           # Windows AMD64
           - os: windows-latest
+            uv-checksum: 4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f
             platform: windows
             arch: amd64
 
@@ -36,21 +39,16 @@ jobs:
       with:
         python-version: '3.11'
 
-    - name: Install dependencies (Unix)
-      if: matrix.platform != 'windows'
-      run: |
-        python -m pip install --upgrade pip "setuptools<75" "pyinstaller>=6.11"
-        curl -sSL https://install.python-poetry.org | python3 - --version 2.5.3
-        poetry config virtualenvs.create false
-        poetry install --no-root
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.14.0"
+        # SHA-256 of the uv download for this runner, set in the matrix; update with the version
+        checksum: ${{ matrix.uv-checksum }}
+        python-version: '3.11'
 
-    - name: Install dependencies (Windows)
-      if: matrix.platform == 'windows'
-      run: |
-        python -m pip install --upgrade pip "setuptools<75" "pyinstaller>=6.11"
-        curl -sSL https://install.python-poetry.org | python3 - --version 2.5.3
-        C:\Users\runneradmin\AppData\Roaming\Python\Scripts\poetry config virtualenvs.create false
-        C:\Users\runneradmin\AppData\Roaming\Python\Scripts\poetry install --no-root
+    - name: Install dependencies
+      run: uv sync --locked --no-install-project --no-dev --group binary
 
     - name: Install dependencies (Linux)
       if: matrix.platform == 'linux'
@@ -90,7 +88,7 @@ jobs:
       # regarding the tiktoken part of the command, see https://github.com/openai/tiktoken/issues/80
       # regarding the litellm part of the command, see https://github.com/pyinstaller/pyinstaller/issues/8620#issuecomment-2186540504
       run: |
-       pyinstaller holmes_cli.py \
+       uv run --no-sync pyinstaller holmes_cli.py \
             --name holmes \
             --add-data 'holmes/plugins/skills/*:holmes/plugins/skills' \
             --add-data 'holmes/plugins/prompts/*:holmes/plugins/prompts' \

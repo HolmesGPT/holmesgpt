@@ -16,7 +16,7 @@ Holmes releases ship without runner testing, so this test is the guard:
    tests/fixtures/runner_api_contract.json. Any change fails until the
    snapshot is regenerated, so every contract change is reviewed on purpose:
 
-       UPDATE_RUNNER_API_CONTRACT=1 poetry run pytest tests/test_runner_api_contract.py --no-cov
+       UPDATE_RUNNER_API_CONTRACT=1 uv run pytest tests/test_runner_api_contract.py --no-cov
 """
 
 import ast
@@ -292,7 +292,7 @@ def test_contract_matches_snapshot():
             f"({SNAPSHOT.relative_to(REPO_ROOT)}):\n  {diff}\n\n"
             "Removing or renaming a field, or making one required, breaks runners "
             "that are not upgraded with Holmes. If the change is additive and "
-            f"intended, regenerate the snapshot:\n  {UPDATE_ENV}=1 poetry run pytest "
+            f"intended, regenerate the snapshot:\n  {UPDATE_ENV}=1 uv run pytest "
             "tests/test_runner_api_contract.py --no-cov\nand commit it.",
             pytrace=False,
         )
