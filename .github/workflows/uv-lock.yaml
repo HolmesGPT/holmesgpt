@@ -23,16 +23,49 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check every uv.lock
         shell: bash
         run: |
+          cat > "$RUNNER_TEMP/check.py" <<'PY'
+          import datetime as d, sys, tomllib
+
+          path = sys.argv[1]
+          with open(path, "rb") as file:
+              lock = tomllib.load(file)
+          options = lock.get("options", {})
+          exceptions = options.get("exclude-newer-package", {})
+          now = d.datetime.now(d.UTC)
+          parse = d.datetime.fromisoformat
+
+          if options.get("exclude-newer-span") != "P7D":
+              sys.exit(f'{path}: set exclude-newer = "7 days" under [tool.uv]')
+
+          for name, value in exceptions.items():
+              if not isinstance(value, str) or parse(value) > now + d.timedelta(1):
+                  sys.exit(f"{path}: date the exception for {name} with a timestamp no later than tomorrow")
+
+          newer = set()
+          for package in lock["package"]:
+              latest = now - d.timedelta(7)
+              if package["name"] in exceptions:
+                  latest = max(latest, parse(exceptions[package["name"]]))
+              for file in package.get("wheels", []) + [package.get("sdist", {})]:
+                  if file and ("upload-time" not in file or parse(file["upload-time"]) > latest):
+                      newer.add(f"{package['name']} {package['version']}")
+          if newer:
+              sys.exit(f"{path}: newer than the wait and not covered by an exception: {', '.join(sorted(newer))}")
+          PY
+
           locks=$(git ls-files -- ':(glob)**/uv.lock')
-          test -n "$locks"
+          if [ -z "$locks" ]; then
+            echo "This repository has no committed uv.lock to check."
+            exit 1
+          fi
           for lock in $locks; do
             uv lock --check --directory "$(dirname "$lock")"
-            python3 -c 'import tomllib, datetime as d, sys; l = tomllib.load(open(sys.argv[1], "rb")); o = l.get("options", {}); x = o.get("exclude-newer-package", {}); n = d.datetime.now(d.UTC); assert o.get("exclude-newer-span") == "P7D" and all(isinstance(v, str) and d.datetime.fromisoformat(v) <= n + d.timedelta(1) for v in x.values()), "set exclude-newer to 7 days and date each exception no later than tomorrow"; bad = sorted({(p["name"], p["version"]) for p in l["package"] for f in p.get("wheels", []) + [p.get("sdist", {})] if f and ("upload-time" not in f or d.datetime.fromisoformat(f["upload-time"]) > max(n - d.timedelta(7), d.datetime.fromisoformat(x.get(p["name"], "0001-01-01T00:00:00Z"))))}); assert not bad, f"newer than the wait: {bad}"' "$lock"
+            python3 "$RUNNER_TEMP/check.py" "$lock"
           done
 
   expired-exceptions:
@@ -42,7 +75,7 @@ jobs:
     concurrency:
       group: uv-lock-expired-exceptions
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -58,20 +91,27 @@ jobs:
           default=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
 
           cat > "$RUNNER_TEMP/expire.py" <<'PY'
-          import datetime as d, pathlib, sys, tomllib
+          import datetime as d, pathlib, re, sys, tomllib
 
-          path = pathlib.Path(sys.argv[1])
+          directory = pathlib.Path(sys.argv[1])
+          path = directory / "pyproject.toml"
           cutoff = d.datetime.now(d.UTC) - d.timedelta(7)
 
           def exceptions(text):
               return tomllib.loads(text).get("tool", {}).get("uv", {}).get("exclude-newer-package", {})
 
-          def date(value):
-              parsed = d.datetime.fromisoformat(value)
-              return parsed if parsed.tzinfo else parsed.replace(tzinfo=d.UTC)
+          # uv.lock holds each date as uv applies it (a date alone means the end of that day), under the
+          # normalized package name.
+          lock = tomllib.loads((directory / "uv.lock").read_text())
+          expired_in_lock = set()
+          for name, value in lock.get("options", {}).get("exclude-newer-package", {}).items():
+              if not isinstance(value, str):
+                  sys.exit(f"{directory / 'uv.lock'}: date the exception for {name} with a timestamp")
+              if d.datetime.fromisoformat(value) < cutoff:
+                  expired_in_lock.add(name)
 
           text = path.read_text()
-          expired = {name for name, value in exceptions(text).items() if date(value) < cutoff}
+          expired = {name for name in exceptions(text) if re.sub(r"[-_.]+", "-", name).lower() in expired_in_lock}
           out, comments, entries = [], [], []
 
           # A comment belongs to the entry lines right under it and goes when all of them go.
@@ -110,7 +150,7 @@ jobs:
           expire() {
             local lock
             for lock in $(git ls-files -- ':(glob)**/uv.lock'); do
-              python3 "$RUNNER_TEMP/expire.py" "$(dirname "$lock")/pyproject.toml" || return
+              python3 "$RUNNER_TEMP/expire.py" "$(dirname "$lock")" || return
             done
           }
 
@@ -140,23 +180,28 @@ jobs:
           done
           git add -u
 
-          if $exists && git diff --cached --quiet -- '*pyproject.toml' '*uv.lock'; then
+          # The merge is committed even when it leaves the branch's files as they were, if the default
+          # branch changed them since the last merge: otherwise merging the branch would keep its new lines.
+          if $exists && git diff --cached --quiet -- '*pyproject.toml' '*uv.lock' &&
+            git diff --quiet "HEAD...origin/$default" -- '*pyproject.toml' '*uv.lock'; then
             echo "The branch is up to date."
           else
             git commit -q -s -m "$message"
             git push origin "$branch"
           fi
 
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq ".[] | select(.pull_request == null and ((.body // \"\") | startswith(\"$marker\"))) | .number")
+          number=${open%%$'\n'*}
+          if [ -z "$number" ]; then
+            number=$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="$message" -f body="$marker" --jq .number)
+          fi
+
+          # The link fills the pull request body with a closing keyword, so that merging closes the issue.
           body="$marker
           These \`exclude-newer-package\` entries are more than 7 days past their date:
 
           $expired
 
-          The branch [\`$branch\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$branch) removes them and updates \`uv.lock\`. [Open a pull request from it]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$default...$branch?expand=1)."
-          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
-            --jq ".[] | select(.pull_request == null and ((.body // \"\") | startswith(\"$marker\"))) | .number")
-          if [ -n "$open" ]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/${open%%$'\n'*}" -f body="$body" --silent
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="Remove past exclude-newer-package entries" -f body="$body" --silent
-          fi
+          The branch [\`$branch\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$branch) removes them and updates \`uv.lock\`. [Open a pull request from it]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$default...$branch?quick_pull=1&body=Closes%20%23$number)."
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f body="$body" --silent
