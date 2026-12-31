@@ -1,10 +1,10 @@
 # Alert Destinations
 
-Alert destinations allow health checks to send notifications when checks fail or encounter errors. Destinations are configured in health check resources and support multiple notification platforms.
+Alert destinations are configured in health check resources and support multiple notification platforms.
 
 ## Overview
 
-Destinations are used when a HealthCheck or ScheduledHealthCheck has `mode: alert`. When a check fails or returns an error, the Holmes Operator sends notifications to all configured destinations.
+Holmes sends notifications to configured destinations only when a check runs in `mode: alert` and returns `fail`. Execution errors, such as a refused model request, are recorded in the check result with status `error`.
 
 **Key Concepts:**
 
