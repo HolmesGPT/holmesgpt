@@ -42,12 +42,17 @@ jobs:
           if options.get("exclude-newer-span") != "P7D":
               sys.exit(f'{path}: set exclude-newer = "7 days" under [tool.uv]')
 
+          # uv reads a date alone as the end of that day, so the limit is the end of tomorrow.
+          limit = d.datetime.combine(now.date() + d.timedelta(2), d.time(), d.UTC)
           for name, value in exceptions.items():
-              if not isinstance(value, str) or parse(value) > now + d.timedelta(1):
+              if not isinstance(value, str) or parse(value) > limit:
                   sys.exit(f"{path}: date the exception for {name} with a timestamp no later than tomorrow")
 
           newer = set()
           for package in lock["package"]:
+              # uv applies the wait to registry packages only: git, URL and local sources carry no upload time.
+              if not package["source"].get("registry", "").startswith(("https://", "http://")):
+                  continue
               latest = now - d.timedelta(7)
               if package["name"] in exceptions:
                   latest = max(latest, parse(exceptions[package["name"]]))
@@ -63,10 +68,12 @@ jobs:
             echo "This repository has no committed uv.lock to check."
             exit 1
           fi
+          status=0
           for lock in $locks; do
-            uv lock --check --directory "$(dirname "$lock")"
-            python3 "$RUNNER_TEMP/check.py" "$lock"
+            uv lock --check --directory "$(dirname "$lock")" || status=1
+            python3 "$RUNNER_TEMP/check.py" "$lock" || status=1
           done
+          exit $status
 
   expired-exceptions:
     if: github.event_name == 'schedule'
@@ -114,7 +121,7 @@ jobs:
           expired = {name for name in exceptions(text) if re.sub(r"[-_.]+", "-", name).lower() in expired_in_lock}
           out, comments, entries = [], [], []
 
-          # A comment belongs to the entry lines right under it and goes when all of them go.
+          # The comment block above some entry lines, blank lines between included, goes when all of them go.
           def flush():
               kept = [line for name, line in entries if name not in expired]
               if kept or not entries:
@@ -127,8 +134,11 @@ jobs:
           for line in text.splitlines(keepends=True):
               bare = line.strip()
               if in_table and bare.startswith("#"):
-                  if entries:
+                  # A comment after a blank line starts a new block: the one before it stays.
+                  if entries or (comments and not comments[-1].strip()):
                       flush()
+                  comments.append(line)
+              elif in_table and not bare and comments and not entries:
                   comments.append(line)
               elif in_table and bare and not bare.startswith("["):
                   entries.append((bare.split("=")[0].strip().strip("\"'"), line))
