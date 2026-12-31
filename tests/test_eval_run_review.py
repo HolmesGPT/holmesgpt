@@ -5,6 +5,12 @@ stay out of the clean pass rate, and one-iteration runs are judged by how many
 models fail a test.
 """
 
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
 from tests.llm.utils.reporting.eval_run_review import (
     NotExecuted,
     compare_with_baseline,
@@ -239,3 +245,31 @@ def test_markdown_report_as_baseline():
     assert comparison.baseline and comparison.baseline.cost == 0.47
     assert (comparison.baseline.clean_passed, comparison.baseline.clean_runs) == (1, 1)
     assert comparison.cost_spike
+
+
+def _review_script():
+    path = Path(__file__).parent.parent / ".claude" / "skills" / "review-eval-run" / "review_eval_run.py"
+    spec = importlib.util.spec_from_file_location("review_eval_run", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_results_are_read_from_a_local_file(tmp_path):
+    script = _review_script()
+    results = tmp_path / "eval_results.json"
+    results.write_text(json.dumps(_report(_answered("a", "m1"))))
+
+    runs, total_costs = script.load_runs(str(results))
+
+    assert [run.model for run in runs] == ["m1"]
+    assert total_costs == {}
+
+
+def test_a_source_that_is_not_a_file_stops(tmp_path):
+    script = _review_script()
+
+    with pytest.raises(SystemExit) as stopped:
+        script.load_runs("123")
+
+    assert "is not a file" in str(stopped.value)

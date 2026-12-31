@@ -40,14 +40,8 @@ runs:
         # Add Poetry to PATH
         echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-        # Use in-project virtualenv for efficient caching
+        # Use an in-project virtualenv
         $HOME/.local/bin/poetry config virtualenvs.in-project true
-
-    - name: Cache Python virtualenv
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-      with:
-        path: ${{ inputs.working-directory }}/.venv
-        key: venv-${{ inputs.python-version }}-${{ hashFiles(format('{0}/poetry.lock', inputs.working-directory)) }}
 
     - name: Install uv (provides uvx for MCP stdio servers)
       shell: bash

@@ -34,9 +34,7 @@ on:
         required: false
         default: '1'
 
-permissions:
-  pull-requests: write
-  contents: read
+permissions: {}
 
 env:
   # Tool commands run under `ulimit -v`, which caps virtual address space,
@@ -49,6 +47,11 @@ env:
 jobs:
   llm_evals:
     runs-on: ubuntu-latest
+    # pull-requests: write is for the progress and result comments, which this
+    # job posts itself. contents: read is for the two checkouts.
+    permissions:
+      contents: read
+      pull-requests: write
     if: |
       github.event_name == 'pull_request' ||
       github.event_name == 'workflow_dispatch'
@@ -68,6 +71,7 @@ jobs:
           # Always checkout PR code first (includes eval fixtures in tests/)
           ref: ${{ github.ref }}
           path: code
+          persist-credentials: false
 
       - name: Checkout trusted helpers from base branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -75,6 +79,7 @@ jobs:
           ref: ${{ github.event.pull_request.base.ref || 'master' }}
           sparse-checkout: .github/scripts
           path: .trusted
+          persist-credentials: false
 
       - name: Determine eval parameters
         id: eval-params
@@ -400,18 +405,8 @@ jobs:
               core.setOutput('is_persistent', 'false');
             }
 
-      # Cache KIND infrastructure: binaries, Docker images, Helm charts, manifests
-      - name: Cache KIND infrastructure
-        if: steps.check-tests.outputs.should-run == 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: kind-cache
-        with:
-          path: ~/kind-cache
-          key: kind-infra-v1-kind0.31.0-calico3.31.3-prom72.6.2-metrics0.7.2-helm3.22.2
-
       # Write KIND setup script to a file, then run it in background
       # This runs in parallel with HolmesGPT environment setup, saving ~70s
-      # Caching saves an additional ~60s on subsequent runs
       - name: Start KIND cluster setup (background)
         if: steps.check-tests.outputs.should-run == 'true'
         shell: bash
@@ -421,32 +416,22 @@ jobs:
           #!/bin/bash
           set -e
 
-          CACHE_DIR="$HOME/kind-cache"
-          mkdir -p "$CACHE_DIR/bin" "$CACHE_DIR/manifests" "$CACHE_DIR/images" "$CACHE_DIR/helm-cache" "$CACHE_DIR/helm-data"
+          # Downloads of this run; nothing is kept between runs.
+          DOWNLOAD_DIR="$RUNNER_TEMP/kind-downloads"
+          mkdir -p "$DOWNLOAD_DIR/bin" "$DOWNLOAD_DIR/manifests" "$DOWNLOAD_DIR/images" "$DOWNLOAD_DIR/helm-cache" "$DOWNLOAD_DIR/helm-data"
 
-          # Use cached Helm repository and chart data
-          export HELM_CACHE_HOME="$CACHE_DIR/helm-cache"
-          export HELM_DATA_HOME="$CACHE_DIR/helm-data"
+          # Keep Helm's repository and chart data with this run's downloads
+          export HELM_CACHE_HOME="$DOWNLOAD_DIR/helm-cache"
+          export HELM_DATA_HOME="$DOWNLOAD_DIR/helm-data"
 
-          # === Install KIND binary (cached or download) ===
-          if [ -f "$CACHE_DIR/bin/kind" ]; then
-            echo "Using cached KIND binary"
-            sudo cp "$CACHE_DIR/bin/kind" /usr/local/bin/kind
-            sudo chmod +x /usr/local/bin/kind
-          else
-            echo "Downloading KIND binary"
-            curl -sLo "$CACHE_DIR/bin/kind" https://kind.sigs.k8s.io/dl/v0.31.0/kind-linux-amd64
-            chmod +x "$CACHE_DIR/bin/kind"
-            sudo cp "$CACHE_DIR/bin/kind" /usr/local/bin/kind
-          fi
+          # === Install KIND binary ===
+          echo "Downloading KIND binary"
+          curl -sLo "$DOWNLOAD_DIR/bin/kind" https://kind.sigs.k8s.io/dl/v0.31.0/kind-linux-amd64
+          chmod +x "$DOWNLOAD_DIR/bin/kind"
+          sudo cp "$DOWNLOAD_DIR/bin/kind" /usr/local/bin/kind
           kind version
 
-          # === Load cached KIND node image if available ===
           KIND_NODE_IMAGE="kindest/node:v1.35.0"
-          if [ -f "$CACHE_DIR/images/kind-node.tar" ]; then
-            echo "Loading cached KIND node image"
-            docker load -i "$CACHE_DIR/images/kind-node.tar"
-          fi
 
           # Same inotify limits as .github/actions/setup-kind-cluster: every
           # pod on the KIND node shares them, and the runner default of 128
@@ -486,23 +471,9 @@ jobs:
           kind create cluster --name kind --config /tmp/kind-config.yaml --image "$KIND_NODE_IMAGE"
           kubectl cluster-info --context kind-kind
 
-          # Save KIND node image in background for cache (first run only)
-          if [ ! -f "$CACHE_DIR/images/kind-node.tar" ]; then
-            echo "Saving KIND node image for cache"
-            docker save "$KIND_NODE_IMAGE" -o "$CACHE_DIR/images/kind-node.tar" &
-            SAVE_NODE_PID=$!
-          fi
-
-          # === Load cached workload images into KIND (Calico, Prometheus, etc.) ===
-          if [ -f "$CACHE_DIR/images/workload-images.tar" ]; then
-            echo "Loading cached workload images into KIND"
-            kind load image-archive "$CACHE_DIR/images/workload-images.tar" --name kind
-            echo "Cached workload images loaded"
-          fi
-
           # === Install Calico CNI ===
           CALICO_VERSION="v3.31.3"
-          CALICO_MANIFEST="$CACHE_DIR/manifests/calico-operator-${CALICO_VERSION}.yaml"
+          CALICO_MANIFEST="$DOWNLOAD_DIR/manifests/calico-operator-${CALICO_VERSION}.yaml"
           if [ ! -f "$CALICO_MANIFEST" ]; then
             echo "Downloading Calico operator manifest"
             curl -sLo "$CALICO_MANIFEST" "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/tigera-operator.yaml"
@@ -546,24 +517,17 @@ jobs:
           kubectl wait --for=condition=Ready nodes --all --timeout=300s
           kubectl wait --for=condition=Ready pods --all -n kube-system --timeout=300s
 
-          # === Install Helm (cached or download) ===
-          if [ -f "$CACHE_DIR/bin/helm" ]; then
-            echo "Using cached Helm binary"
-            sudo cp "$CACHE_DIR/bin/helm" /usr/local/bin/helm
-            sudo chmod +x /usr/local/bin/helm
-          else
-            echo "Downloading Helm"
-            HELM_VERSION=v3.22.2
-            HELM_SHA256=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
-            curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-            echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
-            tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
-            sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
-            cp "$(which helm)" "$CACHE_DIR/bin/helm"
-          fi
+          # === Install Helm ===
+          echo "Downloading Helm"
+          HELM_VERSION=v3.22.2
+          HELM_SHA256=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+          curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
 
           # === Install kube-prometheus-stack and metrics-server in parallel ===
-          METRICS_MANIFEST="$CACHE_DIR/manifests/metrics-server-v0.7.2.yaml"
+          METRICS_MANIFEST="$DOWNLOAD_DIR/manifests/metrics-server-v0.7.2.yaml"
           if [ ! -f "$METRICS_MANIFEST" ]; then
             echo "Downloading metrics-server manifest"
             curl -sLo "$METRICS_MANIFEST" "https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml"
@@ -604,38 +568,6 @@ jobs:
           wait $PROM_PID
           wait $METRICS_PID
 
-          # === Save workload images from KIND for cache (first run only) ===
-          # ctr export doesn't work in KIND (content digest errors on manifest lists),
-          # so we pull images on the host Docker daemon and use docker save instead.
-          if [ ! -f "$CACHE_DIR/images/workload-images.tar" ]; then
-            echo "Saving workload images for cache (first run only)"
-            IMAGES=$(docker exec kind-control-plane crictl images -o json \
-              | jq -r '.images[].repoTags[]' \
-              | grep -v '<none>' \
-              | grep -v 'kindest' \
-              | sort)
-            if [ -n "$IMAGES" ]; then
-              echo "Pulling $(echo "$IMAGES" | wc -l) images on host for caching..."
-              for img in $IMAGES; do
-                docker pull "$img" >/dev/null 2>&1 &
-              done
-              wait
-              # Save only images that were successfully pulled
-              SAVE_LIST=""
-              for img in $IMAGES; do
-                if docker image inspect "$img" >/dev/null 2>&1; then
-                  SAVE_LIST="$SAVE_LIST $img"
-                fi
-              done
-              if [ -n "$SAVE_LIST" ]; then
-                docker save $SAVE_LIST -o "$CACHE_DIR/images/workload-images.tar"
-                echo "Saved workload images for cache"
-              fi
-            fi
-          fi || true  # Never fail the build for caching
-
-          # Wait for background KIND node image save
-          [ -n "${SAVE_NODE_PID:-}" ] && wait $SAVE_NODE_PID || true
 
           echo "KIND_SETUP_COMPLETE"
           SCRIPT_EOF
@@ -928,6 +860,22 @@ jobs:
               body: body
             });
 
+      # Finds the recent successful benchmark runs for the "vs benchmark" columns
+      # of the report, so the test step needs no GitHub token. On any failure
+      # the list is empty and the report shows no comparison.
+      - name: Find recent benchmark runs
+        id: benchmark-runs
+        if: steps.check-tests.outputs.should-run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IDS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/eval-benchmarks.yaml/runs?status=success&per_page=20" --jq '[.workflow_runs[].id] | join(",")' || true)
+          if [[ ! "$IDS" =~ ^[0-9,]*$ ]]; then
+            IDS=""
+          fi
+          echo "ids=$IDS" >> "$GITHUB_OUTPUT"
+
       - name: Run tests
         if: steps.check-tests.outputs.should-run == 'true'
         id: evals
@@ -962,12 +910,8 @@ jobs:
           DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
           DATADOG_APP_KEY: ${{ secrets.DATADOG_APP_KEY }}
           BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
-          # Needed by tests/llm/utils/braintrust_history.py to authenticate the
-          # GitHub Actions API lookup that finds recent master-* / ci-benchmark-*
-          # workflow runs. Without it the unauthenticated 60 req/h rate limit is
-          # exhausted within minutes on shared runners and the "vs master" /
-          # "vs benchmark" columns silently come back empty.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Read by tests/llm/utils/braintrust_history.py for the "vs benchmark" columns.
+          BENCHMARK_RUN_IDS: ${{ steps.benchmark-runs.outputs.ids }}
           MODEL_LIST_FILE_LOCATION: /tmp/model_list.yaml
           UPLOAD_DATASET: "true"
           EXPERIMENT_ID: github-${{ github.run_id }}.${{ github.run_number }}.${{ github.run_attempt }}
@@ -1079,6 +1023,11 @@ jobs:
             echo "duration=${DURATION}s" >> $GITHUB_OUTPUT
           fi
 
+      - name: Remove model list file
+        if: always()
+        shell: bash
+        run: rm -f /tmp/model_list.yaml
+
       # The Braintrust SDK drops a whole upload batch when the API rejects one
       # record in it, so results vanish from the experiment while every test
       # still reports normally. Warn rather than fail: the pytest output and
@@ -1096,13 +1045,388 @@ jobs:
             echo "> Braintrust dropped $DROPS upload batches; the experiment is missing results." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Checks the report before it is posted and hands the checked text to the
+      # next step. A report that does not pass is replaced by a one-line note.
+      - name: Check the evaluation report
+        id: check-report
+        if: always() && steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''
+        shell: bash
+        env:
+          AZURE_API_KEY: ${{ secrets.AZURE_API_KEY }}
+          AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
+          CONFLUENCE_API_KEY: ${{ secrets.CONFLUENCE_API_KEY }}
+          ELASTICSEARCH_API_KEY: ${{ secrets.ELASTICSEARCH_API_KEY }}
+          CORALOGIX_API_KEY: ${{ secrets.CORALOGIX_API_KEY }}
+          CORALOGIX_SEND_API_KEY: ${{ secrets.CORALOGIX_SEND_API_KEY }}
+          CONFLUENCE_SA_API_KEY: ${{ secrets.CONFLUENCE_SA_API_KEY }}
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+          DATADOG_APP_KEY: ${{ secrets.DATADOG_APP_KEY }}
+          AZURE_API_BASE: ${{ secrets.AZURE_API_BASE }}
+          ELASTICSEARCH_URL: ${{ secrets.ELASTICSEARCH_URL }}
+          VICTORIALOGS_URL: ${{ secrets.VICTORIALOGS_URL }}
+          CONFLUENCE_SA_USER: ${{ secrets.CONFLUENCE_SA_USER }}
+          CONFLUENCE_USER: ${{ secrets.CONFLUENCE_USER }}
+          MODEL_LIST_YAML: ${{ secrets.MODEL_LIST_YAML }}
+          COUNT_FILE: code/regressions.txt
+          # The values above that the check compares the report with.
+          CHECKED_ENV: >-
+            AZURE_API_KEY AWS_BEARER_TOKEN_BEDROCK BRAINTRUST_API_KEY OPENAI_API_KEY
+            ANTHROPIC_API_KEY GEMINI_API_KEY DEEPSEEK_API_KEY MOONSHOT_API_KEY
+            CONFLUENCE_API_KEY ELASTICSEARCH_API_KEY CORALOGIX_API_KEY CORALOGIX_SEND_API_KEY
+            CONFLUENCE_SA_API_KEY DATADOG_API_KEY DATADOG_APP_KEY
+            AZURE_API_BASE ELASTICSEARCH_URL VICTORIALOGS_URL CONFLUENCE_SA_USER CONFLUENCE_USER
+        run: |
+          python3 -I - code/evals_report.md << 'PY'
+          import base64
+          import html
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          from urllib.parse import parse_qsl, unquote, urlsplit
+
+          READABLE = re.compile(r"model|name|region|version|provider|deployment", re.I)
+          BY_NAME = re.compile(r"key|token|secret|password|credential|auth", re.I)
+
+
+          def leaves(node, key=""):
+              if isinstance(node, dict):
+                  for k, v in node.items():
+                      yield from leaves(v, str(k))
+              elif isinstance(node, list):
+                  for v in node:
+                      yield from leaves(v, key)
+              elif isinstance(node, str):
+                  yield key, node
+
+
+          def url_parts(value):
+              try:
+                  parts = urlsplit(value)
+                  inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+              except ValueError:
+                  inner = []
+              return {part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8}
+
+
+          def pick(key, value, out):
+              value = value.strip()
+              if not value or value.startswith(("{{", "os.environ")):
+                  return
+              try:
+                  parsed = json.loads(value)
+              except ValueError:
+                  parsed = None
+              if isinstance(parsed, (dict, list)):
+                  for k, v in leaves(parsed, key):
+                      pick(k, v, out)
+              lines = [part.strip() for part in value.splitlines() if part.strip()]
+              if len(lines) > 1:
+                  out.update(part for part in lines if len(part) >= 8)
+                  return
+              if "://" in value:
+                  out.update(url_parts(value))
+              if len(value) < 8:
+                  return
+              if READABLE.search(key) and not BY_NAME.search(key):
+                  opaque = any(len(t) >= 32 and not re.search(r"[/.:]", t) for t in value.split())
+                  if not re.search(r"[@?=]", value) and not opaque:
+                      return
+              elif not BY_NAME.search(key) and len(value) < 16 and not re.search(r"\d", value):
+                  return
+              out.add(value)
+
+
+          def model_list_values(text):
+              out = set()
+              if not text.strip():
+                  return out
+              import yaml
+
+              for key, value in leaves(yaml.safe_load(text)):
+                  pick(key, value, out)
+              return out
+
+
+          START = r"(?<![A-Za-z0-9])"
+          PATTERNS = re.compile(
+              START + r"sk-[A-Za-z0-9_-]{20,}"
+              r"|" + START + r"[sr]k_live_[A-Za-z0-9]{16,}"
+              r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
+              r"|" + START + r"AIza[0-9A-Za-z_-]{35}"
+              r"|" + START + r"github_pat_[A-Za-z0-9_]{20,}"
+              r"|" + START + r"gh[pousr]_[A-Za-z0-9]{20,}"
+              r"|" + START + r"glpat-[A-Za-z0-9_-]{20,}"
+              r"|" + START + r"npm_[A-Za-z0-9]{30,}"
+              r"|" + START + r"gsk_[A-Za-z0-9]{20,}"
+              r"|" + START + r"hf_[A-Za-z0-9]{30,}"
+              r"|" + START + r"xox[abprs]-[A-Za-z0-9-]{10,}"
+              r"|" + START + r"xapp-[A-Za-z0-9-]{10,}"
+              r"|" + START + r"ATATT[A-Za-z0-9_=-]{20,}"
+              r"|" + START + r"cx[tu]p_[A-Za-z0-9]{10,}"
+              r"|" + START + r"ABSK[A-Za-z0-9+/=]{20,}"
+              r"|(?i:\bbearer)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{20,}"
+              r"|(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+[A-Za-z0-9._~+/=-]{20,}"
+              r"|(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:basic)\s+[A-Za-z0-9+/]{16,}"
+              r"|\bApiKey\s+(?=[A-Za-z0-9+/_-]*\d)[A-Za-z0-9+/_-]{20,}"
+              r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\."
+              r"|(?i:-----BEGIN [A-Z ]*PRIVATE KEY)"
+              r"|\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@"
+              r"|(?i:api[-_]?key|password|passwd|token|secret)[\"']?\s*[=:]\s*[\"']?(?=[A-Za-z0-9+/_.~-]*\d)[A-Za-z0-9+/_.~-]{16,}"
+              r"|(?<![/=&?#:\w-])[0-9a-fA-F]{32,}\b"
+          )
+
+          TAGS = re.compile(r"<[^<>\n]{0,80}>")
+          UNSEEN = re.compile(r"[\u00ad\u200b-\u200f\u2028-\u202f\u2060-\u2064\ufeff]")
+          MARKS = re.compile(r"[\s*_~`|\\]")
+
+
+          def readable(text):
+              """The text as a reader of the rendered report sees it."""
+              text = UNSEEN.sub("", TAGS.sub("", text))
+              text = re.sub(r"\\([^A-Za-z0-9\s])", r"\1", text)
+              return unquote(html.unescape(text))
+
+
+          def squeeze(text):
+              """Lower case, without spacing and without the characters markdown adds."""
+              return MARKS.sub("", text).lower()
+
+
+          def encoded(value):
+              """Base64 forms of a value at each byte offset, without the edge characters."""
+              raw = value.encode("utf-8")
+              forms = {raw.hex()}
+              for offset in range(3):
+                  text = base64.b64encode(b"\0" * offset + raw).decode("ascii")
+                  stripped = text.rstrip("=")
+                  if stripped != text:
+                      stripped = stripped[:-1]
+                  core = stripped[(0, 2, 3)[offset] :]
+                  if len(core) >= 12:
+                      forms.add(core)
+                      forms.add(core.replace("+", "-").replace("/", "_"))
+              return forms
+
+
+          class Known:
+              def __init__(self, values):
+                  self.exact = {v for v in values if len(v) >= 8}
+                  self.squeezed = {squeeze(v) for v in self.exact} - {""}
+                  self.squeezed = {v for v in self.squeezed if len(v) >= 8}
+                  self.squeezed |= {v[::-1] for v in self.squeezed if len(v) >= 12}
+                  self.encoded = set()
+                  self.pieces = set()
+                  for value in self.exact:
+                      self.encoded |= encoded(value)
+                      if len(value) >= 24 and "://" not in value:
+                          self.pieces |= {value[i : i + 20] for i in range(len(value) - 19)}
+
+              def found_in(self, text):
+                  plain = readable(text)
+                  tight = squeeze(plain)
+                  joined = re.sub(r"\s+", "", plain)
+                  return (
+                      any(v in text or v in plain for v in self.exact)
+                      or any(v in tight for v in self.squeezed)
+                      or any(v in joined or v in joined.lower() for v in self.encoded)
+                      or any(v in text or v in plain or v in joined for v in self.pieces)
+                  )
+
+
+          def known_values():
+              values = model_list_values(os.environ.get("MODEL_LIST_YAML", ""))
+              for name in os.environ.get("CHECKED_ENV", "").split():
+                  value = os.environ.get(name, "").strip()
+                  parts = [part.strip() for part in value.splitlines()]
+                  values.update(part for part in parts if len(part) >= 8)
+                  values.update(part.rstrip("/") for part in parts if len(part.rstrip("/")) >= 8)
+                  for part in parts:
+                      if "://" in part:
+                          values.update(url_parts(part))
+              return Known(values)
+
+
+          def findings(path, known):
+              try:
+                  with open(path, encoding="utf-8") as f:
+                      text = f.read()
+              except (OSError, UnicodeDecodeError):
+                  return ["unreadable"]
+              return text_findings(text, known)
+
+
+          def text_findings(text, known):
+              found = []
+              if known.found_in(text):
+                  found.append("known value")
+              if PATTERNS.search(text) or PATTERNS.search(readable(text)):
+                  found.append("pattern")
+              return found
+
+
+          COUNT = 0
+
+
+          def report(clean, empty=False, texts=None):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  f.write(f"clean={'true' if clean else 'false'}\n")
+                  f.write(f"empty={'true' if empty else 'false'}\n")
+                  for name, text in (texts or {}).items():
+                      mark = "END_" + os.urandom(16).hex()
+                      while mark in text:
+                          mark = "END_" + os.urandom(16).hex()
+                      f.write(f"{name}<<{mark}\n{text}\n{mark}\n")
+                  f.write(f"count={COUNT if clean else 0}\n")
+
+
+          def collect():
+              """Copy the report files this run wrote or changed, keeping their paths."""
+              root = "docs/development/evaluations"
+              out = os.path.join(os.environ["RUNNER_TEMP"], "eval-reports")
+              listing = os.path.join(os.environ["RUNNER_TEMP"], "eval-reports-paths")
+              shutil.rmtree(out, ignore_errors=True)
+              os.makedirs(out)
+              open(listing, "wb").close()
+              status = subprocess.run(
+                  ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", root],
+                  capture_output=True,
+              )
+              if status.returncode != 0:
+                  print("::warning title=Reports held back::The list of changed report files could not be read.")
+                  return False
+              entries = status.stdout.decode("utf-8", "surrogateescape").split("\0")
+              paths, gone, problems, index = [], [], [], 0
+              while index < len(entries):
+                  entry = entries[index]
+                  index += 1
+                  if not entry:
+                      continue
+                  code, path = entry[:2], entry[3:]
+                  if "R" in code or "C" in code:
+                      if "R" in code and index < len(entries):
+                          gone.append(entries[index])
+                      index += 1
+                  if "D" in code and not os.path.lexists(path):
+                      gone.append(path)
+                      continue
+                  if not path.endswith(".md") or os.path.islink(path) or not os.path.isfile(path):
+                      problems.append((path, ["not a report file"]))
+                      continue
+                  paths.append(path)
+              known = known_values()
+              for path in paths:
+                  found = findings(path, known)
+                  if found:
+                      problems.append((path, found))
+              for path, found in problems:
+                  print(f"Held back: {path!r} ({', '.join(found)})")
+              if problems:
+                  print(
+                      f"::warning title=Reports held back::{len(problems)} file(s) did not pass the content check. "
+                      "Reports are not uploaded and no results PR is opened."
+                  )
+                  return False
+              if not paths:
+                  print("::warning title=No report::This run wrote no report file.")
+                  return None
+              for path in paths:
+                  target = os.path.join(out, path)
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  shutil.copyfile(path, target)
+              with open(listing, "wb") as f:
+                  f.write(b"".join(os.fsencode(path) + b"\0" for path in paths + gone))
+              global COUNT
+              COUNT = len(paths)
+              print(f"Collected {len(paths)} report file(s).")
+              return True
+
+
+          NOTE = "The report for this run was held back by the content check. See the workflow run for details.\n"
+          # A longer text does not fit in one pull request comment.
+          LONGEST = 60000
+
+
+          def check_files(paths):
+              """Check given files; return whether all passed, and the text of the first as it was checked."""
+              known = known_values()
+              clean, shown = True, ""
+              for index, path in enumerate(paths):
+                  if not os.path.isfile(path):
+                      continue
+                  try:
+                      with open(path, encoding="utf-8") as f:
+                          text = f.read()
+                      found = text_findings(text, known)
+                  except (OSError, UnicodeDecodeError):
+                      text, found = "", ["unreadable"]
+                  if not found and len(text) > LONGEST:
+                      found = ["too long"]
+                  if found:
+                      clean = False
+                      print(f"::warning title=Report held back::{path!r} did not pass the content check ({', '.join(found)}).")
+                      text = NOTE
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(NOTE)
+                  if index == 0:
+                      shown = text
+              return clean, shown
+
+
+          def counted():
+              """The number in COUNT_FILE, or nothing when the file holds anything else."""
+              try:
+                  with open(os.environ.get("COUNT_FILE", ""), encoding="utf-8") as f:
+                      text = f.read(64).strip()
+              except (OSError, UnicodeDecodeError):
+                  return ""
+              return text if re.fullmatch(r"[0-9]{1,9}", text) else ""
+
+
+          def check_folder(folder):
+              """Check every entry under a folder; only markdown files that pass are accepted."""
+              known = known_values()
+              clean = True
+              for base, _, names in os.walk(folder):
+                  for name in names:
+                      path = os.path.join(base, name)
+                      found = ["not a report file"] if not name.endswith(".md") or os.path.islink(path) else findings(path, known)
+                      if found:
+                          clean = False
+                          print(f"Held back: {path!r} ({', '.join(found)})")
+              return clean
+
+
+          named = bool(sys.argv[1:]) and sys.argv[1] != "--folder"
+          texts = {"failures": counted()} if named else None
+          try:
+              if sys.argv[1:2] == ["--folder"]:
+                  result = check_folder(sys.argv[2])
+              elif named:
+                  result, texts["report"] = check_files(sys.argv[1:])
+              else:
+                  result = collect()
+          except Exception as error:  # any failure holds the reports back
+              print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
+              result = False
+              if texts:
+                  texts.pop("report", None)
+          report(bool(result), empty=result is None, texts=texts)
+          PY
+
       - name: Post evaluation results
         if: always() && steps.check-tests.outputs.should-run == 'true' && steps.eval-params.outputs.pr_number != ''
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
-            const fs = require('fs');
-
             // SECURITY: Load helpers from trusted checkout (base branch) to prevent code injection from PRs
             const {
               buildParams, buildBody, buildRerunFooter, parseRunHistory, buildAutoCommentWithHistory
@@ -1117,8 +1441,14 @@ jobs:
               triggered_by: ${{ toJSON(steps.eval-params.outputs.triggered_by) }}
             });
             const isPersistent = ${{ toJSON(steps.initial-comment.outputs.is_persistent) }} === 'true';
-            const report = fs.existsSync('code/evals_report.md') ? fs.readFileSync('code/evals_report.md', 'utf8') : '';
-            const failures = fs.existsSync('code/regressions.txt') ? fs.readFileSync('code/regressions.txt', 'utf8').trim() : '';
+            // The report and the count are the text the check step read and passed on;
+            // this step opens neither file.
+            const reportChecked = ${{ toJSON(steps.check-report.outcome) }} === 'success' && ${{ toJSON(steps.check-report.outputs.clean) }} === 'true';
+            const report = reportChecked
+              ? (${{ toJSON(steps.check-report.outputs.report) }} || '')
+              : 'The report for this run was held back by the content check. See the workflow run for details.\n';
+            const failuresText = ${{ toJSON(steps.check-report.outputs.failures) }} || '';
+            const failures = /^\d+$/.test(failuresText) ? failuresText : '';
             const hasFailures = failures && failures !== '0';
             const pytestError = ${{ toJSON(steps.evals.outputs.pytest_error) }} || '';
             const hasPytestError = pytestError !== '';
@@ -1197,8 +1527,11 @@ jobs:
         working-directory: code
         run: |
           if [[ -f "regressions.txt" ]]; then
-            echo "⚠️ There are failures in the evals. Please check the file for details."
-            cat regressions.txt
+            echo "⚠️ There are failures in the evals. Please check the report for details."
+            COUNT=$(tr -d '[:space:]' < regressions.txt)
+            if [[ "$COUNT" =~ ^[0-9]+$ ]]; then
+              echo "$COUNT"
+            fi
           else
             echo "✅ All tests passed."
           fi

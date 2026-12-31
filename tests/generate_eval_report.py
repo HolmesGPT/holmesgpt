@@ -19,7 +19,7 @@ from tests.llm.utils.reporting.skill_check import (
     classify_skill_check_failure,
     failure_message,
     judge_verdict,
-    suggested_skill_titles,
+    suggested_skill_count,
 )
 from tests.llm.utils.test_env_vars import (
     BRAINTRUST_API_KEY,
@@ -638,7 +638,7 @@ def _table_safe(text: str, limit: int = 200) -> str:
 
 
 def generate_infra_errors_section(results: Dict[str, Any]) -> str:
-    """List runs that failed on the provider side, with their error."""
+    """List runs that failed on the provider side, with their error type."""
     rows = []
     for test in results.get("tests", []):
         if test.get("outcome") == "deselected":
@@ -654,15 +654,12 @@ def generate_infra_errors_section(results: Dict[str, Any]) -> str:
         )
         model = props.get("model") or test.get("model", "unknown")
         error_type = props.get("error_type") or "ThrottledError"
-        error_message = str(
-            props.get("error_message") or props.get("throttle_reason") or ""
-        )
         rows.append(
             (
                 get_model_sort_key(model),
                 eval_case,
                 f"| {kind.emoji} | {eval_case} | {get_model_display_name(model)} "
-                f"| `{error_type}`: {_table_safe(error_message)} |",
+                f"| `{error_type}` |",
             )
         )
 
@@ -703,16 +700,14 @@ def generate_skill_check_section(results: Dict[str, Any]) -> str:
             judge = "not recorded"
         else:
             judge = "correct" if verdict else "wrong"
-        titles = "; ".join(
-            _table_safe(title, 120) for title in suggested_skill_titles(props)
-        )
+        suggested = suggested_skill_count(props)
         rows.append(
             (
                 get_model_sort_key(model),
                 eval_case,
                 f"| {SKILL_CHECK_MARKER} | {eval_case} | "
                 f"{get_model_display_name(model)} | {failure.label} | {judge} | "
-                f"{titles or '—'} |",
+                f"{suggested or '—'} |",
             )
         )
 
@@ -726,8 +721,8 @@ def generate_skill_check_section(results: Dict[str, Any]) -> str:
         "judge decided about the answer. They count as failures in the success "
         "rates above.",
         "",
-        "| | Eval | Model | Check | Judge | Suggested skill(s) |",
-        "|---|------|-------|-------|-------|--------------------|",
+        "| | Eval | Model | Check | Judge | Suggested skills |",
+        "|---|------|-------|-------|-------|------------------|",
     ]
     lines.extend(row for _, _, row in sorted(rows))
     if has_unrecorded_verdict:
@@ -861,8 +856,8 @@ def generate_eval_dashboard_heatmap(results: Dict[str, Any]) -> str:
     lines.append("- ⏭️ Test skipped (e.g., known issue or precondition not met)")
     lines.append(
         f"- {SKILL_CHECK_MARKER} Failed the skill-suggestion check (counted as a "
-        f"failure; see Skill-Suggestion Check Failures for the skill and the "
-        f"judge's verdict)"
+        f"failure; see Skill-Suggestion Check Failures for the number of "
+        f"suggested skills and the judge's verdict)"
     )
     lines.append("")
 
