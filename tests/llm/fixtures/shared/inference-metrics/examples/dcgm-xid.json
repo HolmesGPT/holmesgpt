@@ -1,0 +1,96 @@
+{
+  "port": 9400,
+  "labels": {
+    "gpu": "0",
+    "UUID": "${GPU_UUID:0}",
+    "pci_bus_id": "00000000:00:1E.0",
+    "device": "nvidia0",
+    "modelName": "NVIDIA A100-SXM4-80GB",
+    "Hostname": "${NODE_NAME}"
+  },
+  "endpoints": {
+    "/health": {
+      "status": 200,
+      "body": "OK"
+    }
+  },
+  "log": {
+    "time_format": "%Y-%m-%dT%H:%M:%SZ",
+    "startup": [
+      "time=\"{ts}\" level=info msg=\"Starting dcgm-exporter\"",
+      "time=\"{ts}\" level=info msg=\"Starting webserver\" address=\":9400\""
+    ]
+  },
+  "metrics": [
+    {
+      "name": "DCGM_FI_DEV_GPU_UTIL",
+      "type": "gauge",
+      "help": "GPU utilization (in %).",
+      "value": 87,
+      "jitter": 6,
+      "max": 100,
+      "decimals": 0
+    },
+    {
+      "name": "DCGM_FI_DEV_FB_USED",
+      "type": "gauge",
+      "help": "Framebuffer memory used (in MiB).",
+      "value": 71230,
+      "jitter": 300,
+      "decimals": 0
+    },
+    {
+      "name": "DCGM_FI_DEV_FB_FREE",
+      "type": "gauge",
+      "help": "Framebuffer memory free (in MiB).",
+      "value": 9690,
+      "jitter": 300,
+      "decimals": 0
+    },
+    {
+      "name": "DCGM_FI_DEV_GPU_TEMP",
+      "type": "gauge",
+      "help": "GPU temperature (in C).",
+      "value": 64,
+      "jitter": 2,
+      "decimals": 0
+    },
+    {
+      "name": "DCGM_FI_DEV_POWER_USAGE",
+      "type": "gauge",
+      "help": "Power draw (in W).",
+      "value": 312.5,
+      "jitter": 15,
+      "decimals": 3
+    },
+    {
+      "name": "DCGM_FI_DEV_XID_ERRORS",
+      "type": "gauge",
+      "help": "Value of the last XID error encountered.",
+      "value": 0
+    }
+  ],
+  "node_overrides": {
+    "__FAULTY_NODE__": {
+      "DCGM_FI_DEV_XID_ERRORS": {
+        "value": 79
+      },
+      "DCGM_FI_DEV_GPU_UTIL": {
+        "value": 0,
+        "jitter": 0
+      },
+      "DCGM_FI_DEV_FB_USED": {
+        "value": 0,
+        "jitter": 0
+      },
+      "DCGM_FI_DEV_FB_FREE": {
+        "value": 0,
+        "jitter": 0
+      },
+      "DCGM_FI_DEV_POWER_USAGE": {
+        "value": 0,
+        "jitter": 0
+      }
+    }
+  }
+}

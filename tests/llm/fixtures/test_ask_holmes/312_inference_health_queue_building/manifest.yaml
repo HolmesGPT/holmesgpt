@@ -1,0 +1,93 @@
+# Two vLLM-compatible model servers. The pods run the shared inference
+# metrics stub (tests/llm/fixtures/shared/inference-metrics) from a Secret,
+# so this eval needs no GPU. support-assistant follows the "queue growing"
+# timeline; contract-summarizer stays healthy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: support-assistant
+  labels: {app: support-assistant, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: support-assistant}
+  template:
+    metadata:
+      labels: {app: support-assistant, app.kubernetes.io/component: inference}
+    spec:
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/support-llama31-8b-r7k3m9", "--served-model-name", "support-llama31-8b-r7k3m9",
+               "--max-num-seqs", "256", "--max-model-len", "32768", "--gpu-memory-utilization", "0.92", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: support-assistant-engine}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: support-assistant
+  labels: {app: support-assistant}
+spec:
+  selector: {app: support-assistant}
+  ports:
+  - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: contract-summarizer
+  labels: {app: contract-summarizer, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: contract-summarizer}
+  template:
+    metadata:
+      labels: {app: contract-summarizer, app.kubernetes.io/component: inference}
+    spec:
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/contract-qwen25-7b-x4p2b8", "--served-model-name", "contract-qwen25-7b-x4p2b8",
+               "--max-num-seqs", "128", "--max-model-len", "16384", "--gpu-memory-utilization", "0.90", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: contract-summarizer-engine}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: contract-summarizer
+  labels: {app: contract-summarizer}
+spec:
+  selector: {app: contract-summarizer}
+  ports:
+  - {name: http, port: 8000, targetPort: http}

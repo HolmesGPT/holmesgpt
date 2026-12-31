@@ -1,0 +1,93 @@
+# Two vLLM-compatible model servers. The pods run the shared inference
+# metrics stub (tests/llm/fixtures/shared/inference-metrics) from a Secret,
+# so this eval needs no GPU. claims-assistant follows the "spike then drained"
+# timeline; policy-summarizer stays healthy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claims-assistant
+  labels: {app: claims-assistant, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: claims-assistant}
+  template:
+    metadata:
+      labels: {app: claims-assistant, app.kubernetes.io/component: inference}
+    spec:
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/claims-llama31-8b-t9f2c6", "--served-model-name", "claims-llama31-8b-t9f2c6",
+               "--max-num-seqs", "256", "--max-model-len", "32768", "--gpu-memory-utilization", "0.92", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: claims-assistant-engine}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: claims-assistant
+  labels: {app: claims-assistant}
+spec:
+  selector: {app: claims-assistant}
+  ports:
+  - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy-summarizer
+  labels: {app: policy-summarizer, app.kubernetes.io/component: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: policy-summarizer}
+  template:
+    metadata:
+      labels: {app: policy-summarizer, app.kubernetes.io/component: inference}
+    spec:
+      containers:
+      - name: vllm
+        image: python:3.12.8-slim
+        command: ["python3", "-I", "/opt/vllm/api_server.py"]
+        args: ["--model", "/models/policy-qwen25-7b-h3w8n5", "--served-model-name", "policy-qwen25-7b-h3w8n5",
+               "--max-num-seqs", "128", "--max-model-len", "16384", "--gpu-memory-utilization", "0.90", "--port", "8000"]
+        env:
+        - {name: PROFILE_PATH, value: /opt/vllm/engine-config.json}
+        ports:
+        - {name: http, containerPort: 8000}
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - {name: engine, mountPath: /opt/vllm, readOnly: true}
+      volumes:
+      - name: engine
+        secret: {secretName: policy-summarizer-engine}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: policy-summarizer
+  labels: {app: policy-summarizer}
+spec:
+  selector: {app: policy-summarizer}
+  ports:
+  - {name: http, port: 8000, targetPort: http}

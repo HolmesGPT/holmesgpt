@@ -1,0 +1,326 @@
+{
+  "port": 9400,
+  "labels": {
+    "modelName": "NVIDIA A100-SXM4-80GB",
+    "Hostname": "${NODE_NAME}"
+  },
+  "endpoints": {
+    "/health": {
+      "status": 200,
+      "body": "OK"
+    }
+  },
+  "log": {
+    "time_format": "%Y-%m-%dT%H:%M:%SZ",
+    "startup": [
+      "time=\"{ts}\" level=info msg=\"Starting dcgm-exporter\"",
+      "time=\"{ts}\" level=info msg=\"Kubernetes metrics collection enabled!\"",
+      "time=\"{ts}\" level=info msg=\"Starting webserver\" address=\":9400\""
+    ]
+  },
+  "metrics": [
+    {
+      "name": "DCGM_FI_DEV_GPU_UTIL",
+      "type": "gauge",
+      "help": "GPU utilization (in %).",
+      "series": [
+        {
+          "labels": {
+            "gpu": "0",
+            "UUID": "${GPU_UUID:0}",
+            "pci_bus_id": "00000000:07:00.0",
+            "device": "nvidia0",
+            "pod": "${GPU0_POD}",
+            "namespace": "${GPU0_NAMESPACE}",
+            "container": "${GPU0_CONTAINER}"
+          },
+          "value": 63,
+          "decimals": 0,
+          "jitter": 5
+        },
+        {
+          "labels": {
+            "gpu": "1",
+            "UUID": "${GPU_UUID:1}",
+            "pci_bus_id": "00000000:0F:00.0",
+            "device": "nvidia1",
+            "pod": "${GPU1_POD}",
+            "namespace": "${GPU1_NAMESPACE}",
+            "container": "${GPU1_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "2",
+            "UUID": "${GPU_UUID:2}",
+            "pci_bus_id": "00000000:9C:00.0",
+            "device": "nvidia2",
+            "pod": "${GPU2_POD}",
+            "namespace": "${GPU2_NAMESPACE}",
+            "container": "${GPU2_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "3",
+            "UUID": "${GPU_UUID:3}",
+            "pci_bus_id": "00000000:B7:00.0",
+            "device": "nvidia3",
+            "pod": "${GPU3_POD}",
+            "namespace": "${GPU3_NAMESPACE}",
+            "container": "${GPU3_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        }
+      ]
+    },
+    {
+      "name": "DCGM_FI_DEV_FB_USED",
+      "type": "gauge",
+      "help": "Framebuffer memory used (in MiB).",
+      "series": [
+        {
+          "labels": {
+            "gpu": "0",
+            "UUID": "${GPU_UUID:0}",
+            "pci_bus_id": "00000000:07:00.0",
+            "device": "nvidia0",
+            "pod": "${GPU0_POD}",
+            "namespace": "${GPU0_NAMESPACE}",
+            "container": "${GPU0_CONTAINER}"
+          },
+          "value": 68210,
+          "decimals": 0,
+          "jitter": 200
+        },
+        {
+          "labels": {
+            "gpu": "1",
+            "UUID": "${GPU_UUID:1}",
+            "pci_bus_id": "00000000:0F:00.0",
+            "device": "nvidia1",
+            "pod": "${GPU1_POD}",
+            "namespace": "${GPU1_NAMESPACE}",
+            "container": "${GPU1_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "2",
+            "UUID": "${GPU_UUID:2}",
+            "pci_bus_id": "00000000:9C:00.0",
+            "device": "nvidia2",
+            "pod": "${GPU2_POD}",
+            "namespace": "${GPU2_NAMESPACE}",
+            "container": "${GPU2_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "3",
+            "UUID": "${GPU_UUID:3}",
+            "pci_bus_id": "00000000:B7:00.0",
+            "device": "nvidia3",
+            "pod": "${GPU3_POD}",
+            "namespace": "${GPU3_NAMESPACE}",
+            "container": "${GPU3_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        }
+      ]
+    },
+    {
+      "name": "DCGM_FI_DEV_GPU_TEMP",
+      "type": "gauge",
+      "help": "GPU temperature (in C).",
+      "series": [
+        {
+          "labels": {
+            "gpu": "0",
+            "UUID": "${GPU_UUID:0}",
+            "pci_bus_id": "00000000:07:00.0",
+            "device": "nvidia0",
+            "pod": "${GPU0_POD}",
+            "namespace": "${GPU0_NAMESPACE}",
+            "container": "${GPU0_CONTAINER}"
+          },
+          "value": 61,
+          "decimals": 0,
+          "jitter": 1
+        },
+        {
+          "labels": {
+            "gpu": "1",
+            "UUID": "${GPU_UUID:1}",
+            "pci_bus_id": "00000000:0F:00.0",
+            "device": "nvidia1",
+            "pod": "${GPU1_POD}",
+            "namespace": "${GPU1_NAMESPACE}",
+            "container": "${GPU1_CONTAINER}"
+          },
+          "value": 33,
+          "decimals": 0,
+          "jitter": 1
+        },
+        {
+          "labels": {
+            "gpu": "2",
+            "UUID": "${GPU_UUID:2}",
+            "pci_bus_id": "00000000:9C:00.0",
+            "device": "nvidia2",
+            "pod": "${GPU2_POD}",
+            "namespace": "${GPU2_NAMESPACE}",
+            "container": "${GPU2_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "3",
+            "UUID": "${GPU_UUID:3}",
+            "pci_bus_id": "00000000:B7:00.0",
+            "device": "nvidia3",
+            "pod": "${GPU3_POD}",
+            "namespace": "${GPU3_NAMESPACE}",
+            "container": "${GPU3_CONTAINER}"
+          },
+          "value": 34,
+          "decimals": 0,
+          "jitter": 1
+        }
+      ]
+    },
+    {
+      "name": "DCGM_FI_DEV_POWER_USAGE",
+      "type": "gauge",
+      "help": "Power draw (in W).",
+      "series": [
+        {
+          "labels": {
+            "gpu": "0",
+            "UUID": "${GPU_UUID:0}",
+            "pci_bus_id": "00000000:07:00.0",
+            "device": "nvidia0",
+            "pod": "${GPU0_POD}",
+            "namespace": "${GPU0_NAMESPACE}",
+            "container": "${GPU0_CONTAINER}"
+          },
+          "value": 281.4,
+          "decimals": 3,
+          "jitter": 10
+        },
+        {
+          "labels": {
+            "gpu": "1",
+            "UUID": "${GPU_UUID:1}",
+            "pci_bus_id": "00000000:0F:00.0",
+            "device": "nvidia1",
+            "pod": "${GPU1_POD}",
+            "namespace": "${GPU1_NAMESPACE}",
+            "container": "${GPU1_CONTAINER}"
+          },
+          "value": 61.2,
+          "decimals": 3,
+          "jitter": 10
+        },
+        {
+          "labels": {
+            "gpu": "2",
+            "UUID": "${GPU_UUID:2}",
+            "pci_bus_id": "00000000:9C:00.0",
+            "device": "nvidia2",
+            "pod": "${GPU2_POD}",
+            "namespace": "${GPU2_NAMESPACE}",
+            "container": "${GPU2_CONTAINER}"
+          },
+          "value": 0.0,
+          "decimals": 3
+        },
+        {
+          "labels": {
+            "gpu": "3",
+            "UUID": "${GPU_UUID:3}",
+            "pci_bus_id": "00000000:B7:00.0",
+            "device": "nvidia3",
+            "pod": "${GPU3_POD}",
+            "namespace": "${GPU3_NAMESPACE}",
+            "container": "${GPU3_CONTAINER}"
+          },
+          "value": 60.8,
+          "decimals": 3,
+          "jitter": 10
+        }
+      ]
+    },
+    {
+      "name": "DCGM_FI_DEV_XID_ERRORS",
+      "type": "gauge",
+      "help": "Value of the last XID error encountered.",
+      "series": [
+        {
+          "labels": {
+            "gpu": "0",
+            "UUID": "${GPU_UUID:0}",
+            "pci_bus_id": "00000000:07:00.0",
+            "device": "nvidia0",
+            "pod": "${GPU0_POD}",
+            "namespace": "${GPU0_NAMESPACE}",
+            "container": "${GPU0_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "1",
+            "UUID": "${GPU_UUID:1}",
+            "pci_bus_id": "00000000:0F:00.0",
+            "device": "nvidia1",
+            "pod": "${GPU1_POD}",
+            "namespace": "${GPU1_NAMESPACE}",
+            "container": "${GPU1_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "2",
+            "UUID": "${GPU_UUID:2}",
+            "pci_bus_id": "00000000:9C:00.0",
+            "device": "nvidia2",
+            "pod": "${GPU2_POD}",
+            "namespace": "${GPU2_NAMESPACE}",
+            "container": "${GPU2_CONTAINER}"
+          },
+          "value": 79,
+          "decimals": 0
+        },
+        {
+          "labels": {
+            "gpu": "3",
+            "UUID": "${GPU_UUID:3}",
+            "pci_bus_id": "00000000:B7:00.0",
+            "device": "nvidia3",
+            "pod": "${GPU3_POD}",
+            "namespace": "${GPU3_NAMESPACE}",
+            "container": "${GPU3_CONTAINER}"
+          },
+          "value": 0,
+          "decimals": 0
+        }
+      ]
+    }
+  ]
+}

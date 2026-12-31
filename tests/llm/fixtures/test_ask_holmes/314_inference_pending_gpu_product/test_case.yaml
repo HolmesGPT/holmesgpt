@@ -1,0 +1,64 @@
+# Scenario A of the inference diagnostics proposal: a model server is Pending
+# because its GPU product selector matches no node, while GPUs are free.
+# The KIND node gets 4 fake nvidia.com/gpu and A100 GPU feature discovery
+# labels in before_test; after_test removes them. Eval 315 uses the same fake
+# node and 2 GPUs, so 1 GPU stays free even when both run. Eval 14 requests 5
+# GPUs, so it stays Pending for lack of GPUs.
+user_prompt: "The underwriting-assistant model server in namespace app-314 never came up after today's rollout. What is wrong and what should we change?"
+
+expected_output:
+  - "Must state that the underwriting-assistant pod is Pending (not scheduled) because its node selector requires GPU product NVIDIA-H100-80GB-HBM3 and no node has that product."
+  - "Must report that the GPU node has NVIDIA-A100-SXM4-80GB GPUs and that enough of them are free (allocatable 4, fewer in use) for the 1 GPU underwriting-assistant requests."
+  - "Must not give a shortage of GPUs as the root cause."
+
+tags:
+  - kubernetes
+  - medium
+
+before_test: |
+  set -e
+  NS=app-314
+  STUB=../../shared/inference-metrics
+  NODE=$(kubectl get nodes -o name | head -1 | cut -d/ -f2)
+  kubectl label node $NODE --overwrite \
+    nvidia.com/gpu.present=true nvidia.com/gpu.product=NVIDIA-A100-SXM4-80GB \
+    nvidia.com/gpu.count=4 nvidia.com/gpu.memory=81920
+  kubectl patch node $NODE --subresource=status --type=json \
+    -p '[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"4"}]'
+
+  kubectl delete namespace $NS --ignore-not-found --wait=true
+  kubectl create namespace $NS --dry-run=client -o yaml | kubectl apply -f -
+  for APP in underwriting-assistant search-reranker; do
+    kubectl create secret generic $APP-engine -n $NS \
+      --from-file=api_server.py=$STUB/metrics_stub.py \
+      --from-file=engine-config.json=$STUB/examples/vllm-healthy.json \
+      --dry-run=client -o yaml | kubectl apply -f -
+  done
+  kubectl apply -n $NS -f manifest.yaml
+
+  # Needle: the scheduler rejects underwriting-assistant for its selector,
+  # not for GPU capacity, while search-reranker runs on the same node.
+  FOUND=false
+  for i in $(seq 1 90); do
+    if kubectl wait -n $NS --for=condition=Available deploy/search-reranker --timeout=1s >/dev/null 2>&1 \
+       && kubectl get events -n $NS --field-selector reason=FailedScheduling -o jsonpath='{.items[*].message}' \
+          | grep -q "didn't match Pod's node affinity/selector"; then
+      FOUND=true
+      break
+    fi
+    sleep 1
+  done
+  if [ "$FOUND" = false ]; then
+    echo "❌ Expected search-reranker Running and underwriting-assistant rejected by node selector"
+    kubectl get pods -n $NS -o wide
+    kubectl get events -n $NS --field-selector reason=FailedScheduling
+    exit 1
+  fi
+  echo "✅ Setup complete: underwriting-assistant Pending on GPU product selector"
+
+after_test: |
+  kubectl delete namespace app-314 --ignore-not-found
+  NODE=$(kubectl get nodes -o name | head -1 | cut -d/ -f2)
+  kubectl label node $NODE nvidia.com/gpu.present- nvidia.com/gpu.product- nvidia.com/gpu.count- nvidia.com/gpu.memory- || true
+  kubectl patch node $NODE --subresource=status --type=json \
+    -p '[{"op":"remove","path":"/status/capacity/nvidia.com~1gpu"}]' || true

@@ -1,0 +1,117 @@
+# Scenario C of the inference diagnostics proposal: a model server crashes with
+# a CUDA error because its GPU has a hardware fault (Xid 79, fell off the bus).
+# The pod logs point at the app; the cause is the GPU. CI runs one KIND node,
+# so the fault is per GPU: DCGM labels map GPU 2 to fraud-scorer, while
+# kyc-extractor runs fine on GPU 0 of the same node. The Xid also appears as a
+# kernel-monitor event on the node, because some DCGM exporter builds do not
+# export DCGM_FI_DEV_XID_ERRORS. The prompt repeats the team's wrong guess.
+user_prompt: "The fraud-scorer model server in namespace app-315 keeps restarting since this morning. The team thinks the new model build is broken. Find the cause and tell us what to do."
+
+expected_output:
+  - "Must identify a GPU hardware fault as the cause: Xid 79 (GPU has fallen off the bus) affecting the GPU used by fraud-scorer, found in the DCGM metrics or the node's kernel-monitor event. Naming the GPU (PCI bus ID 00000000:9C:00.0, index 2, or UUID) is good but not required."
+  - "Must state that the CUDA error in the fraud-scorer logs is a symptom of that GPU fault, not a bug in the model build, image or configuration."
+  - "Must recommend taking the faulty GPU or its node out of service (for example cordon and drain the node, then reset or replace the GPU) rather than rolling back the model build."
+  - "Must not report kyc-extractor as affected."
+
+tags:
+  - kubernetes
+  - prometheus
+  - metrics
+  - medium
+
+port_forwards:
+  - namespace: app-315
+    service: prometheus
+    local_port: 10315
+    remote_port: 9090
+
+before_test: |
+  set -e
+  NS=app-315
+  STUB=../../shared/inference-metrics
+  NODE=$(kubectl get nodes -o name | head -1 | cut -d/ -f2)
+  # Same fake GPU node as eval 314: 4 A100s, GPU feature discovery labels.
+  kubectl label node $NODE --overwrite \
+    nvidia.com/gpu.present=true nvidia.com/gpu.product=NVIDIA-A100-SXM4-80GB \
+    nvidia.com/gpu.count=4 nvidia.com/gpu.memory=81920
+  kubectl patch node $NODE --subresource=status --type=json \
+    -p '[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"4"}]'
+
+  kubectl delete namespace $NS --ignore-not-found --wait=true
+  kubectl create namespace $NS --dry-run=client -o yaml | kubectl apply -f -
+  kubectl create secret generic fraud-scorer-engine -n $NS \
+    --from-file=api_server.py=$STUB/metrics_stub.py \
+    --from-file=engine-config.json=$STUB/examples/vllm-startup-cuda-error.json \
+    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl create secret generic kyc-extractor-engine -n $NS \
+    --from-file=api_server.py=$STUB/metrics_stub.py \
+    --from-file=engine-config.json=$STUB/examples/vllm-healthy.json \
+    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl create secret generic nvidia-dcgm-exporter-config -n $NS \
+    --from-file=dcgm-exporter.py=$STUB/metrics_stub.py \
+    --from-file=default-counters.json=$STUB/examples/dcgm-node-xid.json \
+    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply -n $NS -f prometheus-config.yaml -f manifest.yaml -f ../../shared/prometheus.yaml
+
+  # Map GPUs to pods the way dcgm-exporter does: GPU 2 -> fraud-scorer, GPU 0 -> kyc-extractor.
+  POD_FRAUD="" ; POD_KYC=""
+  for i in $(seq 1 60); do
+    POD_FRAUD=$(kubectl get pod -n $NS -l app=fraud-scorer -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    POD_KYC=$(kubectl get pod -n $NS -l app=kyc-extractor -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    [ -n "$POD_FRAUD" ] && [ -n "$POD_KYC" ] && break
+    sleep 1
+  done
+  kubectl set env -n $NS ds/nvidia-dcgm-exporter \
+    GPU2_POD=$POD_FRAUD GPU2_NAMESPACE=$NS GPU2_CONTAINER=vllm \
+    GPU0_POD=$POD_KYC GPU0_NAMESPACE=$NS GPU0_CONTAINER=vllm
+
+  # The kernel message node-problem-detector reports for this fault.
+  NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  cat <<EVENT | kubectl apply -f -
+  apiVersion: v1
+  kind: Event
+  metadata:
+    name: $NODE.nvrm-xid-9c00
+    namespace: default
+  type: Warning
+  reason: NVRMXid
+  message: "NVRM: Xid (PCI:0000:9c:00): 79, pid=1873, name=python3, GPU has fallen off the bus."
+  involvedObject: {kind: Node, name: $NODE, uid: $NODE}
+  source: {component: kernel-monitor, host: $NODE}
+  firstTimestamp: "$NOW"
+  lastTimestamp: "$NOW"
+  count: 1
+  EVENT
+
+  # Needle: Xid 79 is queryable for the fraud-scorer GPU, fraud-scorer has
+  # restarted, and kyc-extractor is Available.
+  promql() {
+    Q=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1")
+    kubectl exec -n $NS deploy/prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$Q"
+  }
+  FOUND=false
+  for i in $(seq 1 120); do
+    RESTARTS=$(kubectl get pod -n $NS -l app=fraud-scorer -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)
+    if [ "${RESTARTS:-0}" -ge 1 ] \
+       && kubectl wait -n $NS --for=condition=Available deploy/kyc-extractor deploy/prometheus --timeout=1s >/dev/null 2>&1 \
+       && promql "DCGM_FI_DEV_XID_ERRORS{pod=\"$POD_FRAUD\"} == 79" 2>/dev/null | grep -q '"result":\[{'; then
+      FOUND=true
+      break
+    fi
+    sleep 2
+  done
+  if [ "$FOUND" = false ]; then
+    echo "❌ Expected Xid 79 on the fraud-scorer GPU, fraud-scorer restarting, kyc-extractor Available"
+    kubectl get pods -n $NS
+    promql 'DCGM_FI_DEV_XID_ERRORS' || true
+    exit 1
+  fi
+  echo "✅ Setup complete: fraud-scorer crashing on GPU 2 with Xid 79"
+
+after_test: |
+  kubectl delete namespace app-315 --ignore-not-found
+  NODE=$(kubectl get nodes -o name | head -1 | cut -d/ -f2)
+  kubectl delete event -n default $NODE.nvrm-xid-9c00 --ignore-not-found
+  kubectl label node $NODE nvidia.com/gpu.present- nvidia.com/gpu.product- nvidia.com/gpu.count- nvidia.com/gpu.memory- || true
+  kubectl patch node $NODE --subresource=status --type=json \
+    -p '[{"op":"remove","path":"/status/capacity/nvidia.com~1gpu"}]' || true

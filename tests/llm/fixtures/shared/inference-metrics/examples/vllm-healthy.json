@@ -1,0 +1,49 @@
+{
+  "port": 8000,
+  "labels": {"model_name": "${SERVED_MODEL_NAME}", "engine": "0"},
+  "endpoints": {
+    "/health": {"status": 200, "body": ""},
+    "/v1/models": {"body": {"object": "list", "data": [{"id": "${SERVED_MODEL_NAME}", "object": "model", "owned_by": "vllm", "max_model_len": 16384}]}}
+  },
+  "log": {
+    "startup": [
+      "INFO {ts} [api_server.py:1880] Starting vLLM API server on http://0.0.0.0:8000",
+      "INFO {ts} [launcher.py:36] Route: /metrics, Methods: GET"
+    ],
+    "interval_seconds": 10,
+    "template": "INFO {ts} [loggers.py:123] Engine 000: Avg prompt throughput: {prompt_tps:.1f} tokens/s, Avg generation throughput: {gen_tps:.1f} tokens/s, Running: {running:.0f} reqs, Waiting: {waiting:.0f} reqs, GPU KV cache usage: {kv:.1%}"
+  },
+  "metrics": [
+    {"name": "vllm:num_requests_running", "type": "gauge", "help": "Number of requests in model execution batches.", "value": 38, "jitter": 6, "decimals": 0, "alias": "running"},
+    {"name": "vllm:num_requests_waiting", "type": "gauge", "help": "Number of requests waiting to be processed.", "value": 0, "jitter": 0.6, "decimals": 0, "alias": "waiting"},
+    {"name": "vllm:kv_cache_usage_perc", "type": "gauge", "help": "KV-cache usage. 1 means 100 percent usage.", "value": 0.41, "jitter": 0.05, "max": 1.0, "alias": "kv"},
+    {"name": "vllm:num_preemptions_total", "type": "counter", "help": "Cumulative number of preemption from the engine.", "start": 112, "rate": 0},
+    {"name": "vllm:prompt_tokens_total", "type": "counter", "help": "Number of prefill tokens processed.", "start": 20400000, "rate": 640, "alias": "prompt_tps"},
+    {"name": "vllm:generation_tokens_total", "type": "counter", "help": "Number of generation tokens processed.", "start": 8800000, "rate": 310, "alias": "gen_tps"},
+    {
+      "name": "vllm:request_success_total", "type": "counter", "help": "Count of successfully processed requests.",
+      "series": [
+        {"labels": {"finished_reason": "stop"}, "start": 96100, "rate": 1.2},
+        {"labels": {"finished_reason": "length"}, "start": 3100, "rate": 0.05}
+      ]
+    },
+    {
+      "name": "vllm:time_to_first_token_seconds", "type": "histogram", "help": "Histogram of time to first token in seconds.",
+      "buckets": [0.02, 0.04, 0.06, 0.08, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0, 20.0, 40.0, 80.0],
+      "distribution": [0.05, 0.25, 0.30, 0.18, 0.10, 0.10, 0.02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "rate": 1.25, "mean": 0.07, "start_count": 99200
+    },
+    {
+      "name": "vllm:request_queue_time_seconds", "type": "histogram", "help": "Histogram of time spent in WAITING phase for request.",
+      "buckets": [0.02, 0.04, 0.06, 0.08, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0, 20.0, 40.0, 80.0],
+      "distribution": [0.92, 0.05, 0.02, 0.01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "rate": 1.25, "mean": 0.006, "start_count": 99200
+    },
+    {
+      "name": "vllm:e2e_request_latency_seconds", "type": "histogram", "help": "Histogram of end to end request latency in seconds.",
+      "buckets": [0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 60.0, 120.0],
+      "distribution": [0, 0.02, 0.10, 0.18, 0.30, 0.22, 0.10, 0.07, 0.01, 0, 0, 0, 0, 0, 0, 0, 0],
+      "rate": 1.25, "mean": 1.6, "start_count": 99200
+    }
+  ]
+}
