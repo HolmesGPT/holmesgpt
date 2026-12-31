@@ -6,7 +6,7 @@ HolmesGPT can be integrated into CI/CD pipelines to automatically troubleshoot d
 
 ## Automated Deployment Troubleshooting
 
-Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot deployment failures and send results to Slack:
+Example of using HolmesGPT in a CI/CD pipeline to automatically troubleshoot deployment failures and send results to Slack. `SLACK_TOKEN` holds a Slack bot token (`xoxb-...`) with the scopes listed under [Slack Destination](../operator/destinations.md#slack-destination):
 
 ```yaml
 # .github/workflows/deploy.yml or gitlab-ci.yml

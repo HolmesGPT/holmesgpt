@@ -28,7 +28,7 @@ Send rich, formatted notifications to Slack channels when health checks fail.
 ### Prerequisites
 
 - Slack workspace access
-- Slack Bot Token (starts with `xoxb-`)
+- Slack Bot Token (starts with `xoxb-`) with the `chat:write`, `chat:write.public` and `files:write` scopes
 
 ### Configuration
 
