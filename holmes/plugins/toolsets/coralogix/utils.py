@@ -1,8 +1,9 @@
 import json
 import logging
-from datetime import datetime
+from datetime import timezone
 from typing import Any, Dict, List, NamedTuple, Optional
 
+from dateutil.parser import isoparse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from holmes.utils.pydantic_utils import ToolsetConfig
@@ -206,15 +207,9 @@ def normalize_datetime(date_str: Optional[str]) -> str:
         return "UNKNOWN_TIMESTAMP"
 
     try:
-        date_str_no_z = date_str.rstrip("Z")
-
-        parts = date_str_no_z.split(".")
-        if len(parts) > 1 and len(parts[1]) > 6:
-            date_str_no_z = f"{parts[0]}.{parts[1][:6]}"
-
-        date = datetime.fromisoformat(date_str_no_z)
-
-        normalized_date_time = date.strftime("%Y-%m-%dT%H:%M:%S.%f")
-        return normalized_date_time + "Z"
+        date = isoparse(date_str)
+        if date.tzinfo is not None:
+            date = date.astimezone(timezone.utc)
+        return date.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     except Exception:
         return date_str
