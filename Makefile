@@ -1,4 +1,4 @@
-.PHONY: docs update-deps check-wait
+.PHONY: docs update-deps check-wait check-pins
 
 # Targets run this uv release through uvx, whatever uv is installed: uv before 0.9.17 cannot read a wait given in days.
 UV_VERSION := 0.14.0
@@ -25,6 +25,14 @@ check-wait:
 	find = lambda v, at: [p for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()) for p in ([f"{at}{k}"] if k in ("exclude-newer", "exclude-newer-package") else find(x, f"{at}{k}."))]; \
 	extra = [p for p in find(doc, "") if p not in ("tool.uv.exclude-newer", "tool.uv.exclude-newer-package")]; \
 	assert not extra, "set exclude-newer and exclude-newer-package only directly under [tool.uv], not at " + ", ".join(extra)'
+
+# The lowest Python uv.lock supports, from its requires-python: check-pins resolves the lock from there up.
+LOCK_PYTHON = $(shell sed -n 's/^requires-python = "[=>]=\([0-9.]*[0-9]\).*/\1/p' uv.lock)
+# Fails a version in uv.lock that the wait and its exceptions don't allow, however the lock was made.
+check-pins:
+	pins=$$(mktemp) && trap 'rm -f "$$pins"' EXIT && \
+	$(PINNED_UV) export --quiet --frozen --all-groups --all-extras --no-hashes --no-emit-project -o "$$pins" && \
+	$(PINNED_UV) pip compile --quiet --universal --python-version $(LOCK_PYTHON) "$$pins" > /dev/null
 
 # First deletes each exception the wait has passed.
 update-deps:

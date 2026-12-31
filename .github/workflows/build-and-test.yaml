@@ -123,6 +123,9 @@ jobs:
       - name: Check the wait on new package versions
         run: make check-wait
 
+      - name: Check uv.lock against the wait
+        run: make check-pins
+
   test:
     needs: check-changes
     if: needs.check-changes.outputs.should_test == 'true'
