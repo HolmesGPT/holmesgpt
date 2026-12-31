@@ -1,4 +1,5 @@
 import json
+import os
 from abc import ABC
 from typing import Any, ClassVar, Dict, Optional, Tuple, Type
 
@@ -904,6 +905,9 @@ class ElasticsearchDataToolset(ElasticsearchBaseToolset):
             ElasticsearchMappings(self),
             ElasticsearchListIndices(self),
         ]
+        self._load_llm_instructions_from_file(
+            os.path.dirname(__file__), "instructions_elasticsearch_data.jinja2"
+        )
 
 
 class ElasticsearchClusterToolset(ElasticsearchBaseToolset):
@@ -927,6 +931,9 @@ class ElasticsearchClusterToolset(ElasticsearchBaseToolset):
             ElasticsearchAllocationExplain(self),
             ElasticsearchNodesStats(self),
         ]
+        self._load_llm_instructions_from_file(
+            os.path.dirname(__file__), "instructions_elasticsearch_cluster.jinja2"
+        )
 
 
 # Backwards compatibility alias

@@ -100,3 +100,34 @@ class TestElasticsearchMultiInstance:
             last = rsps.calls[-1].request
             assert last.url.startswith(f"{host}/_cluster/health")
             assert last.headers.get("Authorization") == f"ApiKey {key}"
+
+
+class TestElasticsearchLlmInstructions:
+    """Regression test for #2416: toolsets must set llm_instructions so they
+    appear under 'Available Toolsets' in the system prompt."""
+
+    def test_data_toolset_has_llm_instructions(self):
+        ts = ElasticsearchDataToolset()
+        assert ts.llm_instructions, "elasticsearch/data should set llm_instructions"
+
+    def test_cluster_toolset_has_llm_instructions(self):
+        ts = ElasticsearchClusterToolset()
+        assert ts.llm_instructions, (
+            "elasticsearch/cluster should set llm_instructions"
+        )
+
+    def test_data_instructions_reference_registered_tool_names(self):
+        # The template must use the names tools are registered under, or the
+        # model will call tools that do not resolve (e.g. elasticsearch_get_mappings).
+        ts = ElasticsearchDataToolset()
+        registered = {t.name for t in ts.tools}
+        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions))
+        assert advertised, "instructions should name the tools to use"
+        assert advertised <= registered
+
+    def test_cluster_instructions_reference_registered_tool_names(self):
+        ts = ElasticsearchClusterToolset()
+        registered = {t.name for t in ts.tools}
+        advertised = set(re.findall(r"`(elasticsearch_[a-z_]+)`", ts.llm_instructions))
+        assert advertised, "instructions should name the tools to use"
+        assert advertised <= registered
