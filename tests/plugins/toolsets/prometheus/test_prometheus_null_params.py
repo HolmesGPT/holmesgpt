@@ -69,3 +69,14 @@ def test_null_optional_params_use_defaults(toolset, tool_name, path, params, bod
 
     assert result.status == StructuredToolResultStatus.SUCCESS, result.error
     assert result.data.status == "success"
+
+
+@pytest.mark.parametrize("step", [-1, "-1", 0, "0s"])
+def test_range_query_rejects_nonpositive_step(toolset, step):
+    params = {"query": "up", "description": "d", "step": step, "output_type": "Plain"}
+    with responses.RequestsMock() as rsps:
+        result = _tool(toolset, "execute_prometheus_range_query").invoke(params, create_mock_tool_invoke_context())
+        assert len(rsps.calls) == 0
+
+    assert result.status == StructuredToolResultStatus.ERROR
+    assert "step must be positive" in result.error
