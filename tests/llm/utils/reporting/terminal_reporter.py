@@ -1,7 +1,7 @@
 """Terminal reporting functionality for test results."""
 
 import textwrap
-from collections import defaultdict
+from collections import Counter, defaultdict
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -1268,6 +1268,15 @@ def _print_model_comparison_if_multiple(
     _print_tag_performance_table(sorted_results, console)
 
 
+def _count_iterations(sorted_results: List[dict]) -> int:
+    """Return how many times each test ran for the same model and env config."""
+    runs = Counter(
+        (r["test_case_name"], r.get("test_type"), r.get("model"), r.get("env_config"))
+        for r in sorted_results
+    )
+    return max(runs.values(), default=0)
+
+
 def _print_summary_statistics(sorted_results: List[dict], console: Console) -> None:
     """Print a summary statistics table similar to pytest coverage reports."""
     if not sorted_results:
@@ -1459,9 +1468,8 @@ def _print_summary_statistics(sorted_results: List[dict], console: Console) -> N
         )
 
     # Print iteration info if multiple runs detected
-    max_iterations = max(len(results) for results in test_groups.values())
+    max_iterations = _count_iterations(sorted_results)
     if max_iterations > 1:
-        # TODO this is wrong - in case you run with 1 Iterations it says '2' instead of '1'
         console.print(
             f"[dim]Note: Tests were run with {max_iterations} iterations[/dim]"
         )
