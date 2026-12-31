@@ -66,6 +66,11 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ .Values.mcpAddons.github | toYaml | sha256sum }}
+        {{- /* Without the PAT Secret, which only the Holmes pod reads. */}}
+        {{- $values := list (omit .Values.mcpAddons.github "auth") .Values.mcpAddons.github.auth.githubApp }}
+        {{- with (include "holmes.secretsAnnotation" (dict "namespace" .Release.Namespace "values" $values)) }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}

@@ -70,6 +70,9 @@ spec:
         app.kubernetes.io/part-of: holmes
       annotations:
         checksum/config: {{ .Values.mcpAddons.kubernetes | toYaml | sha256sum }}
+        {{- with (include "holmes.secretsAnnotation" (dict "namespace" .Release.Namespace "values" .Values.mcpAddons.kubernetes)) }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       serviceAccountName: {{ .Values.mcpAddons.kubernetes.serviceAccount.name }}
       {{- if .Values.mcpAddons.kubernetes.nodeSelector }}

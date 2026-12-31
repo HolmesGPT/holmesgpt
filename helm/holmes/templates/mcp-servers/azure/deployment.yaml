@@ -91,6 +91,14 @@ spec:
           {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ .Values.mcpAddons.azure | toYaml | sha256sum }}
+        {{- /* Only this auth method uses secretName, with the same default as below. */}}
+        {{- $values := omit .Values.mcpAddons.azure "secretName" }}
+        {{- if eq .Values.mcpAddons.azure.config.authMethod "service-principal" }}
+        {{- $values = set $values "secretName" (.Values.mcpAddons.azure.secretName | default "azure-mcp-creds") }}
+        {{- end }}
+        {{- with (include "holmes.secretsAnnotation" (dict "namespace" ($values.config.namespace | default .Release.Namespace) "values" $values)) }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- with (include "holmes.mcpAuth.podAnnotations" .) }}
         {{- . | nindent 8 }}
         {{- end }}

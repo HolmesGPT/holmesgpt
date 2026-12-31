@@ -28,9 +28,14 @@ spec:
         app.kubernetes.io/name: holmes-operator
         app.kubernetes.io/instance: {{ .Release.Name }}
         {{- include "holmes.commonLabels" . | nindent 8 }}
-      {{- with (include "holmes.commonAnnotations" .) }}
+      {{- $values := list .Values.operator.additionalEnvVars }}
+      {{- if include "holmes.apiAuthEnabled" . }}
+      {{- $values = append $values .Values.apiAuth }}
+      {{- end }}
+      {{- $secrets := include "holmes.secretsAnnotation" (dict "namespace" .Release.Namespace "values" $values) }}
+      {{- with (list (include "holmes.commonAnnotations" .) $secrets | compact) }}
       annotations:
-        {{- . | nindent 8 }}
+        {{- join "\n" . | nindent 8 }}
       {{- end }}
     spec:
       serviceAccountName: {{ .Release.Name }}-operator

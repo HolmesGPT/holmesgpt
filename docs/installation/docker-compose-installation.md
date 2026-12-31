@@ -74,7 +74,7 @@ See [`HOLMES_SSL_*`](../reference/environment-variables.md#api-server-https-holm
 
 !!! note
 
-    Setting only one of `HOLMES_SSL_CERTFILE` / `HOLMES_SSL_KEYFILE`, or pointing at a missing file, makes the server **fail to start** rather than silently serving HTTP. The certificate is read once at startup and not hot-reloaded — restart the container after rotating it. If you add a Compose `healthcheck`, it must use `https:// --insecure` once TLS is enabled.
+    Setting only one of `HOLMES_SSL_CERTFILE` / `HOLMES_SSL_KEYFILE`, or pointing at a missing file, makes the server **fail to start** rather than silently serving HTTP. After you replace the certificate and key files, new connections use them without a restart; a new CA file needs one. If you add a Compose `healthcheck`, it must use `https:// --insecure` once TLS is enabled.
 
 ## API Reference
 

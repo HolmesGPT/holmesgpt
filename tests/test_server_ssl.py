@@ -63,7 +63,7 @@ def test_missing_cert_file_fails_fast(monkeypatch, tmp_path, cert_and_key):
 )
 def test_unreadable_cert_file_fails_fast(monkeypatch, cert_and_key):
     # A file that exists but isn't readable (e.g. wrong permissions on a mounted
-    # secret) must fail fast here, not later inside uvicorn.run.
+    # secret) must fail fast here, not later at server start.
     cert, key = cert_and_key
     os.chmod(cert, 0o000)
     monkeypatch.setattr(server, "HOLMES_SSL_CERTFILE", cert)
