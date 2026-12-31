@@ -1,5 +1,7 @@
+import json
 from unittest.mock import patch
 
+import httpx
 import pytest
 from litellm.types.utils import Choices, Message, ModelResponse, Usage
 
@@ -98,3 +100,107 @@ class TestCacheControlInjectionPoints:
         assert kwargs["model"] == "gemini/gemini-3.1-pro-preview"
         assert kwargs["messages"] == messages
         assert kwargs["temperature"] == 0.3
+
+
+BASH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "bash",
+        "description": "Run a command",
+        "parameters": {
+            "type": "object",
+            "properties": {"command": {"type": "string"}},
+        },
+    },
+}
+
+
+class TestOpenAIPromptCacheOptions:
+    """litellm switches OpenAI's automatic prompt caching off when it gets a cache
+    injection point for GPT-5.6 and later, so completion() asks for it explicitly."""
+
+    @pytest.fixture(autouse=True)
+    def no_custom_openai_endpoint(self, monkeypatch):
+        for name in ("OPENAI_BASE_URL", "OPENAI_API_BASE"):
+            monkeypatch.delenv(name, raising=False)
+
+    @pytest.mark.parametrize("model", ["openai/gpt-6.1-terra", "gpt-6-luna"])
+    def test_automatic_caching_is_requested(self, mock_completion, model):
+        _make_llm(model).completion(messages=[{"role": "user", "content": "hi"}])
+        assert mock_completion.call_args.kwargs["prompt_cache_options"] == {
+            "mode": "implicit"
+        }
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "openai/gpt-5.4",
+            "azure/gpt-6.1-terra",
+            "anthropic/claude-sonnet-4-5",
+            "gemini/gemini-3.1-pro-preview",
+        ],
+    )
+    def test_not_sent_to_other_models(self, mock_completion, model):
+        _make_llm(model).completion(messages=[{"role": "user", "content": "hi"}])
+        assert "prompt_cache_options" not in mock_completion.call_args.kwargs
+
+    def test_not_sent_to_openai_compatible_endpoints(self, mock_completion):
+        llm = _make_llm("openai/gpt-6.1-terra")
+        llm.api_base = "https://llm.example.com/v1"
+        llm.completion(messages=[{"role": "user", "content": "hi"}])
+        assert "prompt_cache_options" not in mock_completion.call_args.kwargs
+
+    def test_model_args_take_precedence(self, mock_completion):
+        llm = _make_llm("openai/gpt-6.1-terra")
+        llm.args = {"prompt_cache_options": {"mode": "implicit", "ttl": "12h"}}
+        llm.completion(messages=[{"role": "user", "content": "hi"}])
+        assert mock_completion.call_args.kwargs["prompt_cache_options"] == {
+            "mode": "implicit",
+            "ttl": "12h",
+        }
+
+    def test_request_with_tools_reaches_openai_with_automatic_caching(
+        self, monkeypatch
+    ):
+        """Checks the request on the wire, because litellm rewrites the parameters."""
+        sent = []
+
+        def send(_client, request, **_kwargs):
+            sent.append(json.loads(request.content))
+            body = {
+                "id": "resp_1",
+                "object": "response",
+                "created_at": 1,
+                "status": "completed",
+                "model": "gpt-6.1-terra",
+                "output": [
+                    {
+                        "type": "message",
+                        "id": "msg_1",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [
+                            {"type": "output_text", "text": "ok", "annotations": []}
+                        ],
+                    }
+                ],
+                "parallel_tool_calls": True,
+                "tool_choice": "auto",
+                "tools": [],
+                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            }
+            return httpx.Response(200, json=body, request=request)
+
+        monkeypatch.setattr(httpx.Client, "send", send)
+        llm = _make_llm("openai/gpt-6.1-terra")
+        llm.api_key = "test-key"
+
+        llm.completion(
+            messages=[{"role": "user", "content": "hi"}],
+            tools=[BASH_TOOL],
+            tool_choice="auto",
+            drop_params=True,
+        )
+
+        assert sent[0]["tools"]
+        assert sent[0]["prompt_cache_options"] == {"mode": "implicit"}
