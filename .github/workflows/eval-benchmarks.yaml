@@ -191,6 +191,11 @@ jobs:
           set -o pipefail
           ./run_benchmarks_local.py "${ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/eval-output.log"
 
+      - name: Remove model list file
+        if: always()
+        shell: bash
+        run: rm -f /tmp/model_list.yaml
+
       # The Braintrust SDK drops a whole upload batch when the API rejects one
       # record in it, so results vanish from the experiment while every test
       # still reports normally. Warn rather than fail: the pytest output and
@@ -208,20 +213,364 @@ jobs:
             echo "> Braintrust dropped $DROPS upload batches; the experiment is missing results." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload eval results
+      # Copies the report files this run wrote or changed, at their own paths,
+      # after a content check. The check compares them with the values this job
+      # was given and with common key formats.
+      - name: Collect reports from this run
+        id: collect-reports
         if: always()
+        shell: bash
+        env:
+          AZURE_API_KEY: ${{ secrets.AZURE_API_KEY }}
+          AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
+          CONFLUENCE_API_KEY: ${{ secrets.CONFLUENCE_API_KEY }}
+          ELASTICSEARCH_API_KEY: ${{ secrets.ELASTICSEARCH_API_KEY }}
+          CORALOGIX_API_KEY: ${{ secrets.CORALOGIX_API_KEY }}
+          CORALOGIX_SEND_API_KEY: ${{ secrets.CORALOGIX_SEND_API_KEY }}
+          AZURE_API_BASE: ${{ secrets.AZURE_API_BASE }}
+          CONFLUENCE_BASE_URL: ${{ secrets.CONFLUENCE_BASE_URL }}
+          ELASTICSEARCH_URL: ${{ secrets.ELASTICSEARCH_URL }}
+          MODEL_LIST_YAML: ${{ secrets.MODEL_LIST_YAML }}
+          # The values above that the check compares the reports with.
+          CHECKED_ENV: >-
+            AZURE_API_KEY AWS_BEARER_TOKEN_BEDROCK BRAINTRUST_API_KEY OPENAI_API_KEY
+            ANTHROPIC_API_KEY GEMINI_API_KEY DEEPSEEK_API_KEY MOONSHOT_API_KEY
+            CONFLUENCE_API_KEY ELASTICSEARCH_API_KEY CORALOGIX_API_KEY CORALOGIX_SEND_API_KEY
+            AZURE_API_BASE CONFLUENCE_BASE_URL ELASTICSEARCH_URL
+        run: |
+          python3 -I - << 'PY'
+          import base64
+          import html
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          from urllib.parse import parse_qsl, unquote, urlsplit
+
+          READABLE = re.compile(r"model|name|region|version|provider|deployment", re.I)
+          BY_NAME = re.compile(r"key|token|secret|password|credential|auth", re.I)
+
+
+          def leaves(node, key=""):
+              if isinstance(node, dict):
+                  for k, v in node.items():
+                      yield from leaves(v, str(k))
+              elif isinstance(node, list):
+                  for v in node:
+                      yield from leaves(v, key)
+              elif isinstance(node, str):
+                  yield key, node
+
+
+          def url_parts(value):
+              try:
+                  parts = urlsplit(value)
+                  inner = [parts.password or ""] + [v for _, v in parse_qsl(parts.query)]
+              except ValueError:
+                  inner = []
+              return {part.strip() for v in inner for part in v.splitlines() if len(part.strip()) >= 8}
+
+
+          def pick(key, value, out):
+              value = value.strip()
+              if not value or value.startswith(("{{", "os.environ")):
+                  return
+              try:
+                  parsed = json.loads(value)
+              except ValueError:
+                  parsed = None
+              if isinstance(parsed, (dict, list)):
+                  for k, v in leaves(parsed, key):
+                      pick(k, v, out)
+              lines = [part.strip() for part in value.splitlines() if part.strip()]
+              if len(lines) > 1:
+                  out.update(part for part in lines if len(part) >= 8)
+                  return
+              if "://" in value:
+                  out.update(url_parts(value))
+              if len(value) < 8:
+                  return
+              if READABLE.search(key) and not BY_NAME.search(key):
+                  opaque = any(len(t) >= 32 and not re.search(r"[/.:]", t) for t in value.split())
+                  if not re.search(r"[@?=]", value) and not opaque:
+                      return
+              elif not BY_NAME.search(key) and len(value) < 16 and not re.search(r"\d", value):
+                  return
+              out.add(value)
+
+
+          def model_list_values(text):
+              import yaml
+
+              out = set()
+              for key, value in leaves(yaml.safe_load(text)):
+                  pick(key, value, out)
+              return out
+
+
+          START = r"(?<![A-Za-z0-9])"
+          PATTERNS = re.compile(
+              START + r"sk-[A-Za-z0-9_-]{20,}"
+              r"|" + START + r"[sr]k_live_[A-Za-z0-9]{16,}"
+              r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
+              r"|" + START + r"AIza[0-9A-Za-z_-]{35}"
+              r"|" + START + r"github_pat_[A-Za-z0-9_]{20,}"
+              r"|" + START + r"gh[pousr]_[A-Za-z0-9]{20,}"
+              r"|" + START + r"glpat-[A-Za-z0-9_-]{20,}"
+              r"|" + START + r"npm_[A-Za-z0-9]{30,}"
+              r"|" + START + r"gsk_[A-Za-z0-9]{20,}"
+              r"|" + START + r"hf_[A-Za-z0-9]{30,}"
+              r"|" + START + r"xox[abprs]-[A-Za-z0-9-]{10,}"
+              r"|" + START + r"xapp-[A-Za-z0-9-]{10,}"
+              r"|" + START + r"ATATT[A-Za-z0-9_=-]{20,}"
+              r"|" + START + r"cx[tu]p_[A-Za-z0-9]{10,}"
+              r"|" + START + r"ABSK[A-Za-z0-9+/=]{20,}"
+              r"|(?i:\bbearer)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{20,}"
+              r"|(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+[A-Za-z0-9._~+/=-]{20,}"
+              r"|(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:basic)\s+[A-Za-z0-9+/]{16,}"
+              r"|\bApiKey\s+(?=[A-Za-z0-9+/_-]*\d)[A-Za-z0-9+/_-]{20,}"
+              r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\."
+              r"|(?i:-----BEGIN [A-Z ]*PRIVATE KEY)"
+              r"|\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@"
+              r"|(?i:api[-_]?key|password|passwd|token|secret)[\"']?\s*[=:]\s*[\"']?(?=[A-Za-z0-9+/_.~-]*\d)[A-Za-z0-9+/_.~-]{16,}"
+              r"|(?<![/=&?#:\w-])[0-9a-fA-F]{32,}\b"
+          )
+
+          TAGS = re.compile(r"<[^<>\n]{0,80}>")
+          UNSEEN = re.compile(r"[\u00ad\u200b-\u200f\u2028-\u202f\u2060-\u2064\ufeff]")
+          MARKS = re.compile(r"[\s*_~`|\\]")
+
+
+          def readable(text):
+              """The text as a reader of the rendered report sees it."""
+              text = UNSEEN.sub("", TAGS.sub("", text))
+              text = re.sub(r"\\([^A-Za-z0-9\s])", r"\1", text)
+              return unquote(html.unescape(text))
+
+
+          def squeeze(text):
+              """Lower case, without spacing and without the characters markdown adds."""
+              return MARKS.sub("", text).lower()
+
+
+          def encoded(value):
+              """Base64 forms of a value at each byte offset, without the edge characters."""
+              raw = value.encode("utf-8")
+              forms = {raw.hex()}
+              for offset in range(3):
+                  text = base64.b64encode(b"\0" * offset + raw).decode("ascii")
+                  stripped = text.rstrip("=")
+                  if stripped != text:
+                      stripped = stripped[:-1]
+                  core = stripped[(0, 2, 3)[offset] :]
+                  if len(core) >= 12:
+                      forms.add(core)
+                      forms.add(core.replace("+", "-").replace("/", "_"))
+              return forms
+
+
+          class Known:
+              def __init__(self, values):
+                  self.exact = {v for v in values if len(v) >= 8}
+                  self.squeezed = {squeeze(v) for v in self.exact} - {""}
+                  self.squeezed = {v for v in self.squeezed if len(v) >= 8}
+                  self.squeezed |= {v[::-1] for v in self.squeezed if len(v) >= 12}
+                  self.encoded = set()
+                  self.pieces = set()
+                  for value in self.exact:
+                      self.encoded |= encoded(value)
+                      if len(value) >= 24 and "://" not in value:
+                          self.pieces |= {value[i : i + 20] for i in range(len(value) - 19)}
+
+              def found_in(self, text):
+                  plain = readable(text)
+                  tight = squeeze(plain)
+                  joined = re.sub(r"\s+", "", plain)
+                  return (
+                      any(v in text or v in plain for v in self.exact)
+                      or any(v in tight for v in self.squeezed)
+                      or any(v in joined or v in joined.lower() for v in self.encoded)
+                      or any(v in text or v in plain or v in joined for v in self.pieces)
+                  )
+
+
+          def known_values():
+              values = model_list_values(os.environ.get("MODEL_LIST_YAML", ""))
+              for name in os.environ.get("CHECKED_ENV", "").split():
+                  value = os.environ.get(name, "").strip()
+                  parts = [part.strip() for part in value.splitlines()]
+                  values.update(part for part in parts if len(part) >= 8)
+                  values.update(part.rstrip("/") for part in parts if len(part.rstrip("/")) >= 8)
+                  for part in parts:
+                      if "://" in part:
+                          values.update(url_parts(part))
+              return Known(values)
+
+
+          def findings(path, known):
+              try:
+                  with open(path, encoding="utf-8") as f:
+                      text = f.read()
+              except (OSError, UnicodeDecodeError):
+                  return ["unreadable"]
+              return text_findings(text, known)
+
+
+          def text_findings(text, known):
+              found = []
+              if known.found_in(text):
+                  found.append("known value")
+              if PATTERNS.search(text) or PATTERNS.search(readable(text)):
+                  found.append("pattern")
+              return found
+
+
+          def report(clean, empty=False, texts=None):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  f.write(f"clean={'true' if clean else 'false'}\n")
+                  f.write(f"empty={'true' if empty else 'false'}\n")
+                  for name, text in (texts or {}).items():
+                      mark = "END_" + os.urandom(16).hex()
+                      while mark in text:
+                          mark = "END_" + os.urandom(16).hex()
+                      f.write(f"{name}<<{mark}\n{text}\n{mark}\n")
+
+
+          def collect():
+              """Copy the report files this run wrote or changed, keeping their paths."""
+              root = "docs/development/evaluations"
+              out = os.path.join(os.environ["RUNNER_TEMP"], "eval-reports")
+              listing = os.path.join(os.environ["RUNNER_TEMP"], "eval-reports-paths")
+              shutil.rmtree(out, ignore_errors=True)
+              os.makedirs(out)
+              open(listing, "wb").close()
+              status = subprocess.run(
+                  ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", root],
+                  capture_output=True,
+              )
+              if status.returncode != 0:
+                  print("::warning title=Reports held back::The list of changed report files could not be read.")
+                  return False
+              entries = status.stdout.decode("utf-8", "surrogateescape").split("\0")
+              paths, gone, problems, index = [], [], [], 0
+              while index < len(entries):
+                  entry = entries[index]
+                  index += 1
+                  if not entry:
+                      continue
+                  code, path = entry[:2], entry[3:]
+                  if "R" in code or "C" in code:
+                      if "R" in code and index < len(entries):
+                          gone.append(entries[index])
+                      index += 1
+                  if "D" in code and not os.path.lexists(path):
+                      gone.append(path)
+                      continue
+                  if not path.endswith(".md") or os.path.islink(path) or not os.path.isfile(path):
+                      problems.append((path, ["not a report file"]))
+                      continue
+                  paths.append(path)
+              known = known_values()
+              for path in paths:
+                  found = findings(path, known)
+                  if found:
+                      problems.append((path, found))
+              for path, found in problems:
+                  print(f"Held back: {path!r} ({', '.join(found)})")
+              if problems:
+                  print(
+                      f"::warning title=Reports held back::{len(problems)} file(s) did not pass the content check. "
+                      "Reports are not uploaded and no results PR is opened."
+                  )
+                  return False
+              if not paths:
+                  print("::warning title=No report::This run wrote no report file.")
+                  return None
+              for path in paths:
+                  target = os.path.join(out, path)
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  shutil.copyfile(path, target)
+              with open(listing, "wb") as f:
+                  f.write(b"".join(os.fsencode(path) + b"\0" for path in paths + gone))
+              print(f"Collected {len(paths)} report file(s).")
+              return True
+
+
+          NOTE = "The report for this run was held back by the content check. See the workflow run for details.\n"
+          # A longer text does not fit in one pull request comment.
+          LONGEST = 60000
+
+
+          def check_files(paths):
+              """Check given files; return whether all passed, and the text of the first as it was checked."""
+              known = known_values()
+              clean, shown = True, ""
+              for index, path in enumerate(paths):
+                  if not os.path.isfile(path):
+                      continue
+                  try:
+                      with open(path, encoding="utf-8") as f:
+                          text = f.read()
+                      found = text_findings(text, known)
+                  except (OSError, UnicodeDecodeError):
+                      text, found = "", ["unreadable"]
+                  if not found and len(text) > LONGEST:
+                      found = ["too long"]
+                  if found:
+                      clean = False
+                      print(f"::warning title=Report held back::{path!r} did not pass the content check ({', '.join(found)}).")
+                      text = NOTE
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(NOTE)
+                  if index == 0:
+                      shown = text
+              return clean, shown
+
+
+          def counted():
+              """The number in COUNT_FILE, or nothing when the file holds anything else."""
+              try:
+                  with open(os.environ.get("COUNT_FILE", ""), encoding="utf-8") as f:
+                      text = f.read(64).strip()
+              except (OSError, UnicodeDecodeError):
+                  return ""
+              return text if re.fullmatch(r"[0-9]{1,9}", text) else ""
+
+
+          texts = {"failures": counted()} if sys.argv[1:] else None
+          try:
+              if sys.argv[1:]:
+                  result, texts["report"] = check_files(sys.argv[1:])
+              else:
+                  result = collect()
+          except Exception as error:  # any failure holds the reports back
+              print(f"::warning title=Reports held back::The content check did not finish ({type(error).__name__}).")
+              result = False
+              if texts:
+                  texts.pop("report", None)
+          report(bool(result), empty=result is None, texts=texts)
+          PY
+
+      - name: Upload eval results
+        if: always() && steps.collect-reports.outcome == 'success' && steps.collect-reports.outputs.clean == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: eval-results-${{ github.run_id }}
-          path: |
-            docs/development/evaluations/fast-benchmark-results.md
-            docs/development/evaluations/full-benchmark-results.md
-            docs/development/evaluations/latest-results.md
-            eval_results.json
+          path: ${{ runner.temp }}/eval-reports/
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Create PR with benchmark results
         id: create-pr
-        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
+        if: always() && steps.collect-reports.outcome == 'success' && steps.collect-reports.outputs.clean == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_pr == 'true'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BENCHMARK_TYPE_OUT: ${{ steps.build-command.outputs.benchmark_type }}
@@ -235,8 +584,20 @@ jobs:
           BRANCH_NAME="automated/benchmark-$(date +%Y%m%d_%H%M%S)"
           git checkout -b "$BRANCH_NAME"
 
-          # Add all evaluation results
-          git add docs/development/evaluations/
+          # Stage the collected report files only
+          PATHS="$RUNNER_TEMP/eval-reports-paths"
+          if [[ ! -s "$PATHS" ]]; then
+            echo "No report files to commit"
+            exit 0
+          fi
+          # Stage the copies the check passed, not what is in the working tree now
+          REPORTS="$RUNNER_TEMP/eval-reports"
+          while IFS= read -r -d '' FILE; do
+            rm -rf -- "./$FILE"
+            mkdir -p -- "$(dirname -- "./$FILE")"
+            cp -- "$REPORTS/$FILE" "./$FILE"
+          done < <(cd "$REPORTS" && find . -type f -printf '%P\0')
+          git --literal-pathspecs add --pathspec-from-file="$PATHS" --pathspec-file-nul
 
           # Check if there are changes to commit
           if git diff --staged --quiet; then
@@ -280,7 +641,12 @@ jobs:
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
         run: |
           PR_URL="${{ steps.create-pr.outputs.pr_url }}"
-          if [ -n "$PR_URL" ]; then
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ "${{ steps.collect-reports.outputs.empty }}" = "true" ]; then
+            TEXT="Eval benchmarks ran, but wrote no report. See the run: ${RUN_URL}"
+          elif [ "${{ steps.collect-reports.outputs.clean }}" != "true" ]; then
+            TEXT="Eval benchmarks ran, but the reports were not published. See the run: ${RUN_URL}"
+          elif [ -n "$PR_URL" ]; then
             TEXT="Weekly eval benchmarks finished! Here is the PR: ${PR_URL}"
           else
             TEXT="Eval benchmarks finished! No PR was created for this run."
@@ -295,7 +661,7 @@ jobs:
         # github.event.inputs.notify is empty on scheduled runs, so they always notify
         # failure()/cancelled() needed: without a status-check function GitHub
         # implies success(), which skips this step exactly when it should run
-        if: (failure() || cancelled()) && steps.run-benchmarks.outcome != 'success' && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
+        if: (failure() || cancelled()) && (steps.run-benchmarks.outcome != 'success' || steps.collect-reports.outcome != 'success') && (github.ref_name == 'master' || github.ref_name == 'main') && github.event.inputs.notify != 'false'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
         run: |
@@ -310,3 +676,18 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{\"channel\": \"#backend-oncall\", \"text\": \"Weekly eval benchmarks ${STATUS}! See the run: ${RUN_URL}\"}")
           jq -e '.ok' <<< "$RESPONSE" > /dev/null 2>&1 || echo "::warning title=Notification not accepted::$(jq -r '.error // "unknown"' <<< "$RESPONSE" 2>/dev/null)"
+
+      # Ends the job red when the run published no report, so it does not look
+      # like one that published its results.
+      - name: Fail when no report was published
+        if: always() && steps.collect-reports.outputs.clean != 'true'
+        shell: bash
+        env:
+          EMPTY: ${{ steps.collect-reports.outputs.empty }}
+        run: |
+          if [ "$EMPTY" = "true" ]; then
+            echo "::error title=No report::This run wrote no report file, so nothing was published."
+          else
+            echo "::error title=Reports held back::The reports of this run did not pass the content check and were not published."
+          fi
+          exit 1
