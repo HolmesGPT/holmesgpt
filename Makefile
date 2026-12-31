@@ -14,8 +14,8 @@ check:
 export EXCEPTION_LINE := (?m)^"[\w.-]+" *= *"(\d{4}-\d\d-\d\d)T00:00:00Z".*\n
 
 # Fails on a wait under 7 days, on an exception that is not such a line dated no later than tomorrow, on either
-# setting anywhere else, since uv also reads them from [tool.uv.pip] and index entries, over the ones in [tool.uv],
-# or on a uv.toml, which uv reads in place of [tool.uv].
+# setting anywhere but directly under [tool.uv], and on a uv.toml. uv reads a wait on an index entry for that index,
+# one in [tool.uv.pip] for `uv pip` commands, and a uv.toml in place of [tool.uv].
 check-wait:
 	$(PYTHON_311) -c 'import os, re, tomllib, datetime as d; s = open("pyproject.toml", encoding="utf-8").read(); doc = tomllib.loads(s); uv = doc["tool"]["uv"]; latest = f"{d.datetime.now(d.timezone.utc).date() + d.timedelta(1)}T00:00:00Z"; \
 	assert not os.path.exists("uv.toml"), "remove uv.toml and set the uv settings under [tool.uv]"; \
