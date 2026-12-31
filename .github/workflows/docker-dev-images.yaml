@@ -26,6 +26,7 @@ jobs:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         fetch-depth: 0  # Full history so git describe can find the latest release tag
+        persist-credentials: false
 
     - name: Compute dev version from git
       id: dev_version
