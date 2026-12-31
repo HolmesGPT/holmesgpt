@@ -12,7 +12,7 @@ from pydantic import FilePath
 from holmes.core.config import config_path_dir
 from holmes.core.init_event import EventCallback, StatusEvent, StatusEventKind, ToolsetStatus
 from holmes.core.supabase_dal import SupabaseDal
-from holmes.core.tools import SERVER_TOOLSET_TAGS, PrerequisiteCacheMode, Toolset, ToolsetStatusEnum, ToolsetTag, ToolsetType
+from holmes.core.tools import SERVER_TOOLSET_TAGS, PrerequisiteCacheMode, Toolset, ToolsetStatusEnum, ToolsetTag, ToolsetType, YAMLToolset
 from holmes.plugins.toolsets import load_builtin_toolsets, load_toolsets_from_config
 from holmes.utils.config_hash import check_and_update_config_hashes, compute_file_hash
 from holmes.utils.definitions import CUSTOM_TOOLSET_LOCATION
@@ -566,8 +566,13 @@ class ToolsetManager:
             lazy_toolsets: List[Toolset] = []
             eager_toolsets: List[Toolset] = []
             for toolset in enabled_toolsets_from_cache:
-                if toolset.type == ToolsetType.MCP:
-                    # MCP servers must be eagerly initialized to load tool definitions
+                if toolset.type == ToolsetType.MCP or (
+                    not toolset.tools and not isinstance(toolset, YAMLToolset)
+                ):
+                    # MCP servers and toolsets that build their tools in the
+                    # prerequisite check (e.g. multi-instance, HTTP) must be eagerly
+                    # initialized, or the LLM never sees their tools. YAML toolsets
+                    # declare their tools up front, so their check cannot add any.
                     eager_toolsets.append(toolset)
                 else:
                     lazy_toolsets.append(toolset)
