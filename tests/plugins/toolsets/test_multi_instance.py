@@ -16,6 +16,10 @@ from holmes.core.tools import (
     Toolset,
     ToolsetTag,
 )
+from holmes.plugins.toolsets.elasticsearch.elasticsearch import (
+    ElasticsearchClusterToolset,
+    ElasticsearchDataToolset,
+)
 from holmes.plugins.toolsets.multi_instance import (
     INSTANCE_PARAM_NAME,
     ListInstancesTool,
@@ -23,6 +27,8 @@ from holmes.plugins.toolsets.multi_instance import (
 )
 from holmes.utils.pydantic_utils import ToolsetConfig
 from tests.conftest import create_mock_tool_invoke_context
+
+EU = "https://es-eu.internal:9200"
 
 
 class _FakeConfig(ToolsetConfig):
@@ -364,3 +370,218 @@ class TestLlmInstructionsPropagation:
         )
         assert "http://good" in ts.llm_instructions
         assert "bad" not in ts.llm_instructions
+
+
+class TestCachedRunToolRegistration:
+    """Cached CLI runs defer the callable prerequisite, but the executor
+    registers tools at startup. The wrapper must register its routing tools
+    before then, or llm_instructions advertise tools that cannot be called
+    and lazy init can never trigger (it fires on a registered tool name)."""
+
+    def test_flat_config_registers_tools_on_cached_run(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {"api_url": "http://one"}
+        ts.check_config_prerequisites()
+        assert ts.needs_initialization  # callable prereq still deferred
+        assert [t.name for t in ts.tools] == ["fake_do"]
+        assert INSTANCE_PARAM_NAME not in ts.tools[0].parameters
+        assert not any(isinstance(t, ListInstancesTool) for t in ts.tools)
+
+    def test_multi_config_registers_instance_param_and_list_tool(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {
+            "instances": [
+                {"name": "a", "api_url": "http://a"},
+                {"name": "b", "api_url": "http://b"},
+            ]
+        }
+        ts.check_config_prerequisites()
+        fake = next(t for t in ts.tools if t.name == "fake_do")
+        assert INSTANCE_PARAM_NAME in fake.parameters
+        assert any(isinstance(t, ListInstancesTool) for t in ts.tools)
+
+    def test_registered_tool_works_after_lazy_init(self):
+        # The executor keeps the objects registered at startup; they must stay
+        # valid after the deferred prerequisite rebuilds the tool list.
+        ts = multi_instance(_FakeToolset)
+        ts.config = {"api_url": "http://one"}
+        ts.check_config_prerequisites()
+        registered = next(t for t in ts.tools if t.name == "fake_do")
+        assert ts.lazy_initialize()
+        r = registered.invoke({}, create_mock_tool_invoke_context())
+        assert r.status is StructuredToolResultStatus.SUCCESS
+        assert r.data["api_url"] == "http://one"
+
+    def test_registered_multi_tool_routes_after_lazy_init(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {
+            "instances": [
+                {"name": "a", "api_url": "http://a"},
+                {"name": "b", "api_url": "http://b"},
+            ]
+        }
+        ts.check_config_prerequisites()
+        registered = next(t for t in ts.tools if t.name == "fake_do")
+        assert ts.lazy_initialize()
+        r = registered.invoke(
+            {INSTANCE_PARAM_NAME: "b"}, create_mock_tool_invoke_context()
+        )
+        assert r.status is StructuredToolResultStatus.SUCCESS
+        assert r.data["api_url"] == "http://b"
+
+
+class _ConfigFilteredToolset(_FakeToolset):
+    """Child whose tool set depends on the config, like Azure Managed
+    Prometheus dropping the APIs it does not implement."""
+
+    _EXTRA = ("fake_extra",)
+    _VARIANT_DROP = ("fake_extra",)
+
+    def __init__(self):
+        super().__init__()
+        self.tools = [t for t in self.tools] + [
+            _NamedTool(self, name) for name in self._EXTRA
+        ]
+
+    def tools_for_config(self, config):
+        tools = list(self.tools)
+        if (config or {}).get("variant") == "limited":
+            tools = [t for t in tools if t.name not in self._VARIANT_DROP]
+        return tools
+
+    def prerequisites_callable(self, config):
+        ok, msg = super().prerequisites_callable(config)
+        if ok and config.get("variant") == "limited":
+            self.tools = [t for t in self.tools if t.name not in self._VARIANT_DROP]
+        return ok, msg
+
+
+class _NamedTool(Tool):
+    model_config = {"arbitrary_types_allowed": True}
+
+    def __init__(self, toolset, name):
+        super().__init__(name=name, description=name, parameters={})
+        self._toolset = toolset
+
+    def _invoke(self, params, context) -> StructuredToolResult:
+        return StructuredToolResult(
+            status=StructuredToolResultStatus.SUCCESS, data=self.name
+        )
+
+    def get_parameterized_one_liner(self, params) -> str:
+        return self.name
+
+
+class TestConfigAwareCatalog:
+    """The startup catalog must reflect what initialization will admit.
+
+    The cached-run registration happens before lazy init; if it advertises
+    tools the configured backend cannot execute, the model keeps selecting
+    them and every call is refused.
+    """
+
+    def test_config_dropped_tools_not_advertised_on_cached_run(self):
+        ts = multi_instance(_ConfigFilteredToolset)
+        ts.config = {"api_url": "http://x", "variant": "limited"}
+        ts.check_config_prerequisites()
+        assert ts.needs_initialization
+        assert sorted(t.name for t in ts.tools) == ["fake_do"]
+
+    def test_unrestricted_config_keeps_every_tool(self):
+        ts = multi_instance(_ConfigFilteredToolset)
+        ts.config = {"api_url": "http://x"}
+        ts.check_config_prerequisites()
+        assert sorted(t.name for t in ts.tools) == ["fake_do", "fake_extra"]
+
+    def test_catalog_is_the_union_of_per_instance_tools(self):
+        ts = multi_instance(_ConfigFilteredToolset)
+        ts.config = {
+            "instances": [
+                {"name": "full", "api_url": "http://a"},
+                {"name": "cut", "api_url": "http://b", "variant": "limited"},
+            ]
+        }
+        ts.check_config_prerequisites()
+        # The unrestricted instance can serve the extra tool, so it stays.
+        names = sorted(t.name for t in ts.tools)
+        assert names[0] == "fake_do"
+        assert names[1] == "fake_extra"
+        assert any(isinstance(t, ListInstancesTool) for t in ts.tools)
+
+    def test_registered_catalog_matches_post_init_tools(self):
+        ts = multi_instance(_ConfigFilteredToolset)
+        ts.config = {"api_url": "http://x", "variant": "limited"}
+        ts.check_config_prerequisites()
+        before = sorted(t.name for t in ts.tools)
+        assert ts.lazy_initialize()
+        assert sorted(t.name for t in ts.tools) == before
+
+
+class TestMalformedConfigFallback:
+    """A config the parser rejects must not crash template discovery.
+
+    The fallback builds a flat mapping with dict(); a scalar config makes that
+    raise again, escaping the cached prerequisite path before deferred
+    validation can mark the toolset failed.
+    """
+
+    def test_scalar_config_does_not_raise_before_deferred_validation(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = "invalid"
+        ts.check_config_prerequisites()  # must not raise
+        assert ts.config == "invalid"  # preserved for deferred validation
+        assert ts.needs_initialization
+        assert not ts.lazy_initialize()
+        assert "configuration" in (ts.error or "").lower()
+
+    def test_scalar_int_config_does_not_raise(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = 1
+        ts.check_config_prerequisites()  # must not raise
+        assert ts.config == 1
+
+    def test_unparseable_mapping_config_falls_back_to_default_instance(self):
+        ts = multi_instance(_FakeToolset)
+        ts.config = {"instances": "not-a-list"}
+        assert [name for name, _ in ts._config_instances()] == ["default"]
+        assert ts.config == {"instances": "not-a-list"}  # untouched
+
+
+class TestCachedRunToolRegistrationWithElasticsearch:
+    """Cached CLI runs defer the multi-instance callable prerequisite, but the
+    executor registers tools at startup. Whatever tools the real child template
+    defines must be registered there, or the tools are unusable and lazy init
+    can never recover (it fires on a registered tool name). Elasticsearch is
+    used as a real child template here; the fake toolset cases above cover the
+    generic routing surface."""
+
+    def test_data_wrapper_registers_advertised_tools_on_cached_run(self):
+        ts = multi_instance(ElasticsearchDataToolset)
+        ts.config = {"api_url": EU}
+        ts.check_config_prerequisites()
+        registered = {t.name for t in ts.tools}
+        expected = {
+            "elasticsearch_search",
+            "elasticsearch_mappings",
+            "elasticsearch_list_indices",
+        }
+        assert expected <= registered, (
+            f"expected tools unregistered on cached runs: {expected - registered}"
+        )
+        assert ts.needs_initialization  # health checks still deferred
+
+    def test_cluster_wrapper_registers_advertised_tools_on_cached_run(self):
+        ts = multi_instance(ElasticsearchClusterToolset)
+        ts.config = {"api_url": EU}
+        ts.check_config_prerequisites()
+        registered = {t.name for t in ts.tools}
+        expected = {
+            "elasticsearch_cat",
+            "elasticsearch_cluster_health",
+            "elasticsearch_index_stats",
+            "elasticsearch_allocation_explain",
+            "elasticsearch_nodes_stats",
+        }
+        assert expected <= registered, (
+            f"expected tools unregistered on cached runs: {expected - registered}"
+        )

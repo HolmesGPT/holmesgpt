@@ -130,6 +130,9 @@ class ToolExecutor:
                 error_msg = f"Toolset '{toolset.name}' failed to initialize: {toolset.error}"
                 logging.error(error_msg)
                 return error_msg
+            # Initialization can prune or add tools (a backend that lacks some
+            # APIs, or one whose tools only appear after a capability probe).
+            self._refresh_toolset_tools(toolset)
         elif toolset.status == ToolsetStatusEnum.FAILED:
             # Toolset was already initialized but failed — don't let tools execute
             error_msg = f"Toolset '{toolset.name}' is unavailable: {toolset.error}"
@@ -137,6 +140,48 @@ class ToolExecutor:
             return error_msg
 
         return None
+
+    def _refresh_toolset_tools(self, toolset: Toolset) -> None:
+        """Re-sync registered tools after ``toolset``'s tool list changed.
+
+        Names are re-resolved across every enabled toolset so a collision
+        discovered during initialization matches a fresh construction: an MCP
+        tool whose raw name is claimed by a late-arriving tool is re-registered
+        under its collision-safe name. Only toolset-owned registrations are
+        dropped or rewritten; tools registered without a toolset owner
+        (frontend tools) are preserved.
+        """
+        new_entries = {
+            name: (ts, tool)
+            for ts, tool, name in resolve_tool_name_collisions(self.enabled_toolsets)
+        }
+        for name, ts in list(self._tool_to_toolset.items()):
+            if name in new_entries and new_entries[name][0] is ts:
+                continue
+            if not any(ts is enabled for enabled in self.enabled_toolsets):
+                continue
+            self.tools_by_name.pop(name, None)
+            self._tool_to_toolset.pop(name, None)
+        for name, (ts, tool) in new_entries.items():
+            owner = self._tool_to_toolset.get(name)
+            if owner is None and name in self.tools_by_name:
+                display_logger.warning(
+                    "Not overriding tool '%s': name is registered without a toolset owner",
+                    name,
+                )
+                continue
+            if owner is not None and owner is not ts:
+                display_logger.warning(
+                    "Not overriding tool '%s' owned by toolset '%s'", name, owner.name
+                )
+                continue
+            if name != tool.name:
+                # Copy so we never rename the toolset's own tool instance.
+                tool = tool.model_copy(update={"name": name})
+            if tool.icon_url is None and ts.icon_url is not None:
+                tool.icon_url = ts.icon_url
+            self.tools_by_name[name] = tool
+            self._tool_to_toolset[name] = ts
 
     # ── Cloning ────────────────────────────────────────────────────────
 
