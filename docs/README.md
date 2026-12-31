@@ -4,7 +4,7 @@ This file explains how to build and serve the HolmesGPT documentation locally.
 
 ## Prerequisites
 
-- Python 3.8+
+- Python 3.11–3.13 (see [contributor prerequisites](../CONTRIBUTING.md)); the documentation CI uses Python 3.11
 - Poetry
 
 ## Installation
