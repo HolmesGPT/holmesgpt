@@ -61,7 +61,7 @@ HolmesGPT ships with read-only integrations for every major observability vendor
 - **Dashboards**: Grafana
 - **Infrastructure**: Kubernetes, Docker, Helm, ArgoCD, Crossplane, OpenShift, Cilium, KubeVela
 - **CI/CD**: Jenkins
-- **Cloud**: AWS RDS, Azure SQL, Azure AKS, GCP
+- **Cloud**: AWS RDS, AWS S3, Azure SQL, Azure AKS, GCP
 - **Databases**: PostgreSQL, MySQL, ClickHouse, MariaDB, SQL Server, MongoDB Atlas
 - **ITSM**: ServiceNow
 - **Messaging**: Kafka, RabbitMQ

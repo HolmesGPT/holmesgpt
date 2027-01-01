@@ -31,6 +31,7 @@ from holmes.core.toolset_manager import ToolsetManager, handle_deprecated_toolse
 from holmes.plugins.toolsets import load_builtin_toolsets
 from holmes.plugins.toolsets.multi_instance import (
     MultiInstanceToolset,
+    _alias_map,
     _parse_instances,
     _pop_exposure,
 )
@@ -227,7 +228,7 @@ def _config_errors(toolset: Toolset, where: str) -> List[str]:
             # the config class sees it (`MultiInstanceToolset.prerequisites_callable`) and
             # refuses a non-bool.
             _pop_exposure("config", dict(toolset.config))
-            instances = _parse_instances(toolset.config)
+            instances = _parse_instances(toolset.config, _alias_map(list(classes)))
             for name, config in instances:
                 _pop_exposure(f"instance '{name}'", config)
         except ValueError as e:

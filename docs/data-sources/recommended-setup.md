@@ -61,6 +61,7 @@ Cloud provider access lets Holmes investigate infrastructure-level causes — mi
 | Platform | Setup Guide | Notes |
 |----------|-------------|-------|
 | **AWS** | [Setup](builtin-toolsets/aws.md) | Read-only access to EC2, RDS, ELB, CloudWatch, CloudTrail, and more via the hosted AWS MCP Server |
+| **AWS S3** | [Setup](builtin-toolsets/s3.md) | Direct read-only S3 access (buckets, objects, bucket settings). Works with S3-compatible storage and in closed networks |
 | **GCP** | [Setup](builtin-toolsets/gcp.md) | Logging, monitoring, traces, gcloud CLI, and storage via MCP server |
 | **Azure** | [Setup](builtin-toolsets/azure-mcp.md) | Azure resource management via MCP server |
 
