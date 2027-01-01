@@ -145,9 +145,9 @@ class TestExecuteBashCommandTimeout:
             f"(trap '' TERM; exec {command}) {output}", timeout=1
         )
         assert result.timed_out is True
-        while is_running(command):
-            assert time.monotonic() - started < 10
+        while is_running(command) and time.monotonic() - started < 10:
             time.sleep(0.1)
+        assert time.monotonic() - started < 10
 
     def test_timeout_does_not_wait_for_background_commands(self, monkeypatch):
         """A command such as `kubectl port-forward ... &` outlives the shell."""
