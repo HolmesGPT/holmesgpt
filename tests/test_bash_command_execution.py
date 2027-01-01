@@ -11,6 +11,13 @@ from holmes.plugins.toolsets.bash.common import bash
 from holmes.plugins.toolsets.bash.common.bash import BashResult, execute_bash_command
 
 
+def is_running(command: str) -> bool:
+    processes = subprocess.run(
+        ["ps", "-A", "-o", "args="], capture_output=True, text=True
+    )
+    return command in processes.stdout.splitlines()
+
+
 class TestExecuteBashCommand:
     """Tests for execute_bash_command function - basic execution."""
 
@@ -113,27 +120,32 @@ class TestExecuteBashCommandTimeout:
         assert time.monotonic() - started < 10
         assert result.timed_out is True
         assert "begin" in result.stdout
-
-        running = subprocess.run(
-            ["ps", "-A", "-o", "args="], capture_output=True, text=True
-        ).stdout
-        assert "sleep 30.25" not in running
+        assert not is_running("sleep 30.25")
 
     def test_timeout_lets_commands_clean_up(self):
         """`kubectl run --rm`, for example, deletes its pod on SIGTERM."""
         script = "trap 'echo cleaned up; exit' TERM; sleep 30 & wait"
         result = execute_bash_command(f'bash -c "{script}"; true', timeout=1)
         assert result.timed_out is True
-        assert "cleaned up" in result.stdout
+        assert "cleaned up" in result.stdout.splitlines()
+
+    def test_timeout_kills_commands_that_ignore_sigterm(self, monkeypatch):
+        """Ignoring the signal is inherited by the commands of the shell."""
+        monkeypatch.setattr(bash, "TERMINATE_GRACE_SECONDS", 1)
+        started = time.monotonic()
+        result = execute_bash_command("trap '' TERM; sleep 30.75 | cat", timeout=1)
+        assert time.monotonic() - started < 10
+        assert result.timed_out is True
+        assert not is_running("sleep 30.75")
 
     def test_timeout_does_not_wait_for_background_commands(self, monkeypatch):
         """A command such as `kubectl port-forward ... &` outlives the shell."""
         monkeypatch.setattr(bash, "TERMINATE_GRACE_SECONDS", 1)
         started = time.monotonic()
-        result = execute_bash_command("echo begin; sleep 30 &", timeout=1)
+        result = execute_bash_command(r"printf 'one\r\ntwo\n'; sleep 30 &", timeout=1)
         assert time.monotonic() - started < 10
         assert result.timed_out is True
-        assert "begin" in result.stdout
+        assert result.stdout == "one\ntwo"
 
     def test_timeout_captures_partial_output(self):
         """Test that partial output is captured on timeout."""

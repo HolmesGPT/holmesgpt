@@ -48,6 +48,14 @@ def _shell_and_descendants(shell_pid: int) -> List[int]:
     return pids
 
 
+def _signal_all(pids: List[int], sig: signal.Signals) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass  # it has just ended, or runs as another user
+
+
 def _stop_shell(shell: subprocess.Popen) -> str:
     """
     Stop a timed-out shell and everything it is running, and return the output so far.
@@ -56,21 +64,23 @@ def _stop_shell(shell: subprocess.Popen) -> str:
     pipe, outlive it and hold the output open. They don't get a process group of their
     own, because then Ctrl+C in the terminal would no longer reach them.
     """
-    for pid in _shell_and_descendants(shell.pid):
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass  # it has just ended, or runs as another user
-
+    pids = _shell_and_descendants(shell.pid)
+    _signal_all(pids, signal.SIGTERM)
     try:
         stdout, _ = shell.communicate(timeout=TERMINATE_GRACE_SECONDS)
         return stdout
+    except subprocess.TimeoutExpired:
+        _signal_all(pids, signal.SIGKILL)
+
+    try:
+        stdout, _ = shell.communicate(timeout=1)
+        return stdout
     except subprocess.TimeoutExpired as e:
-        # Something still holds the output open, e.g. a command that the shell has left in
-        # the background. Don't wait for it. The output is bytes here, even in text mode.
-        shell.kill()
+        # A command that the shell has left in the background still holds the output open.
+        # Don't wait for it. The output is bytes here, even in text mode.
         shell.wait()
-        return (e.output or b"").decode(errors="replace")
+        stdout = (e.output or b"").decode(errors="replace")
+        return stdout.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def execute_bash_command(cmd: str, timeout: int) -> BashResult:
