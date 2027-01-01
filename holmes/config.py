@@ -954,6 +954,7 @@ class Config(RobustaBaseConfig):
         api_base = self.api_base
         api_version = self.api_version
         is_robusta_model = model_params.pop("is_robusta_model", False)
+        api_key_file = model_params.pop("api_key_file", None)
         sentry_sdk.set_tag("is_robusta_model", is_robusta_model)
         if is_robusta_model:
             # we set here the api_key since it is being refresh when exprided and not as part of the model loading.
@@ -983,6 +984,7 @@ class Config(RobustaBaseConfig):
             name=model_name,
             is_robusta_model=is_robusta_model,
             conversation_id=conversation_id,
+            api_key_file=api_key_file,
         )  # type: ignore
         context_size = self._format_token_count(llm.get_context_window_size())
         max_response = self._format_token_count(llm.get_maximum_output_token())
