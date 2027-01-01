@@ -1,0 +1,30 @@
+## Amazon S3
+
+Read-only access to S3 buckets and objects (AWS or S3-compatible storage).
+
+**Finding data**
+
+- Don't know the bucket? Call `s3_list_buckets` (optionally with `prefix`).
+- Browse a bucket like folders: `s3_list_objects` with `delimiter="/"` and a `prefix` ending in `/`; descend through `common_prefixes`.
+- Never list a whole large bucket without a `prefix`. Log buckets are usually partitioned by date
+  (e.g. `AWSLogs/<account>/elasticloadbalancing/<region>/YYYY/MM/DD/`), so narrow the prefix to the incident's date.
+- Keys are returned in lexicographic order, not by time. Use `start_after` or a date prefix to jump to recent keys, and `next_continuation_token` to page.
+
+**Reading objects**
+
+- Check size and type first with `s3_head_object` if unsure; only text objects (logs, JSON, YAML, CSV) can be read.
+- `s3_get_object` returns a bounded chunk. For recent log lines use `from_end=true`; to continue reading use the returned `next_offset_bytes` as `offset_bytes`.
+- `.gz` objects are decompressed automatically when they fit within the size limit.
+
+**Troubleshooting a bucket**
+
+- Use `s3_get_bucket_info` for AccessDenied, public exposure, missing encryption, lifecycle/expiration deleting data, replication or event-notification problems.
+- Use `s3_list_object_versions` to find when an object was overwritten or deleted (delete markers) in versioned buckets.
+
+**Rules**
+
+- Use only bucket names and keys that came from the user or from a previous tool result; never invent keys.
+- When a tool returns an error (e.g. AccessDenied, NoSuchKey, NoSuchBucket), report the exact error and the bucket/key involved.
+{% if config and config.allowed_buckets %}
+- Only these buckets are accessible: {{ config.allowed_buckets | join(", ") }}
+{% endif %}

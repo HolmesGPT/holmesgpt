@@ -1,0 +1,433 @@
+"""Integration tests for the native S3 toolset, using botocore's Stubber.
+
+Stubber validates every request against the real S3 API model, so parameter
+names/shapes sent by the tools are checked without network access.
+"""
+
+import gzip
+import io
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import boto3
+import pytest
+from botocore.response import StreamingBody
+from botocore.stub import Stubber
+
+from holmes.core.tools import StructuredToolResultStatus, ToolsetStatusEnum
+from holmes.plugins.toolsets.aws.s3 import S3Config, S3Toolset
+from holmes.plugins.toolsets.consts import TOOLSET_CONFIG_MISSING_ERROR
+from tests.conftest import create_mock_tool_invoke_context
+
+TS = datetime(2025, 6, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def _client():
+    return boto3.client(
+        "s3",
+        region_name="us-east-1",
+        aws_access_key_id="testing",
+        aws_secret_access_key="testing",
+    )
+
+
+def _body(data: bytes) -> StreamingBody:
+    return StreamingBody(io.BytesIO(data), len(data))
+
+
+@pytest.fixture
+def stubbed():
+    """Yield (toolset, stubber) with a validated config and a stubbed client."""
+    toolset = S3Toolset()
+    client = _client()
+    toolset._s3_config = S3Config(region="us-east-1", max_object_bytes=1024)
+    toolset._client = client
+    with Stubber(client) as stubber:
+        yield toolset, stubber
+        stubber.assert_no_pending_responses()
+
+
+def _run(toolset: S3Toolset, tool_name: str, params: dict):
+    tool = next(t for t in toolset.tools if t.name == tool_name)
+    assert tool is not None
+    return tool.invoke(params, context=create_mock_tool_invoke_context())
+
+
+class TestS3Config:
+    def test_empty_config_uses_default_chain(self):
+        cfg = S3Config()
+        assert cfg.s3_user is None
+        assert cfg.default_max_keys == 100
+
+    def test_s3_browser_style_config(self):
+        cfg = S3Config(s3_url="https://minio.local:9000", s3_user="user", s3_secret="pass")
+        assert cfg.s3_user == "user"
+        assert cfg.region == "us-east-1"
+        assert cfg.path_style is True
+
+    def test_aws_names_are_aliases(self):
+        cfg = S3Config(
+            endpoint_url="https://minio.local:9000",
+            aws_access_key_id="AKIA",
+            aws_secret_access_key="secret",
+        )
+        assert (cfg.s3_url, cfg.s3_user, cfg.s3_secret) == (
+            "https://minio.local:9000",
+            "AKIA",
+            "secret",
+        )
+
+    def test_amazon_s3_defaults_to_virtual_host_style(self):
+        assert S3Config().path_style is False
+        assert S3Config(s3_url="https://x", force_path_style=False).path_style is False
+
+    def test_build_client_uses_endpoint_and_path_style(self):
+        client = S3Toolset._build_client(
+            S3Config(s3_url="https://minio.local:9000", s3_user="u", s3_secret="p")
+        )
+        assert client.meta.endpoint_url == "https://minio.local:9000"
+        assert client.meta.config.s3["addressing_style"] == "path"
+        assert client.meta.region_name == "us-east-1"
+
+    def test_keys_must_be_paired(self):
+        with pytest.raises(ValueError, match="must be set together"):
+            S3Config(s3_user="AKIA")
+
+    def test_keys_and_profile_conflict(self):
+        with pytest.raises(ValueError, match="not both"):
+            S3Config(aws_access_key_id="a", aws_secret_access_key="b", profile_name="p")
+
+    def test_limits_are_bounded(self):
+        with pytest.raises(ValueError):
+            S3Config(default_max_keys=5000)
+
+
+class TestPrerequisites:
+    def _check(self, config, stub_setup):
+        toolset = S3Toolset()
+        client = _client()
+        stubber = Stubber(client)
+        stub_setup(stubber)
+        stubber.activate()
+        toolset.config = config
+        with patch.object(S3Toolset, "_build_client", return_value=client):
+            toolset.check_prerequisites()
+        return toolset
+
+    def test_list_buckets_health_check(self):
+        toolset = self._check(
+            {"region": "us-east-1"},
+            lambda s: s.add_response("list_buckets", {"Buckets": []}, {"MaxBuckets": 1}),
+        )
+        assert toolset.status == ToolsetStatusEnum.ENABLED
+
+    def test_health_check_bucket_uses_head_bucket(self):
+        toolset = self._check(
+            {"health_check_bucket": "logs"},
+            lambda s: s.add_response("head_bucket", {}, {"Bucket": "logs"}),
+        )
+        assert toolset.status == ToolsetStatusEnum.ENABLED
+
+    def test_health_check_access_denied(self):
+        toolset = self._check(
+            {},
+            lambda s: s.add_client_error(
+                "list_buckets", "AccessDenied", "Access Denied", 403
+            ),
+        )
+        assert toolset.status == ToolsetStatusEnum.FAILED
+        assert "AccessDenied (HTTP 403)" in toolset.error
+        assert "ListBuckets" in toolset.error
+
+    def test_invalid_config(self):
+        toolset = S3Toolset()
+        toolset.config = {"aws_access_key_id": "only-id"}
+        toolset.check_prerequisites()
+        assert toolset.status == ToolsetStatusEnum.FAILED
+        assert "must be set together" in toolset.error
+
+
+class TestTools:
+    def test_missing_config(self):
+        toolset = S3Toolset()
+        result = _run(toolset, "s3_list_buckets", {})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert result.error == TOOLSET_CONFIG_MISSING_ERROR
+
+    def test_list_buckets(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "list_buckets",
+            {"Buckets": [{"Name": "app-logs", "CreationDate": TS}], "ContinuationToken": "tok"},
+            {"MaxBuckets": 100, "Prefix": "app"},
+        )
+        result = _run(toolset, "s3_list_buckets", {"prefix": "app"})
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert result.data["buckets"][0]["Name"] == "app-logs"
+        assert result.data["buckets"][0]["CreationDate"] == TS.isoformat()
+        assert result.data["next_continuation_token"] == "tok"
+
+    def test_list_buckets_uses_allowlist(self, stubbed):
+        toolset, _ = stubbed
+        toolset._s3_config = S3Config(allowed_buckets=["a-logs", "b-data"])
+        result = _run(toolset, "s3_list_buckets", {"prefix": "a"})
+        assert result.data["buckets"] == [{"Name": "a-logs"}]
+
+    def test_bucket_not_allowed(self, stubbed):
+        toolset, _ = stubbed
+        toolset._s3_config = S3Config(allowed_buckets=["a-logs"])
+        result = _run(toolset, "s3_list_objects", {"bucket": "secret"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "not in the toolset's allowed_buckets" in result.error
+
+    def test_list_objects_with_delimiter(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "list_objects_v2",
+            {
+                "Contents": [
+                    {"Key": "logs/app.log", "Size": 42, "LastModified": TS, "StorageClass": "STANDARD"}
+                ],
+                "CommonPrefixes": [{"Prefix": "logs/2025/"}],
+                "IsTruncated": True,
+                "NextContinuationToken": "next",
+            },
+            {"Bucket": "b", "MaxKeys": 10, "Prefix": "logs/", "Delimiter": "/"},
+        )
+        result = _run(
+            toolset,
+            "s3_list_objects",
+            {"bucket": "b", "prefix": "logs/", "delimiter": "/", "max_keys": 10},
+        )
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert result.data["objects"][0] == {
+            "key": "logs/app.log",
+            "size": 42,
+            "last_modified": TS.isoformat(),
+            "storage_class": "STANDARD",
+        }
+        assert result.data["common_prefixes"] == ["logs/2025/"]
+        assert result.data["next_continuation_token"] == "next"
+
+    def test_list_objects_caps_max_keys(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "list_objects_v2", {"KeyCount": 0}, {"Bucket": "b", "MaxKeys": 1000}
+        )
+        result = _run(toolset, "s3_list_objects", {"bucket": "b", "max_keys": 99999})
+        assert result.status == StructuredToolResultStatus.NO_DATA
+        assert "'Bucket': 'b'" in result.data
+
+    def test_list_objects_no_such_bucket(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_client_error(
+            "list_objects_v2", "NoSuchBucket", "The specified bucket does not exist", 404
+        )
+        result = _run(toolset, "s3_list_objects", {"bucket": "nope"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "NoSuchBucket (HTTP 404)" in result.error
+        assert "list_objects_v2(Bucket='nope'" in result.error
+
+    def test_head_object(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "head_object",
+            {"ContentLength": 10, "ContentType": "text/plain", "LastModified": TS, "ETag": '"abc"'},
+            {"Bucket": "b", "Key": "k.txt"},
+        )
+        result = _run(toolset, "s3_head_object", {"bucket": "b", "key": "k.txt"})
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert result.data["ContentLength"] == 10
+        assert result.data["LastModified"] == TS.isoformat()
+        assert "ResponseMetadata" not in result.data
+
+    def test_get_object_whole(self, stubbed):
+        toolset, stubber = stubbed
+        content = b"line1\nline2\n"
+        stubber.add_response(
+            "get_object",
+            {
+                "Body": _body(content),
+                "ContentType": "text/plain",
+                "ContentRange": f"bytes 0-{len(content) - 1}/{len(content)}",
+            },
+            {"Bucket": "b", "Key": "app.log", "Range": "bytes=0-1023"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "app.log"})
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert result.data["content"] == "line1\nline2\n"
+        assert result.data["truncated"] is False
+        assert "next_offset_bytes" not in result.data
+
+    def test_get_object_paging(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(b"abcd"), "ContentRange": "bytes 10-13/100"},
+            {"Bucket": "b", "Key": "big.log", "Range": "bytes=10-13"},
+        )
+        result = _run(
+            toolset,
+            "s3_get_object",
+            {"bucket": "b", "key": "big.log", "offset_bytes": 10, "max_bytes": 4},
+        )
+        assert result.data["content"] == "abcd"
+        assert result.data["truncated"] is True
+        assert result.data["total_size_bytes"] == 100
+        assert result.data["next_offset_bytes"] == 14
+
+    def test_get_object_tail(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(b"tail"), "ContentRange": "bytes 96-99/100"},
+            {"Bucket": "b", "Key": "big.log", "Range": "bytes=-4"},
+        )
+        result = _run(
+            toolset,
+            "s3_get_object",
+            {"bucket": "b", "key": "big.log", "from_end": True, "max_bytes": 4},
+        )
+        assert result.data["content"] == "tail"
+        assert result.data["range_start"] == 96
+        assert "next_offset_bytes" not in result.data
+
+    def test_get_object_max_bytes_capped_by_config(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(b"x"), "ContentRange": "bytes 0-0/1"},
+            {"Bucket": "b", "Key": "k", "Range": "bytes=0-1023"},
+        )
+        _run(toolset, "s3_get_object", {"bucket": "b", "key": "k", "max_bytes": 10**9})
+
+    def test_get_object_gzip(self, stubbed):
+        toolset, stubber = stubbed
+        packed = gzip.compress(b"hello from gzip")
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(packed), "ContentRange": f"bytes 0-{len(packed) - 1}/{len(packed)}"},
+            {"Bucket": "b", "Key": "a.log.gz", "Range": "bytes=0-1023"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "a.log.gz"})
+        assert result.data["content"] == "hello from gzip"
+        assert result.data["notes"] == ["gzip-decompressed"]
+
+    def test_get_object_partial_gzip_errors(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(b"\x1f\x8b" + b"\x00" * 10), "ContentRange": "bytes 0-11/50000"},
+            {"Bucket": "b", "Key": "a.log.gz", "Range": "bytes=0-1023"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "a.log.gz"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "gzip-compressed and larger" in result.error
+
+    def test_get_object_binary_rejected(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(b"\x89PNG\x00\x00"), "ContentType": "image/png", "ContentRange": "bytes 0-5/6"},
+            {"Bucket": "b", "Key": "i.png", "Range": "bytes=0-1023"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "i.png"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "binary" in result.error
+
+    def test_get_object_invalid_range(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_client_error(
+            "get_object", "InvalidRange", "The requested range is not satisfiable", 416
+        )
+        result = _run(
+            toolset, "s3_get_object", {"bucket": "b", "key": "k", "offset_bytes": 500}
+        )
+        assert result.status == StructuredToolResultStatus.NO_DATA
+
+    def test_get_object_no_such_key(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_client_error("get_object", "NoSuchKey", "The specified key does not exist.", 404)
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "missing"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "NoSuchKey (HTTP 404)" in result.error
+        assert "Key='missing'" in result.error
+
+    def test_get_bucket_info(self, stubbed):
+        toolset, stubber = stubbed
+        b = {"Bucket": "b"}
+        stubber.add_response("head_bucket", {}, b)
+        stubber.add_response("get_bucket_location", {"LocationConstraint": "eu-west-1"}, b)
+        stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, b)
+        stubber.add_client_error(
+            "get_bucket_encryption", "ServerSideEncryptionConfigurationNotFoundError", "none", 404
+        )
+        stubber.add_response(
+            "get_public_access_block",
+            {"PublicAccessBlockConfiguration": {"BlockPublicAcls": True}},
+            b,
+        )
+        stubber.add_response("get_bucket_policy_status", {"PolicyStatus": {"IsPublic": False}}, b)
+        stubber.add_response(
+            "get_bucket_policy", {"Policy": '{"Version": "2012-10-17", "Statement": []}'}, b
+        )
+        stubber.add_client_error("get_bucket_lifecycle_configuration", "AccessDenied", "denied", 403)
+        stubber.add_response("get_bucket_logging", {}, b)
+        stubber.add_client_error(
+            "get_bucket_replication", "ReplicationConfigurationNotFoundError", "none", 404
+        )
+        stubber.add_response("get_bucket_notification_configuration", {}, b)
+        stubber.add_client_error(
+            "get_bucket_ownership_controls", "OwnershipControlsNotFoundError", "none", 404
+        )
+        stubber.add_response("get_bucket_tagging", {"TagSet": [{"Key": "team", "Value": "sre"}]}, b)
+
+        result = _run(toolset, "s3_get_bucket_info", {"bucket": "b"})
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        d = result.data
+        assert d["region"] == "eu-west-1"
+        assert d["versioning"] == {"Status": "Enabled"}
+        assert d["encryption"] == "not configured"
+        assert d["policy"] == {"Version": "2012-10-17", "Statement": []}
+        assert "AccessDenied (HTTP 403)" in d["lifecycle_rules"]["error"]
+        assert d["logging"] == "not configured"
+        assert d["tags"] == [{"Key": "team", "Value": "sre"}]
+
+    def test_get_bucket_info_missing_bucket(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_client_error("head_bucket", "404", "Not Found", 404)
+        result = _run(toolset, "s3_get_bucket_info", {"bucket": "nope"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "head_bucket(Bucket='nope')" in result.error
+
+    def test_list_object_versions(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "list_object_versions",
+            {
+                "Versions": [
+                    {"Key": "cfg.yaml", "VersionId": "v1", "IsLatest": False, "LastModified": TS, "Size": 5}
+                ],
+                "DeleteMarkers": [
+                    {
+                        "Key": "cfg.yaml",
+                        "VersionId": "v2",
+                        "IsLatest": True,
+                        "LastModified": datetime(2025, 6, 2, tzinfo=timezone.utc),
+                    }
+                ],
+                "IsTruncated": False,
+            },
+            {"Bucket": "b", "MaxKeys": 100, "Prefix": "cfg.yaml"},
+        )
+        result = _run(toolset, "s3_list_object_versions", {"bucket": "b", "prefix": "cfg.yaml"})
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        versions = result.data["versions"]
+        assert [v["version_id"] for v in versions] == ["v1", "v2"]
+        assert versions[1]["delete_marker"] is True
+        assert "size" not in versions[1]
+
+    def test_one_liners(self):
+        toolset = S3Toolset()
+        tool = next(t for t in toolset.tools if t.name == "s3_get_object")
+        assert "s3://b/k" in tool.get_parameterized_one_liner({"bucket": "b", "key": "k"})

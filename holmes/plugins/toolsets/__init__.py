@@ -20,6 +20,7 @@ from holmes.core.tools import (
     YAMLToolset,
 )
 from holmes.plugins.toolsets.atlas_mongodb.mongodb_atlas import MongoDBAtlasToolset
+from holmes.plugins.toolsets.aws.s3 import S3Toolset
 from holmes.plugins.toolsets.bash.bash_toolset import BashExecutorToolset
 from holmes.plugins.toolsets.confluence.confluence import ConfluenceToolset
 from holmes.plugins.toolsets.connectivity_check import ConnectivityCheckToolset
@@ -128,6 +129,7 @@ def load_python_toolsets(
         DatabaseToolset(),
         multi_instance(ElasticsearchDataToolset),
         multi_instance(ElasticsearchClusterToolset),
+        multi_instance(S3Toolset),
     ]
 
     if not DISABLE_PROMETHEUS_TOOLSET:

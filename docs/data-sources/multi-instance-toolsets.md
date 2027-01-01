@@ -92,6 +92,7 @@ Existing single-instance configs keep working unchanged — `instances:` is pure
 - [New Relic](builtin-toolsets/newrelic.md)
 - [MongoDB Atlas](builtin-toolsets/mongodb-atlas.md)
 - [ServiceNow](builtin-toolsets/servicenow.md)
+- [AWS S3](builtin-toolsets/s3.md)
 - [Confluence](builtin-toolsets/confluence.md)
 
 !!! note "RabbitMQ and Kafka"
