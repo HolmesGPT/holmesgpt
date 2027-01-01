@@ -105,6 +105,31 @@ class TestS3Config:
         with pytest.raises(ValueError, match="not both"):
             S3Config(aws_access_key_id="a", aws_secret_access_key="b", profile_name="p")
 
+    def test_plain_http_needs_opt_in(self):
+        with pytest.raises(ValueError, match="allow_http"):
+            S3Config(s3_url="http://minio.local:9000")
+        cfg = S3Config(s3_url="http://minio.local:9000", allow_http=True)
+        assert cfg.s3_url == "http://minio.local:9000"
+
+    def test_empty_allowed_buckets_is_rejected(self):
+        with pytest.raises(ValueError, match="allowed_buckets is empty"):
+            S3Config(allowed_buckets=[])
+
+    def test_empty_allowed_buckets_fails_startup(self):
+        toolset = S3Toolset()
+        ok, msg = toolset.prerequisites_callable({"allowed_buckets": []})
+        assert ok is False
+        assert "allowed_buckets is empty" in msg
+
+    def test_verification_keeps_configured_ca_bundle(self, monkeypatch, tmp_path):
+        bundle = tmp_path / "ca.pem"
+        bundle.write_text("")
+        monkeypatch.setenv("AWS_CA_BUNDLE", str(bundle))
+        client = S3Toolset._build_client(S3Config(s3_url="https://minio.local:9000"))
+        assert client._endpoint.http_session._verify == str(bundle)
+        client = S3Toolset._build_client(S3Config(s3_url="https://minio.local:9000", verify_ssl=False))
+        assert client._endpoint.http_session._verify is False
+
     def test_limits_are_bounded(self):
         with pytest.raises(ValueError):
             S3Config(default_max_keys=5000)

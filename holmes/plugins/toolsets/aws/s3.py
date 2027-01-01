@@ -129,7 +129,14 @@ class S3Config(ToolsetConfig):
     verify_ssl: bool = Field(
         default=True,
         title="Verify SSL",
-        description="Verify TLS certificates of the S3 endpoint.",
+        description="Verify TLS certificates of the S3 endpoint. A private CA is read from "
+        "AWS_CA_BUNDLE or the profile's ca_bundle.",
+    )
+    allow_http: bool = Field(
+        default=False,
+        title="Allow plain HTTP",
+        description="Allow an http:// s3_url. Requests and object data then travel unencrypted; "
+        "set it only for storage that serves no HTTPS.",
     )
     allowed_buckets: Optional[List[str]] = Field(
         default=None,
@@ -176,6 +183,19 @@ class S3Config(ToolsetConfig):
             raise ValueError("s3_user and s3_secret must be set together")
         if self.s3_user and self.profile_name:
             raise ValueError("use either s3_user/s3_secret or profile_name, not both")
+        if (
+            self.s3_url
+            and self.s3_url.lower().startswith("http://")
+            and not self.allow_http
+        ):
+            raise ValueError(
+                "s3_url uses plain http://, which sends requests and object data unencrypted. "
+                "Use https://, or set allow_http: true for storage that serves no HTTPS"
+            )
+        if self.allowed_buckets is not None and not self.allowed_buckets:
+            raise ValueError(
+                "allowed_buckets is empty: list at least one bucket, or leave it out to allow all buckets"
+            )
         return self
 
     @property
@@ -260,7 +280,9 @@ class S3Toolset(Toolset):
         return session.client(
             "s3",
             endpoint_url=cfg.s3_url,
-            verify=cfg.verify_ssl,
+            # None, not True: botocore then uses AWS_CA_BUNDLE or the profile's
+            # ca_bundle when set, and certifi otherwise; verification stays on.
+            verify=None if cfg.verify_ssl else False,
             config=boto_cfg,
         )
 
