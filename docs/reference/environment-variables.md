@@ -122,6 +122,18 @@ export TOOL_SCHEMA_NO_PARAM_OBJECT_IF_NO_PARAMS=true
 
 **Note:** This setting is typically only needed when using Gemini models. Other providers handle empty parameter objects correctly.
 
+### CHECKS_FORCE_TWO_PHASE
+**Default:** `false`
+
+When set to `true`, health checks always take the two-phase path: first an investigation with tools, then a tools-free call that produces the structured `{passed, rationale}` verdict. Use this for models that ignore tool calls while a JSON-schema `response_format` is active (some NVIDIA NIM and other OpenAI-compatible lanes), where a health check would otherwise return a verdict without investigating anything.
+
+To enable this for a single model instead of every model, set `custom_args.checks_two_phase: true` on its `modelList` entry (see [Other Providers](../ai-providers/other.md)).
+
+**Example:**
+```bash
+export CHECKS_FORCE_TWO_PHASE=true
+```
+
 ## LLM Rate Limits
 
 ### LLM_RATE_LIMIT_MAX_WAIT_SECONDS

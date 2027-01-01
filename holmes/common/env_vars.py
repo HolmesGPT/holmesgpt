@@ -115,6 +115,11 @@ TOOL_SCHEMA_NO_PARAM_OBJECT_IF_NO_PARAMS = load_bool(
     "TOOL_SCHEMA_NO_PARAM_OBJECT_IF_NO_PARAMS", False
 )
 
+# Force health checks onto the two-phase path (investigate with tools, then a
+# tools-free structured verdict) for every model. Needed for OpenAI-compatible
+# lanes that never call tools while a JSON-schema response_format is active.
+CHECKS_FORCE_TWO_PHASE = load_bool("CHECKS_FORCE_TWO_PHASE", False)
+
 MAX_OUTPUT_TOKEN_RESERVATION = int(
     os.environ.get("MAX_OUTPUT_TOKEN_RESERVATION", 16384)
 )  # 16k

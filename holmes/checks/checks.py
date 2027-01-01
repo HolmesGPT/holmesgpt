@@ -22,6 +22,7 @@ from holmes.checks.models import (
     CheckStatus,
     DestinationConfig,
 )
+from holmes.common.env_vars import CHECKS_FORCE_TWO_PHASE
 from holmes.config import Config
 from holmes.core.issue import Issue, IssueStatus
 from holmes.core.llm import _is_gemini_route
@@ -73,6 +74,22 @@ def _get_check_prompt() -> str:
     return template.render(current_time=current_time)
 
 
+def _checks_use_two_phase(ai: ToolCallingLLM) -> bool:
+    """True when a health check must investigate and judge in separate calls.
+
+    Gemini's GenerateContent API rejects requests that combine tools with a
+    JSON-schema response_format. Some OpenAI-compatible lanes (e.g. NVIDIA NIM)
+    behave similarly: with a schema response_format active they return an
+    immediate verdict without calling any tool. Those routes opt in with
+    ``custom_args.checks_two_phase: true`` on the model entry, or globally with
+    ``CHECKS_FORCE_TWO_PHASE=true``.
+    """
+    if _is_gemini_route(ai.llm.model) or CHECKS_FORCE_TWO_PHASE:
+        return True
+    custom_args = getattr(ai.llm, "custom_args", None)
+    return isinstance(custom_args, dict) and bool(custom_args.get("checks_two_phase"))
+
+
 def _execute_ai_check(check: Check, ai: ToolCallingLLM) -> LLMResult:
     system_message = _get_check_prompt()
     messages = [
@@ -82,11 +99,12 @@ def _execute_ai_check(check: Check, ai: ToolCallingLLM) -> LLMResult:
 
     # Gemini (Google AI Studio and Vertex-AI Gemini) rejects GenerateContent
     # requests that combine function calling (tools) with a JSON-schema
-    # response_format. Health checks always run with tools enabled, so sending
-    # CHECK_RESPONSE_FORMAT inline fails on those models. Split the work into two
-    # phases for Gemini instead. Other providers (Anthropic, OpenAI, Vertex
-    # Claude, etc.) support both together and take the single-call path.
-    if _is_gemini_route(ai.llm.model):
+    # response_format. Some OpenAI-compatible lanes (e.g. NVIDIA NIM) return a
+    # schema-shaped verdict without calling tools when both are sent together.
+    # Health checks always run with tools enabled, so split the work into two
+    # phases for those routes. Other providers support both together and take
+    # the single-call path.
+    if _checks_use_two_phase(ai):
         return _execute_ai_check_two_phase(check, ai, messages)
 
     response: LLMResult = ai.call(messages, response_format=CHECK_RESPONSE_FORMAT)
@@ -96,10 +114,11 @@ def _execute_ai_check(check: Check, ai: ToolCallingLLM) -> LLMResult:
 def _execute_ai_check_two_phase(
     check: Check, ai: ToolCallingLLM, messages: List[Dict[str, str]]
 ) -> LLMResult:
-    """Two-phase check execution for Gemini models.
+    """Two-phase check execution for models that cannot combine tools with a
+    structured response_format (Gemini, or models opted in via
+    ``custom_args.checks_two_phase`` / ``CHECKS_FORCE_TWO_PHASE``).
 
-    Gemini forbids combining tools with a structured response_format in one
-    request. Phase 1 runs the normal tool-calling investigation loop with no
+    Phase 1 runs the normal tool-calling investigation loop with no
     response_format. Phase 2 makes a single tools-free structured call that
     coerces the investigation's prose findings into the {rationale, passed}
     schema. Cost/token stats from both phases are summed into the returned

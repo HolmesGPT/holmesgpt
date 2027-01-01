@@ -615,6 +615,7 @@ class DefaultLLM(LLM):
     api_base: Optional[str]
     api_version: Optional[str]
     args: Dict
+    custom_args: Dict[str, Any]
     is_robusta_model: bool
     conversation_id: Optional[str] = None
     allowed_openai_params: Optional[List[str]] = None
@@ -647,7 +648,11 @@ class DefaultLLM(LLM):
         )
 
     def update_custom_args(self):
-        self.max_context_size = self.args.get("custom_args", {}).get("max_context_size")
+        # custom_args are Holmes-side flags and must not reach litellm's
+        # completion call, but features (e.g. checks_two_phase) read them later.
+        custom_args = self.args.get("custom_args")
+        self.custom_args = custom_args if isinstance(custom_args, dict) else {}
+        self.max_context_size = self.custom_args.get("max_context_size")
         self.args.pop("custom_args", None)
         self.allowed_openai_params = self.args.pop("allowed_openai_params", None)
 
