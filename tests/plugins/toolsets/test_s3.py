@@ -125,10 +125,25 @@ class TestS3Config:
         bundle = tmp_path / "ca.pem"
         bundle.write_text("")
         monkeypatch.setenv("AWS_CA_BUNDLE", str(bundle))
-        client = S3Toolset._build_client(S3Config(s3_url="https://minio.local:9000"))
+        keys = {"s3_user": "u", "s3_secret": "p"}  # no credential-chain lookups
+        client = S3Toolset._build_client(S3Config(s3_url="https://minio.local:9000", **keys))
         assert client._endpoint.http_session._verify == str(bundle)
-        client = S3Toolset._build_client(S3Config(s3_url="https://minio.local:9000", verify_ssl=False))
+        client = S3Toolset._build_client(
+            S3Config(s3_url="https://minio.local:9000", verify_ssl=False, **keys)
+        )
         assert client._endpoint.http_session._verify is False
+
+    def test_plain_http_endpoint_from_environment_needs_opt_in(self, monkeypatch):
+        monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://minio.local:9000")
+        keys = {"s3_user": "u", "s3_secret": "p"}
+        with patch.object(S3Toolset, "_perform_health_check") as health:
+            ok, msg = S3Toolset().prerequisites_callable(keys)
+            assert ok is False
+            assert "http://minio.local:9000" in msg and "allow_http" in msg
+            health.assert_not_called()
+
+            health.return_value = (True, "ok")
+            assert S3Toolset().prerequisites_callable({**keys, "allow_http": True}) == (True, "ok")
 
     def test_limits_are_bounded(self):
         with pytest.raises(ValueError):

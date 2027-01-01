@@ -253,7 +253,29 @@ class S3Toolset(Toolset):
             self._client = self._build_client(self._s3_config)
         except (BotoCoreError, ClientError) as e:
             return False, f"Failed to create S3 client: {e}"
+        if err := self._plain_http_error():
+            self._client = None
+            return False, err
         return self._perform_health_check()
+
+    def _plain_http_error(self) -> Optional[str]:
+        """Refuse an http:// endpoint that botocore resolved without allow_http.
+
+        With no s3_url, botocore can still pick an endpoint from
+        AWS_ENDPOINT_URL_S3, AWS_ENDPOINT_URL or the AWS profile, so the
+        validator's s3_url check alone doesn't cover it.
+        """
+        cfg = self._s3_config
+        assert cfg is not None
+        endpoint = str(getattr(self._client.meta, "endpoint_url", "") or "")
+        if endpoint.lower().startswith("http://") and not cfg.allow_http:
+            return (
+                f"S3 endpoint {endpoint} uses plain http://, which sends requests and object "
+                "data unencrypted. It comes from s3_url, AWS_ENDPOINT_URL_S3, AWS_ENDPOINT_URL "
+                "or the AWS profile. Use https://, or set allow_http: true for storage that "
+                "serves no HTTPS."
+            )
+        return None
 
     @staticmethod
     def _build_client(cfg: S3Config) -> Any:
