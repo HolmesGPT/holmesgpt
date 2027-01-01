@@ -1,6 +1,7 @@
 import os
 import signal
 import subprocess
+import threading
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Dict, List, Optional
@@ -66,14 +67,16 @@ def _stop_shell(shell: subprocess.Popen) -> str:
     """
     pids = _shell_and_descendants(shell.pid)
     _signal_all(pids, signal.SIGTERM)
-    try:
-        stdout, _ = shell.communicate(timeout=TERMINATE_GRACE_SECONDS)
-        return stdout
-    except subprocess.TimeoutExpired:
-        _signal_all(pids, signal.SIGKILL)
+    # On a timer, because communicate() can return while a command that has redirected its
+    # output is still running.
+    kill = threading.Timer(
+        TERMINATE_GRACE_SECONDS, _signal_all, args=(pids, signal.SIGKILL)
+    )
+    kill.daemon = True
+    kill.start()
 
     try:
-        stdout, _ = shell.communicate(timeout=1)
+        stdout, _ = shell.communicate(timeout=TERMINATE_GRACE_SECONDS + 1)
         return stdout
     except subprocess.TimeoutExpired as e:
         # A command that the shell has left in the background still holds the output open.

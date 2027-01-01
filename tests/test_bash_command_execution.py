@@ -7,6 +7,8 @@ Tests execute_bash_command function including timeout handling and output captur
 import subprocess
 import time
 
+import pytest
+
 from holmes.plugins.toolsets.bash.common import bash
 from holmes.plugins.toolsets.bash.common.bash import BashResult, execute_bash_command
 
@@ -129,14 +131,23 @@ class TestExecuteBashCommandTimeout:
         assert result.timed_out is True
         assert "cleaned up" in result.stdout.splitlines()
 
-    def test_timeout_kills_commands_that_ignore_sigterm(self, monkeypatch):
-        """Ignoring the signal is inherited by the commands of the shell."""
+    @pytest.mark.parametrize(
+        ("command", "output"),
+        [("sleep 30.5", "| cat"), ("sleep 30.75", ">/dev/null 2>&1; true")],
+    )
+    def test_timeout_kills_commands_that_ignore_sigterm(
+        self, command, output, monkeypatch
+    ):
+        """Also if the command doesn't hold the output open."""
         monkeypatch.setattr(bash, "TERMINATE_GRACE_SECONDS", 1)
         started = time.monotonic()
-        result = execute_bash_command("trap '' TERM; sleep 30.75 | cat", timeout=1)
-        assert time.monotonic() - started < 10
+        result = execute_bash_command(
+            f"(trap '' TERM; exec {command}) {output}", timeout=1
+        )
         assert result.timed_out is True
-        assert not is_running("sleep 30.75")
+        while is_running(command):
+            assert time.monotonic() - started < 10
+            time.sleep(0.1)
 
     def test_timeout_does_not_wait_for_background_commands(self, monkeypatch):
         """A command such as `kubectl port-forward ... &` outlives the shell."""
