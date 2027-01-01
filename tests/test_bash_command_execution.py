@@ -4,6 +4,10 @@ Unit tests for the bash command execution module.
 Tests execute_bash_command function including timeout handling and output capture.
 """
 
+import subprocess
+import time
+
+from holmes.plugins.toolsets.bash.common import bash
 from holmes.plugins.toolsets.bash.common.bash import BashResult, execute_bash_command
 
 
@@ -101,6 +105,35 @@ class TestExecuteBashCommandTimeout:
         result = execute_bash_command("sleep 2", timeout=1)
         assert result.timed_out is True
         assert result.return_code is None
+
+    def test_timeout_stops_every_command_of_a_pipe(self):
+        """The commands outlive the shell and hold the output open."""
+        started = time.monotonic()
+        result = execute_bash_command("echo begin; sleep 30.25 | cat", timeout=1)
+        assert time.monotonic() - started < 10
+        assert result.timed_out is True
+        assert "begin" in result.stdout
+
+        running = subprocess.run(
+            ["ps", "-A", "-o", "args="], capture_output=True, text=True
+        ).stdout
+        assert "sleep 30.25" not in running
+
+    def test_timeout_lets_commands_clean_up(self):
+        """`kubectl run --rm`, for example, deletes its pod on SIGTERM."""
+        script = "trap 'echo cleaned up; exit' TERM; sleep 30 & wait"
+        result = execute_bash_command(f'bash -c "{script}"; true', timeout=1)
+        assert result.timed_out is True
+        assert "cleaned up" in result.stdout
+
+    def test_timeout_does_not_wait_for_background_commands(self, monkeypatch):
+        """A command such as `kubectl port-forward ... &` outlives the shell."""
+        monkeypatch.setattr(bash, "TERMINATE_GRACE_SECONDS", 1)
+        started = time.monotonic()
+        result = execute_bash_command("echo begin; sleep 30 &", timeout=1)
+        assert time.monotonic() - started < 10
+        assert result.timed_out is True
+        assert "begin" in result.stdout
 
     def test_timeout_captures_partial_output(self):
         """Test that partial output is captured on timeout."""

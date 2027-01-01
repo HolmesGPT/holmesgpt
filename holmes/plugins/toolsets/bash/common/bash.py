@@ -1,13 +1,16 @@
+import os
+import signal
 import subprocess
+from collections import defaultdict
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from holmes.utils.memory_limit import check_oom_and_append_hint, get_ulimit_prefix
 
 
-# Grace period (seconds) to let a timed-out argv child exit on SIGTERM — and run
+# Grace period (seconds) to let a timed-out command exit on SIGTERM — and run
 # any cleanup it does on termination — before it is force-killed with SIGKILL.
-ARGV_TERMINATE_GRACE_SECONDS = 5
+TERMINATE_GRACE_SECONDS = 5
 
 
 @dataclass
@@ -17,6 +20,57 @@ class BashResult:
     stdout: str
     return_code: Optional[int]
     timed_out: bool
+
+
+def _shell_and_descendants(shell_pid: int) -> List[int]:
+    """List a shell and everything it is running, parents first."""
+    try:
+        listing = subprocess.run(
+            ["ps", "-A", "-o", "pid=", "-o", "ppid="],
+            stdout=subprocess.PIPE,
+            text=True,
+            timeout=TERMINATE_GRACE_SECONDS,
+        ).stdout
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return [shell_pid]  # some slim images don't have ps
+
+    children: Dict[int, List[int]] = defaultdict(list)
+    for line in listing.splitlines():
+        child, parent = line.split()
+        children[int(parent)].append(int(child))
+
+    pids = []
+    pending = [shell_pid]
+    while pending:
+        pid = pending.pop()
+        pids.append(pid)
+        pending.extend(children[pid])
+    return pids
+
+
+def _stop_shell(shell: subprocess.Popen) -> str:
+    """
+    Stop a timed-out shell and everything it is running, and return the output so far.
+
+    Stopping only the shell isn't enough: the commands it has started, e.g. those of a
+    pipe, outlive it and hold the output open. They don't get a process group of their
+    own, because then Ctrl+C in the terminal would no longer reach them.
+    """
+    for pid in _shell_and_descendants(shell.pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass  # it has just ended, or runs as another user
+
+    try:
+        stdout, _ = shell.communicate(timeout=TERMINATE_GRACE_SECONDS)
+        return stdout
+    except subprocess.TimeoutExpired as e:
+        # Something still holds the output open, e.g. a command that the shell has left in
+        # the background. Don't wait for it. The output is bytes here, even in text mode.
+        shell.kill()
+        shell.wait()
+        return (e.output or b"").decode(errors="replace")
 
 
 def execute_bash_command(cmd: str, timeout: int) -> BashResult:
@@ -51,13 +105,8 @@ def execute_bash_command(cmd: str, timeout: int) -> BashResult:
             timed_out=False,
         )
     except subprocess.TimeoutExpired:
-        process.kill()
-        # Collect any partial output that was generated before timeout
-        stdout, _ = process.communicate()
-        stdout = stdout.strip() if stdout else ""
-
         return BashResult(
-            stdout=stdout,
+            stdout=_stop_shell(process).strip(),
             return_code=None,
             timed_out=True,
         )
@@ -111,7 +160,7 @@ def execute_argv_command(argv: List[str], timeout: int) -> BashResult:
         # Graceful first: give the client a chance to run its own cleanup.
         process.terminate()
         try:
-            stdout, _ = process.communicate(timeout=ARGV_TERMINATE_GRACE_SECONDS)
+            stdout, _ = process.communicate(timeout=TERMINATE_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             # Client ignored SIGTERM — force it and reap.
             process.kill()
