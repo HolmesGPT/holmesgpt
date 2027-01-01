@@ -226,6 +226,15 @@ def _is_gemini_route(litellm_model_name: str) -> bool:
     return False
 
 
+def _is_bedrock_nova_model(litellm_model_name: str) -> bool:
+    """True if the model is an Amazon Nova model.
+
+    Bedrock serves Nova under ids like `amazon.nova-pro-v1:0`, with an optional
+    region prefix (`apac.`, `us.`) and `bedrock/` or `bedrock/converse/` in front.
+    """
+    return "amazon.nova" in litellm_model_name.lower()
+
+
 def _is_bedrock_route(litellm_model_name: str, args: Dict[str, Any]) -> bool:
     """True if litellm sends this model to Bedrock.
 
@@ -988,9 +997,14 @@ class DefaultLLM(LLM):
         # cache_control_injection_points produces for us. Skip the cache hint for
         # Gemini routes (both Google AI Studio and Vertex-AI hosted Gemini); other
         # providers - including non-Gemini models on Vertex like Claude - keep
-        # their cache benefit.
+        # their cache benefit. Amazon Nova on Bedrock is skipped too: litellm turns
+        # the hint into a cachePoint in the last message, and after a tool call that
+        # message holds the toolResult, which Nova rejects as an extraneous key.
         cache_kwargs: Dict[str, Any] = {}
-        if not _is_gemini_route(litellm_model_name):
+        if not (
+            _is_gemini_route(litellm_model_name)
+            or _is_bedrock_nova_model(litellm_model_name)
+        ):
             cache_kwargs["cache_control_injection_points"] = [
                 {
                     "location": "message",

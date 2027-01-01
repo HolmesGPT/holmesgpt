@@ -73,11 +73,29 @@ class TestCacheControlInjectionPoints:
     @pytest.mark.parametrize(
         "model",
         [
+            "bedrock/converse/apac.amazon.nova-pro-v1:0",
+            "bedrock/amazon.nova-lite-v1:0",
+            "bedrock/us.amazon.nova-micro-v1:0",
+            "apac.amazon.nova-pro-v1:0",
+        ],
+    )
+    def test_bedrock_nova_models_skip_cache_control(self, mock_completion, model):
+        # Nova rejects the cachePoint that the hint adds to a toolResult message.
+        llm = _make_llm(model)
+        llm.completion(messages=[{"role": "user", "content": "hi"}])
+        kwargs = mock_completion.call_args.kwargs
+        assert "cache_control_injection_points" not in kwargs
+
+    @pytest.mark.parametrize(
+        "model",
+        [
             "anthropic/claude-sonnet-4-5",
             "gpt-5.4",
             "openai/gpt-4o",
             "azure/gpt-4.1",
             "bedrock/anthropic.claude-sonnet-4-20250514-v1:0",
+            "bedrock/converse/us.anthropic.claude-sonnet-4-5-v1:0",
+            "openrouter/amazon/nova-pro-v1",
             "vertex_ai/claude-3-5-sonnet",
         ],
     )
