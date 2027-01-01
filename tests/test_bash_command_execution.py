@@ -15,7 +15,7 @@ from holmes.plugins.toolsets.bash.common.bash import BashResult, execute_bash_co
 
 def is_running(command: str) -> bool:
     processes = subprocess.run(
-        ["ps", "-A", "-o", "args="], capture_output=True, text=True
+        ["ps", "-A", "-o", "args="], capture_output=True, text=True, check=True
     )
     return command in processes.stdout.splitlines()
 
