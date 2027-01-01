@@ -4,17 +4,25 @@ Works with AWS S3 and S3-compatible stores (MinIO, Ceph RGW, Cloudflare R2, ...)
 via ``s3_url``. All tools are read-only.
 """
 
-import gzip
 import json
 import os
+import zlib
 from abc import ABC
 from datetime import datetime
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type
 
 import boto3
 from botocore.config import Config as BotoConfig
+from botocore.credentials import RefreshableCredentials
 from botocore.exceptions import BotoCoreError, ClientError
-from pydantic import AliasChoices, Field, PrivateAttr, model_validator
+from botocore.session import get_session as get_botocore_session
+from pydantic import (
+    AliasChoices,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    model_validator,
+)
 
 from holmes.core.tools import (
     CallablePrerequisite,
@@ -26,6 +34,7 @@ from holmes.core.tools import (
     Toolset,
     ToolsetTag,
 )
+from holmes.plugins.prompts import load_and_render_prompt
 from holmes.plugins.toolsets.consts import TOOLSET_CONFIG_MISSING_ERROR
 from holmes.plugins.toolsets.utils import toolset_name_for_one_liner
 from holmes.utils.pydantic_utils import ToolsetConfig
@@ -34,6 +43,10 @@ from holmes.utils.pydantic_utils import ToolsetConfig
 # pull unbounded data into the context window.
 MAX_KEYS_CEILING = 1000
 MAX_OBJECT_BYTES_CEILING = 1024 * 1024  # 1 MiB
+GZIP_READ_CHUNK = 64 * 1024
+INSTRUCTIONS_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "s3_instructions.jinja2")
+)
 
 
 class S3Config(ToolsetConfig):
@@ -187,17 +200,27 @@ class S3Toolset(Toolset):
             ],
             tags=[ToolsetTag.CORE],
         )
-        self._load_llm_instructions_from_file(
-            os.path.dirname(__file__), "s3_instructions.jinja2"
-        )
+        self._render_instructions()
 
     # ---- setup -----------------------------------------------------------------
+
+    def _render_instructions(self) -> None:
+        # Rendered with the validated config so the template can name the
+        # allowed buckets; at construction time there is no config yet.
+        self.llm_instructions = load_and_render_prompt(
+            prompt=f"file://{INSTRUCTIONS_PATH}",
+            context={
+                "tool_names": [t.name for t in self.tools],
+                "config": self._s3_config,
+            },
+        )
 
     def prerequisites_callable(self, config: dict[str, Any]) -> Tuple[bool, str]:
         try:
             self._s3_config = S3Config(**(config or {}))
-        except Exception as e:
-            return False, f"Invalid S3 toolset configuration: {e}"
+        except ValidationError as e:
+            return False, f"Invalid S3 toolset configuration: {format_validation_error(e)}"
+        self._render_instructions()
         try:
             self._client = self._build_client(self._s3_config)
         except (BotoCoreError, ClientError) as e:
@@ -214,19 +237,12 @@ class S3Toolset(Toolset):
             region_name=cfg.region,
         )
         if cfg.role_arn:
-            assume_kwargs: Dict[str, Any] = {
-                "RoleArn": cfg.role_arn,
-                "RoleSessionName": "holmesgpt-s3",
-            }
-            if cfg.external_id:
-                assume_kwargs["ExternalId"] = cfg.external_id
-            creds = session.client("sts").assume_role(**assume_kwargs)["Credentials"]
-            session = boto3.session.Session(
-                aws_access_key_id=creds["AccessKeyId"],
-                aws_secret_access_key=creds["SecretAccessKey"],
-                aws_session_token=creds["SessionToken"],
-                region_name=cfg.region,
+            botocore_session = get_botocore_session()
+            botocore_session._credentials = assume_role_credentials(
+                session.client("sts"), cfg.role_arn, cfg.external_id
             )
+            botocore_session.set_config_variable("region", cfg.region)
+            session = boto3.session.Session(botocore_session=botocore_session)
         boto_cfg = BotoConfig(
             connect_timeout=cfg.timeout_seconds,
             read_timeout=cfg.timeout_seconds,
@@ -287,6 +303,40 @@ class S3Toolset(Toolset):
 # ---- helpers -------------------------------------------------------------------
 
 
+def assume_role_credentials(
+    sts_client: Any, role_arn: str, external_id: Optional[str]
+) -> RefreshableCredentials:
+    """Credentials for role_arn that botocore renews via STS before they expire."""
+    assume_kwargs: Dict[str, Any] = {
+        "RoleArn": role_arn,
+        "RoleSessionName": "holmesgpt-s3",
+    }
+    if external_id:
+        assume_kwargs["ExternalId"] = external_id
+
+    def fetch() -> Dict[str, Any]:
+        creds = sts_client.assume_role(**assume_kwargs)["Credentials"]
+        return {
+            "access_key": creds["AccessKeyId"],
+            "secret_key": creds["SecretAccessKey"],
+            "token": creds["SessionToken"],
+            "expiry_time": creds["Expiration"].isoformat(),
+        }
+
+    return RefreshableCredentials.create_from_metadata(
+        metadata=fetch(), refresh_using=fetch, method="sts-assume-role"
+    )
+
+
+def format_validation_error(e: ValidationError) -> str:
+    """Field locations and messages only: never echo input values (credentials)."""
+    parts = []
+    for err in e.errors(include_input=False, include_url=False, include_context=False):
+        loc = ".".join(str(x) for x in err.get("loc", ())) or "config"
+        parts.append(f"{loc}: {err.get('msg')}")
+    return "; ".join(parts)
+
+
 def format_client_error(e: ClientError) -> str:
     err = e.response.get("Error", {})
     status = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
@@ -339,15 +389,25 @@ class BaseS3Tool(Tool, ABC):
         self, params: dict, operation: str, **kwargs: Any
     ) -> Tuple[Optional[Dict[str, Any]], Optional[StructuredToolResult]]:
         """Invoke a client method; return (response, None) or (None, error_result)."""
+        resp, err, _ = self._call_with_code(params, operation, **kwargs)
+        return resp, err
+
+    def _call_with_code(
+        self, params: dict, operation: str, **kwargs: Any
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[StructuredToolResult], Optional[str]]:
+        """Like `_call`, plus the S3 error code (e.g. ``InvalidRange``) on failure."""
         call_desc = f"{operation}({', '.join(f'{k}={v!r}' for k, v in kwargs.items())})"
         try:
-            return getattr(self._toolset.client, operation)(**kwargs), None
+            return getattr(self._toolset.client, operation)(**kwargs), None, None
         except ClientError as e:
-            return None, self._error(
-                params, f"S3 {call_desc} failed: {format_client_error(e)}"
+            code = e.response.get("Error", {}).get("Code")
+            return (
+                None,
+                self._error(params, f"S3 {call_desc} failed: {format_client_error(e)}"),
+                code,
             )
         except BotoCoreError as e:
-            return None, self._error(params, f"S3 {call_desc} failed: {e}")
+            return None, self._error(params, f"S3 {call_desc} failed: {e}"), None
 
     def _prefix(self) -> str:
         return toolset_name_for_one_liner(self._toolset.name)
@@ -387,25 +447,36 @@ class ListBuckets(BaseS3Tool):
         cfg = self._toolset.s3_config
         assert cfg is not None
 
+        page_size = _bounded_int(
+            params.get("max_buckets"), cfg.default_max_keys, MAX_KEYS_CEILING
+        )
         if cfg.allowed_buckets:
             names = [
                 b
                 for b in cfg.allowed_buckets
                 if not params.get("prefix") or b.startswith(params["prefix"])
             ]
+            token = str(params.get("continuation_token") or "")
+            first = int(token) if token.isdigit() else 0
+            page = names[first : first + page_size]
+            if not page:
+                return StructuredToolResult(
+                    status=StructuredToolResultStatus.NO_DATA,
+                    data=f"No allowed_buckets match prefix={params.get('prefix')!r} "
+                    f"at continuation_token={token!r}",
+                    params=params,
+                )
+            data_: Dict[str, Any] = {
+                "buckets": [{"Name": n} for n in page],
+                "source": "allowed_buckets",
+            }
+            if first + page_size < len(names):
+                data_["next_continuation_token"] = str(first + page_size)
             return StructuredToolResult(
-                status=StructuredToolResultStatus.SUCCESS
-                if names
-                else StructuredToolResultStatus.NO_DATA,
-                data={"buckets": [{"Name": n} for n in names], "source": "allowed_buckets"},
-                params=params,
+                status=StructuredToolResultStatus.SUCCESS, data=data_, params=params
             )
 
-        kwargs: Dict[str, Any] = {
-            "MaxBuckets": _bounded_int(
-                params.get("max_buckets"), cfg.default_max_keys, MAX_KEYS_CEILING
-            )
-        }
+        kwargs: Dict[str, Any] = {"MaxBuckets": page_size}
         if params.get("prefix"):
             kwargs["Prefix"] = params["prefix"]
         if params.get("continuation_token"):
@@ -661,8 +732,9 @@ class GetObject(BaseS3Tool):
             name="s3_get_object",
             description=(
                 "Read the content of a text object (logs, JSON, YAML, CSV, config). Returns at most max_bytes "
-                "(toolset-capped). Use offset_bytes to page forward, or from_end=true to read the tail of a file. "
-                "Gzip objects (.gz) are decompressed when the whole object fits in the limit."
+                "(toolset-capped). Use offset_bytes (next_offset_bytes from the previous call) to page forward, "
+                "or from_end=true to read the tail of a file. Gzip objects are decompressed and read from the "
+                "start only; offset_bytes and from_end are not supported for them."
             ),
             parameters={
                 "bucket": ToolParameter(description="Bucket name", type="string", required=True),
@@ -705,57 +777,53 @@ class GetObject(BaseS3Tool):
         except (TypeError, ValueError):
             offset = 0
 
-        kwargs: Dict[str, Any] = {"Bucket": bucket, "Key": key}
+        base_kwargs: Dict[str, Any] = {"Bucket": bucket, "Key": key}
         if params.get("version_id"):
-            kwargs["VersionId"] = params["version_id"]
+            base_kwargs["VersionId"] = params["version_id"]
+
+        if key.lower().endswith(GZIP_SUFFIXES):
+            return self._read_gzip(params, base_kwargs, max_bytes, offset, from_end)
+
+        kwargs = dict(base_kwargs)
         kwargs["Range"] = (
             f"bytes=-{max_bytes}" if from_end else f"bytes={offset}-{offset + max_bytes - 1}"
         )
-
-        resp, err = self._call(params, "get_object", **kwargs)
+        resp, err, code = self._call_with_code(params, "get_object", **kwargs)
         if err:
-            # Range past the end of the object
-            if "InvalidRange" in (err.error or ""):
+            if code == "InvalidRange":
                 return StructuredToolResult(
                     status=StructuredToolResultStatus.NO_DATA,
-                    data=f"offset_bytes={offset} is beyond the end of s3://{bucket}/{key}",
+                    data=f"No bytes at offset_bytes={offset} in s3://{bucket}/{key}: "
+                    "the object is empty or shorter than the offset",
                     params=params,
                 )
             return err
         assert resp is not None
 
+        if _is_gzip_response(resp):
+            # Compressed without a .gz suffix: decode it the same way, or refuse a
+            # range that starts inside the compressed stream.
+            resp["Body"].close()
+            return self._read_gzip(params, base_kwargs, max_bytes, offset, from_end)
+
         raw: bytes = resp["Body"].read(max_bytes)
+        content_type = resp.get("ContentType") or ""
         total_size = _total_size(resp)
         start = total_size - len(raw) if from_end and total_size is not None else offset
-        whole_object = total_size is not None and start == 0 and len(raw) >= total_size
 
-        content_type = resp.get("ContentType") or ""
-        notes: List[str] = []
-        is_gzip = (
-            key.endswith(".gz")
-            or "gzip" in content_type
-            or resp.get("ContentEncoding") == "gzip"
-        ) and raw[:2] == b"\x1f\x8b"
-        if is_gzip:
-            if whole_object:
-                try:
-                    raw = gzip.decompress(raw)[:max_bytes]
-                    notes.append("gzip-decompressed")
-                except (OSError, EOFError) as e:
-                    notes.append(f"gzip decompression failed: {e}")
-            else:
-                return self._error(
-                    params,
-                    f"s3://{bucket}/{key} is gzip-compressed and larger ({total_size} bytes) than max_bytes "
-                    f"({max_bytes}); partial gzip reads cannot be decoded. Pick a smaller object or raise "
-                    f"max_object_bytes in the toolset config.",
-                )
+        if _looks_binary(raw):
+            return self._binary_error(params, bucket, key, content_type)
 
-        if b"\x00" in raw[:8192]:
+        more_after = total_size is not None and start + len(raw) < total_size
+        text, skipped = _utf8_align(raw, trim_start=start > 0, trim_end=more_after)
+        if raw and not text:
             return self._error(
                 params,
-                f"s3://{bucket}/{key} appears to be binary (content-type '{content_type}'); only text objects can be read.",
+                f"max_bytes={max_bytes} is too small to hold a complete UTF-8 character at "
+                f"offset {start} of s3://{bucket}/{key}; raise max_bytes.",
             )
+        start += skipped
+        next_offset = start + len(text)
 
         data: Dict[str, Any] = {
             "bucket": bucket,
@@ -763,15 +831,77 @@ class GetObject(BaseS3Tool):
             "content_type": content_type,
             "total_size_bytes": total_size,
             "range_start": start,
-            "bytes_returned": len(raw),
-            "truncated": not whole_object,
-            "content": raw.decode("utf-8", errors="replace"),
+            "bytes_returned": len(text),
+            "truncated": not (start == 0 and total_size is not None and next_offset >= total_size),
+            "content": text.decode("utf-8", errors="replace"),
         }
-        next_offset = start + len(raw)
         if not from_end and total_size is not None and next_offset < total_size:
             data["next_offset_bytes"] = next_offset
-        if notes:
-            data["notes"] = notes
+        return StructuredToolResult(
+            status=StructuredToolResultStatus.SUCCESS, data=data, params=params
+        )
+
+    def _binary_error(
+        self, params: dict, bucket: str, key: str, content_type: str
+    ) -> StructuredToolResult:
+        return self._error(
+            params,
+            f"s3://{bucket}/{key} appears to be binary (content-type '{content_type}'); "
+            "only text objects can be read.",
+        )
+
+    def _read_gzip(
+        self,
+        params: dict,
+        base_kwargs: Dict[str, Any],
+        max_bytes: int,
+        offset: int,
+        from_end: bool,
+    ) -> StructuredToolResult:
+        bucket, key = base_kwargs["Bucket"], base_kwargs["Key"]
+        if offset or from_end:
+            return self._error(
+                params,
+                f"s3://{bucket}/{key} is gzip-compressed: offset_bytes and from_end are not "
+                "supported because a compressed stream can only be decoded from its start. "
+                "Read it without them; up to max_bytes of decompressed text is returned.",
+            )
+        resp, err = self._call(params, "get_object", **base_kwargs)
+        if err:
+            return err
+        assert resp is not None
+        body = resp["Body"]
+        try:
+            text, truncated, complete = gunzip_bounded(
+                body.iter_chunks(GZIP_READ_CHUNK), max_bytes
+            )
+        except zlib.error as e:
+            return self._error(
+                params, f"Failed to decompress gzip object s3://{bucket}/{key}: {e}"
+            )
+        finally:
+            # Stop the download once enough text has been decoded.
+            body.close()
+
+        content_type = resp.get("ContentType") or ""
+        if _looks_binary(text):
+            return self._binary_error(params, bucket, key, content_type)
+        text, _ = _utf8_align(text, trim_start=False, trim_end=truncated)
+
+        notes = ["gzip-decompressed; offset_bytes paging is not available for compressed objects"]
+        if not complete:
+            notes.append("gzip stream ended before its end marker (object may be truncated)")
+        data: Dict[str, Any] = {
+            "bucket": bucket,
+            "key": key,
+            "content_type": content_type,
+            "compressed_size_bytes": resp.get("ContentLength"),
+            "range_start": 0,
+            "bytes_returned": len(text),
+            "truncated": truncated,
+            "content": text.decode("utf-8", errors="replace"),
+            "notes": notes,
+        }
         return StructuredToolResult(
             status=StructuredToolResultStatus.SUCCESS, data=data, params=params
         )
@@ -779,6 +909,71 @@ class GetObject(BaseS3Tool):
     def get_parameterized_one_liner(self, params: Dict) -> str:
         where = " (tail)" if params.get("from_end") else ""
         return f"{self._prefix()}: Read s3://{params.get('bucket')}/{params.get('key')}{where}"
+
+
+GZIP_SUFFIXES = (".gz", ".gzip")
+_GZIP_CONTENT_TYPES = ("application/gzip", "application/x-gzip")
+
+
+def _is_gzip_response(resp: Dict[str, Any]) -> bool:
+    encoding = (resp.get("ContentEncoding") or "").lower()
+    content_type = (resp.get("ContentType") or "").lower()
+    return "gzip" in encoding or content_type.startswith(_GZIP_CONTENT_TYPES)
+
+
+def _looks_binary(data: bytes) -> bool:
+    return b"\x00" in data[:8192]
+
+
+def gunzip_bounded(chunks: Any, limit: int) -> Tuple[bytes, bool, bool]:
+    """Decompress a gzip stream, producing at most ``limit`` bytes of output.
+
+    Reads compressed chunks lazily and never holds more than ``limit + 1``
+    decompressed bytes, so a small, highly compressible object cannot expand in
+    memory. Handles multi-member gzip (concatenated streams).
+
+    Returns (output, truncated, complete): ``truncated`` means more output exists
+    past ``limit``; ``complete`` means the stream ended at a gzip end marker.
+    """
+    out = bytearray()
+    decomp = zlib.decompressobj(wbits=31)
+    for chunk in chunks:
+        data = chunk
+        while data:
+            out += decomp.decompress(data, limit + 1 - len(out))
+            if len(out) > limit:
+                return bytes(out[:limit]), True, True
+            if decomp.eof:
+                data = decomp.unused_data
+                if data:
+                    decomp = zlib.decompressobj(wbits=31)
+            else:
+                data = decomp.unconsumed_tail
+    return bytes(out), False, decomp.eof
+
+
+def _utf8_align(raw: bytes, trim_start: bool, trim_end: bool) -> Tuple[bytes, int]:
+    """Drop partial UTF-8 sequences at chunk edges so pages split on characters.
+
+    ``trim_start``: skip leading continuation bytes (the range began mid-character).
+    ``trim_end``: drop an incomplete trailing sequence (more data follows), so the
+    next page starts at that character instead of losing it.
+    Returns (aligned bytes, number of bytes skipped at the start).
+    """
+    start = 0
+    if trim_start:
+        while start < min(3, len(raw)) and raw[start] & 0xC0 == 0x80:
+            start += 1
+    end = len(raw)
+    if trim_end and end > start:
+        lead = end - 1
+        while lead > start and end - lead < 4 and raw[lead] & 0xC0 == 0x80:
+            lead -= 1
+        b = raw[lead]
+        width = 1 if b < 0x80 else 2 if b >> 5 == 0b110 else 3 if b >> 4 == 0b1110 else 4 if b >> 3 == 0b11110 else 1
+        if end - lead < width:
+            end = lead
+    return raw[start:end], start
 
 
 def _total_size(resp: Dict[str, Any]) -> Optional[int]:

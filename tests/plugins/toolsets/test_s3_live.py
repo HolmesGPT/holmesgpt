@@ -2,7 +2,8 @@
 
 Skipped unless these env vars are set:
     S3_USER, S3_SECRET   access key and secret key
-    S3_TEST_BUCKET       a bucket the key can read, holding at least one object
+    S3_TEST_BUCKET       a bucket the key can read
+    S3_TEST_KEY          a non-empty, uncompressed text object in that bucket (e.g. a log file)
     S3_URL               optional; endpoint of S3-compatible storage (omit for Amazon S3)
 """
 
@@ -14,7 +15,7 @@ from holmes.core.tools import StructuredToolResultStatus, ToolsetStatusEnum
 from holmes.plugins.toolsets.aws.s3 import S3Toolset
 from tests.conftest import create_mock_tool_invoke_context
 
-REQUIRED = ("S3_USER", "S3_SECRET", "S3_TEST_BUCKET")
+REQUIRED = ("S3_USER", "S3_SECRET", "S3_TEST_BUCKET", "S3_TEST_KEY")
 
 pytestmark = pytest.mark.skipif(
     any(not os.environ.get(v) for v in REQUIRED),
@@ -45,21 +46,21 @@ def _run(ts: S3Toolset, name: str, params: dict):
 
 def test_list_read_and_head(toolset):
     bucket = os.environ["S3_TEST_BUCKET"]
-    listing = _run(toolset, "s3_list_objects", {"bucket": bucket, "max_keys": 20})
-    assert listing.status == StructuredToolResultStatus.SUCCESS, listing.error
-    objects = [o for o in listing.data["objects"] if o["size"]]
-    assert objects, f"bucket {bucket} has no non-empty objects to read"
+    key = os.environ["S3_TEST_KEY"]
 
-    key = objects[0]["key"]
+    listing = _run(toolset, "s3_list_objects", {"bucket": bucket, "prefix": key, "max_keys": 5})
+    assert listing.status == StructuredToolResultStatus.SUCCESS, listing.error
+    listed = {o["key"]: o for o in listing.data["objects"]}
+    assert key in listed, f"{key} not found in listing of {bucket}"
+
     head = _run(toolset, "s3_head_object", {"bucket": bucket, "key": key})
     assert head.status == StructuredToolResultStatus.SUCCESS, head.error
-    assert head.data["ContentLength"] == objects[0]["size"]
+    assert head.data["ContentLength"] == listed[key]["size"]
 
     read = _run(toolset, "s3_get_object", {"bucket": bucket, "key": key, "max_bytes": 512})
-    # binary objects are rejected with a clear error; both outcomes prove the call worked
-    assert read.status in (StructuredToolResultStatus.SUCCESS, StructuredToolResultStatus.ERROR)
-    if read.status == StructuredToolResultStatus.SUCCESS:
-        assert read.data["bytes_returned"] > 0
+    assert read.status == StructuredToolResultStatus.SUCCESS, read.error
+    assert read.data["bytes_returned"] > 0
+    assert read.data["content"]
 
 
 def test_bucket_info(toolset):

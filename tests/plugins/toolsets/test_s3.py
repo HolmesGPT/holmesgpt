@@ -15,8 +15,14 @@ from botocore.response import StreamingBody
 from botocore.stub import Stubber
 
 from holmes.core.tools import StructuredToolResultStatus, ToolsetStatusEnum
-from holmes.plugins.toolsets.aws.s3 import S3Config, S3Toolset
+from holmes.plugins.toolsets.aws.s3 import (
+    S3Config,
+    S3Toolset,
+    assume_role_credentials,
+    gunzip_bounded,
+)
 from holmes.plugins.toolsets.consts import TOOLSET_CONFIG_MISSING_ERROR
+from holmes.plugins.toolsets.multi_instance import _alias_map, _parse_instances
 from tests.conftest import create_mock_tool_invoke_context
 
 TS = datetime(2025, 6, 1, 12, 0, tzinfo=timezone.utc)
@@ -146,6 +152,22 @@ class TestPrerequisites:
         assert toolset.status == ToolsetStatusEnum.FAILED
         assert "must be set together" in toolset.error
 
+    def test_invalid_config_error_does_not_leak_secret(self):
+        toolset = S3Toolset()
+        ok, msg = toolset.prerequisites_callable({"s3_secret": "TOP-SECRET-VALUE"})
+        assert not ok
+        assert "must be set together" in msg
+        assert "TOP-SECRET-VALUE" not in msg
+
+    def test_instructions_name_allowed_buckets_after_config(self):
+        toolset = S3Toolset()
+        client = _client()
+        with Stubber(client) as stubber, patch.object(S3Toolset, "_build_client", return_value=client):
+            stubber.add_response("head_bucket", {}, {"Bucket": "app-logs"})
+            ok, _ = toolset.prerequisites_callable({"allowed_buckets": ["app-logs", "backups"]})
+        assert ok
+        assert "app-logs, backups" in toolset.llm_instructions
+
 
 class TestTools:
     def test_missing_config(self):
@@ -172,6 +194,16 @@ class TestTools:
         toolset._s3_config = S3Config(allowed_buckets=["a-logs", "b-data"])
         result = _run(toolset, "s3_list_buckets", {"prefix": "a"})
         assert result.data["buckets"] == [{"Name": "a-logs"}]
+
+    def test_list_buckets_allowlist_is_paged(self, stubbed):
+        toolset, _ = stubbed
+        toolset._s3_config = S3Config(allowed_buckets=["a", "b", "c"])
+        first = _run(toolset, "s3_list_buckets", {"max_buckets": 2})
+        assert first.data["buckets"] == [{"Name": "a"}, {"Name": "b"}]
+        token = first.data["next_continuation_token"]
+        second = _run(toolset, "s3_list_buckets", {"max_buckets": 2, "continuation_token": token})
+        assert second.data["buckets"] == [{"Name": "c"}]
+        assert "next_continuation_token" not in second.data
 
     def test_bucket_not_allowed(self, stubbed):
         toolset, _ = stubbed
@@ -306,23 +338,109 @@ class TestTools:
         packed = gzip.compress(b"hello from gzip")
         stubber.add_response(
             "get_object",
-            {"Body": _body(packed), "ContentRange": f"bytes 0-{len(packed) - 1}/{len(packed)}"},
-            {"Bucket": "b", "Key": "a.log.gz", "Range": "bytes=0-1023"},
+            {"Body": _body(packed), "ContentLength": len(packed)},
+            {"Bucket": "b", "Key": "a.log.gz"},  # no Range: the stream is decoded from its start
         )
         result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "a.log.gz"})
+        assert result.status == StructuredToolResultStatus.SUCCESS
         assert result.data["content"] == "hello from gzip"
-        assert result.data["notes"] == ["gzip-decompressed"]
+        assert result.data["truncated"] is False
+        assert result.data["compressed_size_bytes"] == len(packed)
+        assert "next_offset_bytes" not in result.data
 
-    def test_get_object_partial_gzip_errors(self, stubbed):
+    def test_get_object_gzip_output_is_bounded_and_marked_truncated(self, stubbed):
+        toolset, stubber = stubbed
+        packed = gzip.compress(b"a" * 100_000)  # ~100 bytes expanding to 100 KB
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(packed), "ContentLength": len(packed)},
+            {"Bucket": "b", "Key": "big.log.gz"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "big.log.gz"})
+        assert result.data["bytes_returned"] == 1024  # max_object_bytes of the fixture
+        assert result.data["truncated"] is True
+        assert "next_offset_bytes" not in result.data
+
+    @pytest.mark.parametrize("params", [{"offset_bytes": 10}, {"from_end": True}])
+    def test_get_object_gzip_partial_read_rejected(self, stubbed, params):
+        toolset, _ = stubbed  # no S3 call is made
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "a.log.gz", **params})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "gzip-compressed" in result.error
+
+    def test_get_object_gzip_detected_by_content_encoding(self, stubbed):
+        toolset, stubber = stubbed
+        packed = gzip.compress(b"compressed without suffix")
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(packed), "ContentEncoding": "gzip", "ContentRange": f"bytes 0-{len(packed) - 1}/{len(packed)}"},
+            {"Bucket": "b", "Key": "events.json", "Range": "bytes=0-1023"},
+        )
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(packed), "ContentEncoding": "gzip", "ContentLength": len(packed)},
+            {"Bucket": "b", "Key": "events.json"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "events.json"})
+        assert result.data["content"] == "compressed without suffix"
+
+    def test_get_object_gzip_detected_by_content_encoding_mid_range_rejected(self, stubbed):
         toolset, stubber = stubbed
         stubber.add_response(
             "get_object",
-            {"Body": _body(b"\x1f\x8b" + b"\x00" * 10), "ContentRange": "bytes 0-11/50000"},
-            {"Bucket": "b", "Key": "a.log.gz", "Range": "bytes=0-1023"},
+            {"Body": _body(b"\x93\x12\x88\x01"), "ContentEncoding": "gzip", "ContentRange": "bytes 10-13/40"},
+            {"Bucket": "b", "Key": "events.json", "Range": "bytes=10-13"},
         )
-        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "a.log.gz"})
+        result = _run(
+            toolset, "s3_get_object", {"bucket": "b", "key": "events.json", "offset_bytes": 10, "max_bytes": 4}
+        )
         assert result.status == StructuredToolResultStatus.ERROR
-        assert "gzip-compressed and larger" in result.error
+        assert "gzip-compressed" in result.error
+
+    def test_get_object_utf8_boundary_is_not_split(self, stubbed):
+        toolset, stubber = stubbed
+        text = "A€B".encode()  # 41 e2 82 ac 42
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(text[:2]), "ContentRange": "bytes 0-1/5"},
+            {"Bucket": "b", "Key": "u.txt", "Range": "bytes=0-1"},
+        )
+        first = _run(toolset, "s3_get_object", {"bucket": "b", "key": "u.txt", "max_bytes": 2})
+        assert first.data["content"] == "A"
+        assert first.data["next_offset_bytes"] == 1
+
+        stubber.add_response(
+            "get_object",
+            {"Body": _body(text[1:5]), "ContentRange": "bytes 1-4/5"},
+            {"Bucket": "b", "Key": "u.txt", "Range": "bytes=1-4"},
+        )
+        second = _run(
+            toolset, "s3_get_object", {"bucket": "b", "key": "u.txt", "offset_bytes": 1, "max_bytes": 4}
+        )
+        assert second.data["content"] == "€B"
+        assert "next_offset_bytes" not in second.data
+
+    def test_get_object_tail_skips_partial_leading_character(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "get_object",
+            {"Body": _body("€B".encode()[1:]), "ContentRange": "bytes 2-4/5"},
+            {"Bucket": "b", "Key": "u.txt", "Range": "bytes=-3"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "u.txt", "from_end": True, "max_bytes": 3})
+        assert result.data["content"] == "B"
+        assert result.data["range_start"] == 4
+
+    def test_get_object_max_bytes_too_small_for_character(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_response(
+            "get_object",
+            {"Body": _body("€".encode()[:1]), "ContentRange": "bytes 0-0/3"},
+            {"Bucket": "b", "Key": "u.txt", "Range": "bytes=0-0"},
+        )
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "u.txt", "max_bytes": 1})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "too small" in result.error
 
     def test_get_object_binary_rejected(self, stubbed):
         toolset, stubber = stubbed
@@ -344,6 +462,13 @@ class TestTools:
             toolset, "s3_get_object", {"bucket": "b", "key": "k", "offset_bytes": 500}
         )
         assert result.status == StructuredToolResultStatus.NO_DATA
+
+    def test_access_denied_on_key_named_invalid_range_is_an_error(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_client_error("get_object", "AccessDenied", "Access Denied", 403)
+        result = _run(toolset, "s3_get_object", {"bucket": "b", "key": "InvalidRange.log"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "AccessDenied (HTTP 403)" in result.error
 
     def test_get_object_no_such_key(self, stubbed):
         toolset, stubber = stubbed
@@ -431,3 +556,66 @@ class TestTools:
         toolset = S3Toolset()
         tool = next(t for t in toolset.tools if t.name == "s3_get_object")
         assert "s3://b/k" in tool.get_parameterized_one_liner({"bucket": "b", "key": "k"})
+
+
+class TestAssumeRole:
+    def test_credentials_refresh_through_sts(self):
+        sts = boto3.client(
+            "sts", region_name="us-east-1", aws_access_key_id="x", aws_secret_access_key="y"
+        )
+        expected = {"RoleArn": "arn:aws:iam::123456789012:role/r", "RoleSessionName": "holmesgpt-s3", "ExternalId": "ext"}
+
+        def creds(suffix, expires):
+            return {
+                "Credentials": {
+                    "AccessKeyId": f"ASIA{suffix}",
+                    "SecretAccessKey": "s" * 20,
+                    "SessionToken": "t" * 20,
+                    "Expiration": expires,
+                }
+            }
+
+        with Stubber(sts) as stubber:
+            # First token is already inside the refresh window, so the next
+            # access must call STS again instead of reusing a stale snapshot.
+            stubber.add_response("assume_role", creds("FIRSTFIRSTFIRST", datetime.now(timezone.utc)), expected)
+            stubber.add_response("assume_role", creds("SECONDSECONDSEC", datetime(2999, 1, 1, tzinfo=timezone.utc)), expected)
+            refreshable = assume_role_credentials(sts, expected["RoleArn"], "ext")
+            assert refreshable.get_frozen_credentials().access_key == "ASIASECONDSECONDSEC"
+            stubber.assert_no_pending_responses()
+
+
+class TestMultiInstanceMerge:
+    def _parse(self, config):
+        return dict(_parse_instances(config, _alias_map([S3Config])))
+
+    def test_instance_alias_overrides_global_canonical(self):
+        merged = self._parse(
+            {
+                "s3_url": "https://global:9000",
+                "instances": [{"name": "eu", "endpoint_url": "https://eu:9000"}],
+            }
+        )
+        assert merged["eu"]["s3_url"] == "https://eu:9000"
+        assert "endpoint_url" not in merged["eu"]
+        assert S3Config(**merged["eu"]).s3_url == "https://eu:9000"
+
+    def test_instance_profile_drops_global_static_keys(self):
+        merged = self._parse(
+            {
+                "aws_access_key_id": "AKIA",
+                "aws_secret_access_key": "secret",
+                "role_arn": "arn:aws:iam::123456789012:role/r",
+                "instances": [{"name": "p", "profile_name": "ops"}, {"name": "k"}],
+            }
+        )
+        cfg = S3Config(**merged["p"])  # would raise if the static keys leaked in
+        assert cfg.profile_name == "ops" and cfg.s3_user is None
+        assert cfg.role_arn == "arn:aws:iam::123456789012:role/r"  # role still layered
+        assert S3Config(**merged["k"]).s3_user == "AKIA"
+
+
+def test_gunzip_bounded_handles_multi_member_streams():
+    packed = gzip.compress(b"one ") + gzip.compress(b"two")
+    out, truncated, complete = gunzip_bounded(iter([packed[:7], packed[7:]]), 100)
+    assert (out, truncated, complete) == (b"one two", False, True)

@@ -34,7 +34,7 @@ mTLS-as-a-pair global fall-through (see `_ATOMIC_GROUPS`).
 import logging
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type
 
-from pydantic import ConfigDict, TypeAdapter, ValidationError
+from pydantic import AliasChoices, BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from holmes.core.tools import (
     CallablePrerequisite,
@@ -69,10 +69,50 @@ INSTANCE_PARAM = ToolParameter(
 _ATOMIC_GROUPS: List[set] = [
     {"api_key", "username", "password", "bearer_token"},
     {"client_cert", "client_key"},
+    # S3: static keys XOR a named profile. role_arn stays outside the group so a
+    # global role can still be layered over whichever base credentials an
+    # instance picks.
+    {"s3_user", "s3_secret", "session_token", "profile_name"},
 ]
 
 # Non-secret fields surfaced by the list-instances tool when present on an instance.
 _IDENTIFYING_FIELDS = ("api_url", "url", "prometheus_url", "connection_url", "domain")
+
+
+def _alias_map(config_classes: List[Type[BaseModel]]) -> Dict[str, str]:
+    """Map each accepted alias of the child's config fields to the field's name.
+
+    Covers fields declared with ``validation_alias`` as a string or ``AliasChoices``
+    of strings (e.g. S3's ``endpoint_url`` -> ``s3_url``).
+    """
+    aliases: Dict[str, str] = {}
+    for cls in config_classes:
+        for field_name, field in cls.model_fields.items():
+            va = field.validation_alias
+            choices = va.choices if isinstance(va, AliasChoices) else [va] if va else []
+            for choice in choices:
+                if isinstance(choice, str) and choice != field_name:
+                    aliases.setdefault(choice, field_name)
+    return aliases
+
+
+def _normalize_aliases(block: Dict[str, Any], aliases: Dict[str, str]) -> Dict[str, Any]:
+    """Rename alias keys in one config block to their field names.
+
+    Done per block before globals and instance entries are merged, so an
+    instance's alias overrides the global's canonical key (and vice versa)
+    instead of both surviving the merge. Within one block the canonical key wins.
+    """
+    if not aliases:
+        return block
+    out: Dict[str, Any] = {}
+    for key, value in block.items():
+        canonical = aliases.get(key)
+        if canonical is None:
+            out[key] = value
+        elif canonical not in block:
+            out[canonical] = value
+    return out
 
 
 def _merge_instance_config(globals_: Dict[str, Any], entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -89,18 +129,24 @@ def _merge_instance_config(globals_: Dict[str, Any], entry: Dict[str, Any]) -> D
     return {**inherited, **entry}
 
 
-def _parse_instances(config: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
+def _parse_instances(
+    config: Dict[str, Any], aliases: Optional[Dict[str, str]] = None
+) -> List[Tuple[str, Dict[str, Any]]]:
     """Decompose a wrapper config into ordered (instance_name, flat_child_config) pairs.
 
-    Flat config (no `instances:`) → one instance named `default`.
+    Flat config (no `instances:`) → one instance named `default`. ``aliases``
+    (from `_alias_map`) normalizes alias keys before globals are merged in.
     """
+    aliases = aliases or {}
     raw = config.get("instances")
     if not raw:
         flat = {k: v for k, v in config.items() if k != "instances"}
         return [("default", flat)]
     if not isinstance(raw, list):
         raise ValueError("`instances` must be a list")
-    globals_ = {k: v for k, v in config.items() if k != "instances"}
+    globals_ = _normalize_aliases(
+        {k: v for k, v in config.items() if k != "instances"}, aliases
+    )
     seen: set = set()
     out: List[Tuple[str, Dict[str, Any]]] = []
     for idx, entry in enumerate(raw):
@@ -111,7 +157,9 @@ def _parse_instances(config: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]
             raise ValueError(f"Duplicate instance name: '{name}'")
         seen.add(name)
         # `name` is the wrapper's routing key, not part of the child config.
-        child_entry = {k: v for k, v in entry.items() if k != "name"}
+        child_entry = _normalize_aliases(
+            {k: v for k, v in entry.items() if k != "name"}, aliases
+        )
         out.append((name, _merge_instance_config(globals_, child_entry)))
     return out
 
@@ -291,7 +339,8 @@ class MultiInstanceToolset(Toolset):
             # merge; an instance left empty falls back to it.
             shared = _pop_exposure("config", dict(config or {}))
             instances = []
-            for name, flat in _parse_instances(config or {}):
+            aliases = _alias_map(list(self._child_cls.config_classes))
+            for name, flat in _parse_instances(config or {}, aliases):
                 own = _pop_exposure(f"instance '{name}'", flat)
                 instances.append((name, flat, shared if own is None else own))
         except Exception as e:
