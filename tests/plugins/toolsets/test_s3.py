@@ -16,6 +16,8 @@ from botocore.stub import Stubber
 
 from holmes.core.tools import StructuredToolResultStatus, ToolsetStatusEnum
 from holmes.plugins.toolsets.aws.s3 import (
+    GetBucketInfo,
+    GzipInputLimitExceeded,
     S3Config,
     S3Toolset,
     assume_role_credentials,
@@ -188,6 +190,22 @@ class TestTools:
         assert result.data["buckets"][0]["Name"] == "app-logs"
         assert result.data["buckets"][0]["CreationDate"] == TS.isoformat()
         assert result.data["next_continuation_token"] == "tok"
+
+    def test_list_buckets_bounds_a_backend_that_ignores_max_buckets(self, stubbed):
+        toolset, stubber = stubbed
+        every = {"Buckets": [{"Name": n} for n in ("a", "b", "c")]}
+        stubber.add_response("list_buckets", every, {"MaxBuckets": 2})
+        stubber.add_response("list_buckets", every, {"MaxBuckets": 2})
+
+        first = _run(toolset, "s3_list_buckets", {"max_buckets": 2})
+        assert [b["Name"] for b in first.data["buckets"]] == ["a", "b"]
+        assert first.data["truncated"] is True
+        assert "3 buckets" in first.data["note"]
+
+        token = first.data["next_continuation_token"]
+        second = _run(toolset, "s3_list_buckets", {"max_buckets": 2, "continuation_token": token})
+        assert [b["Name"] for b in second.data["buckets"]] == ["c"]
+        assert "next_continuation_token" not in second.data
 
     def test_list_buckets_uses_allowlist(self, stubbed):
         toolset, _ = stubbed
@@ -518,6 +536,41 @@ class TestTools:
         assert d["logging"] == "not configured"
         assert d["tags"] == [{"Key": "team", "Value": "sre"}]
 
+    def test_get_bucket_info_probes_continue_when_head_bucket_is_denied(self, stubbed):
+        toolset, stubber = stubbed
+        b = {"Bucket": "b"}
+        stubber.add_client_error("head_bucket", "403", "Forbidden", 403, expected_params=b)
+        stubber.add_response("get_bucket_location", {"LocationConstraint": "eu-west-1"}, b)
+        stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, b)
+        for method in (
+            "get_bucket_encryption",
+            "get_public_access_block",
+            "get_bucket_policy_status",
+            "get_bucket_policy",
+            "get_bucket_lifecycle_configuration",
+            "get_bucket_logging",
+            "get_bucket_replication",
+            "get_bucket_notification_configuration",
+            "get_bucket_ownership_controls",
+            "get_bucket_tagging",
+        ):
+            stubber.add_client_error(method, "AccessDenied", "denied", 403)
+
+        result = _run(toolset, "s3_get_bucket_info", {"bucket": "b"})
+        assert result.status == StructuredToolResultStatus.SUCCESS
+        assert result.data["versioning"] == {"Status": "Enabled"}
+        assert "403" in result.data["head_bucket"]["error"]
+        assert "AccessDenied" in result.data["tags"]["error"]
+
+    def test_get_bucket_info_denied_everywhere_is_an_error(self, stubbed):
+        toolset, stubber = stubbed
+        stubber.add_client_error("head_bucket", "403", "Forbidden", 403)
+        for _, method, _ in GetBucketInfo._PROBES:
+            stubber.add_client_error(method, "AccessDenied", "denied", 403)
+        result = _run(toolset, "s3_get_bucket_info", {"bucket": "b"})
+        assert result.status == StructuredToolResultStatus.ERROR
+        assert "head_bucket(Bucket='b')" in result.error
+
     def test_get_bucket_info_missing_bucket(self, stubbed):
         toolset, stubber = stubbed
         stubber.add_client_error("head_bucket", "404", "Not Found", 404)
@@ -600,6 +653,16 @@ class TestMultiInstanceMerge:
         assert "endpoint_url" not in merged["eu"]
         assert S3Config(**merged["eu"]).s3_url == "https://eu:9000"
 
+    def test_aliases_in_one_block_resolve_in_declared_order(self):
+        # Same result as flat S3Config validation, whatever the key order.
+        for block in (
+            {"aws_access_key_id": "first", "access_key": "second"},
+            {"access_key": "second", "aws_access_key_id": "first"},
+        ):
+            merged = self._parse({"s3_secret": "x", "instances": [{"name": "i", **block}]})
+            assert merged["i"]["s3_user"] == "first"
+            assert S3Config(s3_secret="x", **block).s3_user == "first"
+
     def test_instance_profile_drops_global_static_keys(self):
         merged = self._parse(
             {
@@ -619,3 +682,20 @@ def test_gunzip_bounded_handles_multi_member_streams():
     packed = gzip.compress(b"one ") + gzip.compress(b"two")
     out, truncated, complete = gunzip_bounded(iter([packed[:7], packed[7:]]), 100)
     assert (out, truncated, complete) == (b"one two", False, True)
+
+
+def test_gunzip_bounded_skips_zero_padding():
+    padded = gzip.compress(b"one ") + b"\x00" * 8 + gzip.compress(b"two") + b"\x00" * 8
+    # Split inside the padding so it spans chunks.
+    chunks = [padded[: len(gzip.compress(b"one ")) + 3], padded[len(gzip.compress(b"one ")) + 3 :]]
+    assert gunzip_bounded(iter(chunks), 100) == (b"one two", False, True)
+
+
+def test_gunzip_bounded_limits_compressed_input():
+    # A gzip header comment yields no text but must still be downloaded.
+    with_comment = b"\x1f\x8b\x08\x10\x00\x00\x00\x00\x00\xff" + b"c" * 200_000 + b"\x00"
+    stream = with_comment + gzip.compress(b"hello")[10:]
+    chunks = [stream[i : i + 1024] for i in range(0, len(stream), 1024)]
+    with pytest.raises(GzipInputLimitExceeded):
+        gunzip_bounded(iter(chunks), 1024, max_input=8192)
+    assert gunzip_bounded(iter(chunks), 1024) == (b"hello", False, True)

@@ -44,6 +44,14 @@ from holmes.utils.pydantic_utils import ToolsetConfig
 MAX_KEYS_CEILING = 1000
 MAX_OBJECT_BYTES_CEILING = 1024 * 1024  # 1 MiB
 GZIP_READ_CHUNK = 64 * 1024
+# Compressed bytes a gzip read may consume: this many times the output limit,
+# plus a fixed allowance for headers. Stops a stream whose headers, comments or
+# empty members produce no text from being downloaded in full.
+GZIP_INPUT_FACTOR = 4
+GZIP_INPUT_ALLOWANCE = 64 * 1024
+# Prefix of a continuation token for a page cut locally, when the backend
+# ignored MaxBuckets and returned more buckets than asked for.
+LOCAL_PAGE_TOKEN_PREFIX = "local-offset:"
 INSTRUCTIONS_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "s3_instructions.jinja2")
 )
@@ -476,19 +484,40 @@ class ListBuckets(BaseS3Tool):
                 status=StructuredToolResultStatus.SUCCESS, data=data_, params=params
             )
 
+        token = str(params.get("continuation_token") or "")
+        local_offset = 0
         kwargs: Dict[str, Any] = {"MaxBuckets": page_size}
         if params.get("prefix"):
             kwargs["Prefix"] = params["prefix"]
-        if params.get("continuation_token"):
-            kwargs["ContinuationToken"] = params["continuation_token"]
+        if token.startswith(LOCAL_PAGE_TOKEN_PREFIX):
+            # A page this tool cut from an over-long response: the backend
+            # ignores MaxBuckets, so fetch the listing again and slice it.
+            offset_text = token[len(LOCAL_PAGE_TOKEN_PREFIX) :]
+            local_offset = int(offset_text) if offset_text.isdigit() else 0
+        elif token:
+            kwargs["ContinuationToken"] = token
 
         resp, err = self._call(params, "list_buckets", **kwargs)
         if err:
             return err
         assert resp is not None
-        buckets = _jsonable(resp.get("Buckets", []))
+        all_buckets = resp.get("Buckets", [])
+        buckets = _jsonable(all_buckets[local_offset : local_offset + page_size])
         data: Dict[str, Any] = {"buckets": buckets}
-        if resp.get("ContinuationToken"):
+        if local_offset + page_size < len(all_buckets):
+            # The backend returned more than MaxBuckets: keep the page bounded
+            # and page through the rest locally so no bucket is skipped.
+            data["next_continuation_token"] = (
+                f"{LOCAL_PAGE_TOKEN_PREFIX}{local_offset + page_size}"
+            )
+            data["truncated"] = True
+            data["note"] = (
+                f"The storage returned {len(all_buckets)} buckets although "
+                f"MaxBuckets={page_size} was requested; showing buckets "
+                f"{local_offset + 1}-{local_offset + len(buckets)}. "
+                "Pass next_continuation_token to see the rest."
+            )
+        elif resp.get("ContinuationToken") and not local_offset:
             data["next_continuation_token"] = resp["ContinuationToken"]
         if not buckets:
             return StructuredToolResult(
@@ -531,6 +560,8 @@ class GetBucketInfo(BaseS3Tool):
         "OwnershipControlsNotFoundError",
         "NoSuchTagSet",
     }
+    # HeadBucket has no response body, so a denial comes back as a bare "403".
+    _ACCESS_DENIED = {"403", "AccessDenied", "Forbidden"}
 
     def __init__(self, toolset: S3Toolset):
         super().__init__(
@@ -553,13 +584,20 @@ class GetBucketInfo(BaseS3Tool):
         if err := self._preflight(params, bucket):
             return err
 
-        # Fail fast with a clear message if the bucket is missing/inaccessible.
-        _, err = self._call(params, "head_bucket", Bucket=bucket)
-        if err:
-            return err
+        # Fail fast with a clear message if the bucket is missing. A denied
+        # HeadBucket (no s3:ListBucket) does not stop the probes: the
+        # credentials may still be allowed to read the bucket's settings.
+        _, head_err, head_code = self._call_with_code(
+            params, "head_bucket", Bucket=bucket
+        )
+        head_denied = head_code in self._ACCESS_DENIED
+        if head_err and not head_denied:
+            return head_err
 
         client = self._toolset.client
         info: Dict[str, Any] = {"bucket": bucket}
+        if head_err:
+            info["head_bucket"] = {"error": head_err.error}
         for section, method, key in self._PROBES:
             try:
                 resp = getattr(client, method)(Bucket=bucket)
@@ -581,6 +619,10 @@ class GetBucketInfo(BaseS3Tool):
             except BotoCoreError as e:
                 info[section] = {"error": f"{method} -> {e}"}
 
+        probed = [info[section] for section, _, _ in self._PROBES]
+        if head_err and all(isinstance(v, dict) and "error" in v for v in probed):
+            # Denied everywhere: report it as the error it is.
+            return head_err
         return StructuredToolResult(
             status=StructuredToolResultStatus.SUCCESS, data=info, params=params
         )
@@ -873,8 +915,12 @@ class GetObject(BaseS3Tool):
         body = resp["Body"]
         try:
             text, truncated, complete = gunzip_bounded(
-                body.iter_chunks(GZIP_READ_CHUNK), max_bytes
+                body.iter_chunks(GZIP_READ_CHUNK),
+                max_bytes,
+                max_bytes * GZIP_INPUT_FACTOR + GZIP_INPUT_ALLOWANCE,
             )
+        except GzipInputLimitExceeded as e:
+            return self._error(params, f"Stopped reading gzip object s3://{bucket}/{key}: {e}")
         except zlib.error as e:
             return self._error(
                 params, f"Failed to decompress gzip object s3://{bucket}/{key}: {e}"
@@ -925,31 +971,55 @@ def _looks_binary(data: bytes) -> bool:
     return b"\x00" in data[:8192]
 
 
-def gunzip_bounded(chunks: Any, limit: int) -> Tuple[bytes, bool, bool]:
+class GzipInputLimitExceeded(Exception):
+    """A gzip stream consumed its compressed-input budget before its output limit."""
+
+
+def gunzip_bounded(
+    chunks: Any, limit: int, max_input: Optional[int] = None
+) -> Tuple[bytes, bool, bool]:
     """Decompress a gzip stream, producing at most ``limit`` bytes of output.
 
     Reads compressed chunks lazily and never holds more than ``limit + 1``
     decompressed bytes, so a small, highly compressible object cannot expand in
-    memory. Handles multi-member gzip (concatenated streams).
+    memory. Handles multi-member gzip (concatenated streams) and the zero
+    padding that may follow a member, as the ``gzip`` module does.
+
+    ``max_input`` bounds the compressed bytes read: raises
+    ``GzipInputLimitExceeded`` when more are consumed without reaching ``limit``.
 
     Returns (output, truncated, complete): ``truncated`` means more output exists
     past ``limit``; ``complete`` means the stream ended at a gzip end marker.
     """
     out = bytearray()
     decomp = zlib.decompressobj(wbits=31)
+    # True after a member ends: zero padding may follow before the next member.
+    between_members = False
+    consumed = 0
     for chunk in chunks:
+        consumed += len(chunk)
         data = chunk
         while data:
+            if between_members:
+                data = data.lstrip(b"\x00")
+                if not data:
+                    break
+                decomp = zlib.decompressobj(wbits=31)
+                between_members = False
             out += decomp.decompress(data, limit + 1 - len(out))
             if len(out) > limit:
                 return bytes(out[:limit]), True, True
             if decomp.eof:
                 data = decomp.unused_data
-                if data:
-                    decomp = zlib.decompressobj(wbits=31)
+                between_members = True
             else:
                 data = decomp.unconsumed_tail
-    return bytes(out), False, decomp.eof
+        if max_input is not None and consumed > max_input:
+            raise GzipInputLimitExceeded(
+                f"read {consumed} compressed bytes (limit {max_input}) but they "
+                f"decompressed to only {len(out)} bytes of text"
+            )
+    return bytes(out), False, between_members or decomp.eof
 
 
 def _utf8_align(raw: bytes, trim_start: bool, trim_end: bool) -> Tuple[bytes, int]:

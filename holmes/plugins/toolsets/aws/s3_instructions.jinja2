@@ -13,8 +13,8 @@ Read-only access to S3 buckets and objects (AWS or S3-compatible storage).
 **Reading objects**
 
 - Check size and type first with `s3_head_object` if unsure; only text objects (logs, JSON, YAML, CSV) can be read.
-- `s3_get_object` returns a bounded chunk. For recent log lines use `from_end=true`; to continue reading use the returned `next_offset_bytes` as `offset_bytes`.
-- `.gz` objects are decompressed automatically when they fit within the size limit.
+- `s3_get_object` returns a bounded chunk. For uncompressed objects: use `from_end=true` for recent log lines, and pass the returned `next_offset_bytes` as `offset_bytes` to continue reading.
+- `.gz` objects are decompressed automatically, always from the start, and return at most `max_bytes` of text. `from_end` and `offset_bytes` are not supported for them, and there is no next page.
 
 **Troubleshooting a bucket**
 

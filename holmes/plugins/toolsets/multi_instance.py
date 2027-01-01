@@ -79,39 +79,43 @@ _ATOMIC_GROUPS: List[set] = [
 _IDENTIFYING_FIELDS = ("api_url", "url", "prometheus_url", "connection_url", "domain")
 
 
-def _alias_map(config_classes: List[Type[BaseModel]]) -> Dict[str, str]:
-    """Map each accepted alias of the child's config fields to the field's name.
+def _alias_map(config_classes: List[Type[BaseModel]]) -> Dict[str, Tuple[str, int]]:
+    """Map each accepted alias of the child's config fields to ``(field_name, priority)``.
 
     Covers fields declared with ``validation_alias`` as a string or ``AliasChoices``
-    of strings (e.g. S3's ``endpoint_url`` -> ``s3_url``).
+    of strings (e.g. S3's ``endpoint_url`` -> ``s3_url``). Priority is the alias's
+    position in ``AliasChoices``: lower wins, as in pydantic's own validation.
     """
-    aliases: Dict[str, str] = {}
+    aliases: Dict[str, Tuple[str, int]] = {}
     for cls in config_classes:
         for field_name, field in cls.model_fields.items():
             va = field.validation_alias
             choices = va.choices if isinstance(va, AliasChoices) else [va] if va else []
-            for choice in choices:
+            for priority, choice in enumerate(choices):
                 if isinstance(choice, str) and choice != field_name:
-                    aliases.setdefault(choice, field_name)
+                    aliases.setdefault(choice, (field_name, priority))
     return aliases
 
 
-def _normalize_aliases(block: Dict[str, Any], aliases: Dict[str, str]) -> Dict[str, Any]:
+def _normalize_aliases(
+    block: Dict[str, Any], aliases: Dict[str, Tuple[str, int]]
+) -> Dict[str, Any]:
     """Rename alias keys in one config block to their field names.
 
     Done per block before globals and instance entries are merged, so an
     instance's alias overrides the global's canonical key (and vice versa)
-    instead of both surviving the merge. Within one block the canonical key wins.
+    instead of both surviving the merge. Within one block the canonical key wins,
+    then aliases in their declared order, whatever order the keys appear in.
     """
     if not aliases:
         return block
     out: Dict[str, Any] = {}
+    ranks: Dict[str, int] = {}
     for key, value in block.items():
-        canonical = aliases.get(key)
-        if canonical is None:
-            out[key] = value
-        elif canonical not in block:
+        canonical, rank = aliases.get(key, (key, -1))
+        if canonical not in ranks or rank < ranks[canonical]:
             out[canonical] = value
+            ranks[canonical] = rank
     return out
 
 
@@ -130,7 +134,7 @@ def _merge_instance_config(globals_: Dict[str, Any], entry: Dict[str, Any]) -> D
 
 
 def _parse_instances(
-    config: Dict[str, Any], aliases: Optional[Dict[str, str]] = None
+    config: Dict[str, Any], aliases: Optional[Dict[str, Tuple[str, int]]] = None
 ) -> List[Tuple[str, Dict[str, Any]]]:
     """Decompose a wrapper config into ordered (instance_name, flat_child_config) pairs.
 
