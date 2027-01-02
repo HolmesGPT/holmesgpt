@@ -113,7 +113,9 @@ def test_key_rotation_during_rate_limit_retry(llm, key_file, completion, monkeyp
     ]
 
 
-@pytest.mark.parametrize("contents", ["key-without-newline", " \tkey-without-newline\r\n "])
+@pytest.mark.parametrize(
+    "contents", ["key-without-newline", " \tkey-without-newline\r\n "]
+)
 def test_key_whitespace_is_trimmed(llm, key_file, completion, contents):
     key_file.write_text(contents)
 
