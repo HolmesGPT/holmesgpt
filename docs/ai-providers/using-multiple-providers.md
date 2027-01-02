@@ -110,6 +110,7 @@ Each model in the list can accept any parameter supported by LiteLLM for that pr
 **Common Parameters:**
 
 - `api_key`: API key for authentication where required (can use `{{ env.VAR_NAME }}` syntax)
+- `api_key_file`: Path to a file holding the API key, instead of `api_key`. See [Keys That Rotate](#keys-that-rotate)
 - `temperature`: Creativity level (0-2, lower is more deterministic)
 
 **Additional Parameters:**
@@ -122,6 +123,36 @@ You can pass any LiteLLM-supported parameter for your provider. Examples include
 - **Google Vertex**: `vertex_project`, `vertex_location`
 
 Refer to [LiteLLM documentation](https://docs.litellm.ai/docs/providers) for the complete list of parameters supported by each provider.
+
+## Keys That Rotate
+
+An `api_key` is read once, when HolmesGPT loads the model list. If something else replaces the key while HolmesGPT runs, keep it in a file and set `api_key_file` instead. HolmesGPT reads the file for every LLM request, so a new key is used without a restart. Setting both `api_key` and `api_key_file` on a model is an error.
+
+For example, an LLM gateway that accepts Kubernetes service account tokens can be called with a projected token, which the kubelet replaces before it expires:
+
+```yaml-helm-values
+additionalVolumes:
+  - name: llm-gateway-token
+    projected:
+      sources:
+        - serviceAccountToken:
+            path: token
+            audience: llm-gateway
+            expirationSeconds: 3600
+
+additionalVolumeMounts:
+  - name: llm-gateway-token
+    mountPath: /var/run/secrets/llm-gateway
+    readOnly: true
+
+modelList:
+  internal-gateway:
+    model: openai/my-model
+    api_base: http://llm-gateway.example.svc/v1
+    api_key_file: /var/run/secrets/llm-gateway/token
+```
+
+Mount the directory, as above, and not a single file with `subPath`: Kubernetes does not update `subPath` mounts.
 
 ## User Experience
 

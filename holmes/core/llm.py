@@ -26,7 +26,7 @@ from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map
 from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
 from litellm.litellm_core_utils.token_counter import get_image_dimensions
 from litellm.types.utils import ModelResponse, TextCompletionResponse
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
 from typing_extensions import Self
 
 from holmes.clients.robusta_client import (
@@ -293,6 +293,9 @@ class ModelEntry(BaseModel):
     # TODO: the name field seems to be redundant, can we remove it?
     name: Optional[str] = None
     api_key: Optional[SecretStr] = None
+    # Path to a file holding the API key. Read for every request, so a key that
+    # is replaced in place (e.g. a Kubernetes service account token) is picked up.
+    api_key_file: Optional[str] = None
     base_url: Optional[str] = None
     is_robusta_model: Optional[bool] = None
     custom_args: Optional[Dict[str, Any]] = None
@@ -303,11 +306,33 @@ class ModelEntry(BaseModel):
 
     model_config = ConfigDict(
         extra="allow",
+        # Validation errors would otherwise print the entry, api_key included.
+        hide_input_in_errors=True,
     )
+
+    @model_validator(mode="after")
+    def _only_one_api_key_source(self) -> Self:
+        if self.api_key is not None and self.api_key_file is not None:
+            raise ValueError("set either api_key or api_key_file, not both")
+        return self
 
     @classmethod
     def load_from_dict(cls, data: dict) -> Self:
         return cls.model_validate(data)
+
+
+def _read_api_key_file(path: str) -> str:
+    """Return the key in ``path``. Errors name the path, never the content."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            api_key = f.read().strip()
+    except OSError as e:
+        raise ValueError(f"Could not read api_key_file {path}: {e.strerror}") from e
+    except UnicodeDecodeError:
+        raise ValueError(f"api_key_file {path} is not valid UTF-8") from None
+    if not api_key:
+        raise ValueError(f"api_key_file {path} is empty")
+    return api_key
 
 
 # Where a model limit came from: the model's own config (custom_args /
@@ -618,6 +643,7 @@ class DefaultLLM(LLM):
     is_robusta_model: bool
     conversation_id: Optional[str] = None
     allowed_openai_params: Optional[List[str]] = None
+    api_key_file: Optional[str] = None
 
     def __init__(
         self,
@@ -630,9 +656,11 @@ class DefaultLLM(LLM):
         name: Optional[str] = None,
         is_robusta_model: bool = False,
         conversation_id: Optional[str] = None,
+        api_key_file: Optional[str] = None,
     ):
         self.model = model
         self.api_key = api_key
+        self.api_key_file = api_key_file
         self.api_base = api_base
         self.api_version = api_version
         self.args = args or {}
@@ -643,8 +671,17 @@ class DefaultLLM(LLM):
         self.conversation_id = conversation_id if is_robusta_model else None
         self.update_custom_args()
         self.check_llm(
-            self.model, self.api_key, self.api_base, self.api_version, self.args
+            self.model,
+            self._current_api_key(),
+            self.api_base,
+            self.api_version,
+            self.args,
         )
+
+    def _current_api_key(self) -> Optional[str]:
+        if self.api_key_file is not None:
+            return _read_api_key_file(self.api_key_file)
+        return self.api_key
 
     def update_custom_args(self):
         self.max_context_size = self.args.get("custom_args", {}).get("max_context_size")
@@ -999,6 +1036,9 @@ class DefaultLLM(LLM):
             ]
 
         def call_provider() -> Any:
+            # Resolved per attempt: a key file may be replaced during a backoff.
+            # An Azure AD token replaces the API key, whichever way it is set.
+            api_key = None if use_azure_ad_token else self._current_api_key()
             azure_ad_kwargs: Dict[str, Any] = {}
             if use_azure_ad_token:
                 # For LiteLLM Azure provider, pass the bearer token via azure_ad_token
@@ -1007,7 +1047,7 @@ class DefaultLLM(LLM):
                 azure_ad_kwargs["azure_ad_token"] = get_azure_ad_token()
             return litellm_to_use.completion(
                 model=litellm_model_name,
-                api_key=self.api_key,
+                api_key=api_key,
                 base_url=self.api_base,
                 api_version=self.api_version,
                 messages=sanitized_messages,
