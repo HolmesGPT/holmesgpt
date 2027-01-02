@@ -2,12 +2,15 @@
 
 from unittest.mock import MagicMock, patch
 
+import httpx
+import litellm
 import pytest
 import yaml
 from litellm.types.utils import Choices, Message, ModelResponse
 
 from holmes.config import Config
 from holmes.core import llm as llm_module
+from holmes.core import llm_rate_limit
 from holmes.core.llm import LLMModelRegistry, ModelEntry
 
 MESSAGES = [{"role": "user", "content": "hi"}]
@@ -79,3 +82,93 @@ def test_api_key_and_api_key_file_together_are_rejected():
         )
 
     assert "secret-key" not in str(error.value)
+
+
+def test_key_rotation_during_rate_limit_retry(llm, key_file, completion, monkeypatch):
+    response = completion.return_value
+    completion.side_effect = [
+        litellm.RateLimitError(
+            message="Rate limit reached",
+            llm_provider="openai",
+            model="my-model",
+            response=httpx.Response(429, headers={"Retry-After": "1"}),
+        ),
+        response,
+    ]
+    sleeps = []
+
+    def rotate_during_backoff(seconds):
+        sleeps.append(seconds)
+        key_file.write_text("second-key\n")
+
+    monkeypatch.setattr(llm_rate_limit.time, "sleep", rotate_during_backoff)
+
+    llm.completion(messages=MESSAGES)
+
+    assert len(sleeps) == 1
+    assert sleeps[0] > 0
+    assert [call.kwargs["api_key"] for call in completion.call_args_list] == [
+        "first-key",
+        "second-key",
+    ]
+
+
+@pytest.mark.parametrize("contents", ["key-without-newline", " \tkey-without-newline\r\n "])
+def test_key_whitespace_is_trimmed(llm, key_file, completion, contents):
+    key_file.write_text(contents)
+
+    llm.completion(messages=MESSAGES)
+
+    assert completion.call_args.kwargs["api_key"] == "key-without-newline"
+
+
+@pytest.mark.parametrize(
+    ("contents", "error"),
+    [
+        (None, "Could not read"),
+        (b"", "is empty"),
+        (b" \t\r\n", "is empty"),
+        (b"synthetic-secret-\xff", "not valid UTF-8"),
+    ],
+    ids=["missing", "empty", "whitespace-only", "invalid-utf8"],
+)
+def test_invalid_key_file_does_not_fall_back_to_environment(
+    llm, key_file, completion, contents, error
+):
+    if contents is None:
+        key_file.unlink()
+    else:
+        key_file.write_bytes(contents)
+
+    with pytest.raises(ValueError, match=error) as exc:
+        llm.completion(messages=MESSAGES)
+
+    completion.assert_not_called()
+    assert "synthetic-secret" not in str(exc.value)
+    assert "key-of-another-provider" not in str(exc.value)
+
+
+def test_unreadable_key_file_does_not_call_provider(llm, completion):
+    with patch("builtins.open", side_effect=PermissionError(13, "Permission denied")):
+        with pytest.raises(ValueError, match="Could not read.*Permission denied"):
+            llm.completion(messages=MESSAGES)
+
+    completion.assert_not_called()
+
+
+def test_missing_key_file_during_retry_stops_before_next_provider_call(
+    llm, key_file, completion, monkeypatch
+):
+    completion.side_effect = litellm.RateLimitError(
+        message="Rate limit reached",
+        llm_provider="openai",
+        model="my-model",
+        response=httpx.Response(429, headers={"Retry-After": "1"}),
+    )
+    monkeypatch.setattr(llm_rate_limit.time, "sleep", lambda seconds: key_file.unlink())
+
+    with pytest.raises(ValueError, match="Could not read"):
+        llm.completion(messages=MESSAGES)
+
+    completion.assert_called_once()
+    assert completion.call_args.kwargs["api_key"] == "first-key"
